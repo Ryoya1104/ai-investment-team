@@ -68,6 +68,10 @@ python codex_replay.py historical_case_20251107.json output/historical_case_2025
 
 固定の日足を仮条件で調べ、候補と選んだ理由を既存のAI分析に渡せる。[過去データを使った試験](docs/PRICE_VOLUME_REPLAY.md)
 
+### 業績からも候補を拾う場合
+
+固定した決算の成長率から候補を追加し、株価の入口で見つかった同じ銘柄は一件にまとめる。[試験の仕様と結果](docs/EARNINGS_GROWTH_REPLAY.md)
+
 ## 設計全体との対応
 
 - **今回実装**　候補入力 → 5専門役の個別分析 → 賛否の議論と再応答 → 統括役の比較。資料IDを成果に残し、未知の資料IDと入力にない銘柄コードを拒否する。
