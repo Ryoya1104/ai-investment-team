@@ -49,6 +49,8 @@ python codex_replay.py historical_case_20251107.json output/historical_case_2025
 
 ### 注文額の確認を試す場合
 
+任天堂・トヨタ・NTTの過去の終値で、注文額の通過と除外をAPIキーなしで再現できる。[試験手順と結果](docs/ORDER_RISK_REPLAY.md)
+
 入力に `order_size_policy` を追加し、`order_shares` と `max_order_yen` を正の整数で指定する。各候補の `reference_price` には円建て文字列の `yen` と、その候補の株価データを指す `evidence_id` を指定する。価格を省略した候補は情報不足になる。
 
 議論の後でプログラムが注文額を計算し、リスク担当が残る懸念を述べる。統括AIが選べる銘柄は注文額の判定を通った銘柄に限る。流動性、想定損失、決算前後の禁止条件は別途照合が必要。設定を省略した既存入力は、注文額判定を実行せずに動く。
