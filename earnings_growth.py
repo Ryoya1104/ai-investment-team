@@ -32,6 +32,24 @@ def latest_growth(row, as_of):
     return latest[1] if latest else None
 
 
+def candidate_from_row(data, row, route):
+    as_of = timestamp(data["as_of"], "判断時刻")
+    dates = tuple(calendar_date(data["price_volume_policy"][key], key)
+                  for key in ("comparison_date", "signal_date"))
+    bars = available_bars(row, dates, as_of)
+    evidence = [bar["evidence"] for bar in bars]
+    extra = row.get("evidence", [])
+    if not isinstance(extra, list) or any(not isinstance(item, dict) for item in extra):
+        raise ValueError("追加資料はオブジェクトの配列で指定してください。")
+    evidence.extend(item for item in extra if timestamp(item.get("available_at"), "資料の利用可能時刻") <= as_of)
+    candidate = {key: row[key] for key in ("code", "name", "earnings_events", "stop_price_yen") if key in row}
+    candidate.update(evidence=evidence, discovery_routes=[route])
+    if bars:
+        price, _ = bar_values(bars[-1])
+        candidate["reference_price"] = {"yen": str(price), "evidence_id": bars[-1]["evidence"]["id"]}
+    return candidate
+
+
 def discover(data):
     # The price path validates common fields and reports each candidate's exclusion reason.
     result = discover_prices(data)
@@ -78,22 +96,7 @@ def discover(data):
             selected[code]["discovery_routes"].append("earnings_growth")
             continue
 
-        dates = (
-            calendar_date(data["price_volume_policy"]["comparison_date"], "比較日"),
-            calendar_date(data["price_volume_policy"]["signal_date"], "候補を探す取引日"),
-        )
-        bars = available_bars(row, dates, as_of)
-        evidence = [bar["evidence"] for bar in bars]
-        extra = row.get("evidence", [])
-        if not isinstance(extra, list) or any(not isinstance(item, dict) for item in extra):
-            raise ValueError("追加資料はオブジェクトの配列で指定してください。")
-        evidence.extend(item for item in extra if timestamp(item.get("available_at"), "資料の利用可能時刻") <= as_of)
-        candidate = {key: row[key] for key in ("code", "name", "earnings_events", "stop_price_yen") if key in row}
-        candidate.update(evidence=evidence, discovery_routes=["earnings_growth"])
-        if bars:
-            price, _ = bar_values(bars[-1])
-            candidate["reference_price"] = {"yen": str(price), "evidence_id": bars[-1]["evidence"]["id"]}
-        selected[code] = candidate
+        selected[code] = candidate_from_row(data, row, "earnings_growth")
 
     result["candidates"] = list(selected.values())
     result["earnings_growth_discovery"] = {"policy": policy, "checks": checks}
