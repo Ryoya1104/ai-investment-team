@@ -33,7 +33,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(
             list(final_context["discussion_so_far"]), ["bull", "bear", "rebuttal"]
         )
-        self.assertIn("未実装", final_context["limit_status"])
+        self.assertIn("照合していません", final_context["limit_status"])
 
     def test_future_data_fails_before_any_model_call(self):
         self.data["candidates"][0]["evidence"][0]["available_at"] = "2026-10-06T09:00:00+09:00"
@@ -54,6 +54,46 @@ class ReviewTests(unittest.TestCase):
 
                 with self.assertRaises(ValueError):
                     review(self.data, analyst)
+
+    def test_order_size_gate_reaches_risk_ai_then_supervisor(self):
+        self.data["order_size_policy"] = {"order_shares": 100, "max_order_yen": 150000}
+        first, second = self.data["candidates"]
+        first["reference_price"] = {"yen": "1500", "evidence_id": "A-chart"}
+        second["reference_price"] = {"yen": "1500.01", "evidence_id": "B-chart"}
+        third = copy.deepcopy(second)
+        third["code"] = "DEMO-C"
+        third["evidence"][0]["id"] = "C-chart"
+        third.pop("reference_price")
+        self.data["candidates"].append(third)
+        recorded = {}
+
+        def analyst(role, instructions, context, fields):
+            recorded[role] = copy.deepcopy(context)
+            answer = demo_analyst(role, instructions, context, fields)
+            if role == "supervisor":
+                answer["selected_codes"] = ["DEMO-A"]
+            return answer
+
+        report = review(self.data, analyst)
+        checks = report["order_amount_checks"]["checks"]
+        self.assertEqual([item["status"] for item in checks], ["pass", "excluded", "insufficient_data"])
+        self.assertEqual(list(recorded["risk"]["discussion_so_far"]), ["bull", "bear", "rebuttal"])
+        self.assertEqual(recorded["supervisor"]["eligible_codes"], ["DEMO-A"])
+        self.assertEqual(recorded["supervisor"]["risk_review"], report["risk_review"])
+        self.assertEqual(report["supervisor"]["selected_codes"], ["DEMO-A"])
+
+        for code in ("DEMO-B", "DEMO-C"):
+            with self.subTest(code=code):
+                def slips_through(role, instructions, context, fields):
+                    answer = demo_analyst(role, instructions, context, fields)
+                    if role == "supervisor":
+                        answer["selected_codes"] = [code]
+                    return answer
+
+                with self.assertRaisesRegex(ValueError, "注文額の確認"):
+                    review(self.data, slips_through)
+
+
 
     def test_openai_connector_uses_json_schema_and_reads_message(self):
         response = {

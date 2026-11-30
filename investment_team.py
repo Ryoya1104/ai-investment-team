@@ -6,6 +6,7 @@ import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from decimal import Decimal, DecimalException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -30,6 +31,13 @@ DEBATE_FIELDS = {
     "evidence_ids": "strings",
     "unresolved": "strings",
 }
+
+RISK_FIELDS = {
+    "assessment": "string",
+    "evidence_ids": "strings",
+    "missing_checks": "strings",
+}
+
 
 SUPERVISOR_FIELDS = {
     "summary": "string",
@@ -171,6 +179,12 @@ def demo_analyst(role, _instructions, context, _fields):
             "evidence_ids": sources,
             "uncertainties": ["複数期間・追加資料での確認が必要。"],
         }
+    if role == "risk":
+        return {
+            "assessment": "参照価格に基づく注文額の判定を確認。",
+            "evidence_ids": [],
+            "missing_checks": ["想定損失・流動性・禁止条件。"],
+        }
     if role == "supervisor":
         return {
             "summary": "業績の改善と株価の反応を比較した。架空データのため候補選定の結論は保留。",
@@ -210,6 +224,7 @@ def checked_result(analyst, role, instructions, context, fields, allowed_ids=())
 
 def review(data, analyst, *, specialist_workers=1):
     validate_input(data)
+    order_checks = order_amount_checks(data)
     candidates = data["candidates"]
 
     def analyze(task):
@@ -247,26 +262,108 @@ def review(data, analyst, *, specialist_workers=1):
             DEBATE_FIELDS, all_ids,
         )
 
-    limit_status = "資金・売買ルールの照合は未実装。本人の最終判断が必要。"
+    return finalize_review(data, analyst, candidate_reviews, debate, order_checks)
+
+
+def order_amount_checks(data):
+    """Evaluate a provisional order-size policy against timestamped reference prices."""
+    policy = data.get("order_size_policy")
+    if policy is None:
+        return None
+    fields = ("order_shares", "max_order_yen")
+    if not isinstance(policy, dict) or any(
+        type(policy.get(field)) is not int or policy[field] <= 0 for field in fields
+    ):
+        raise ValueError("注文額の照合には正の整数の株数と上限額が必要です。")
+    shares = policy["order_shares"]
+    maximum = policy["max_order_yen"]
+    checks = []
+    for candidate in data["candidates"]:
+        record = {"code": candidate["code"], "status": "insufficient_data"}
+        price = candidate.get("reference_price")
+        if price is not None:
+            if not isinstance(price, dict) or not isinstance(price.get("yen"), str):
+                raise ValueError("参照価格は円建ての文字列と資料IDで指定してください。")
+            source = next((
+                item for item in candidate["evidence"]
+                if item["id"] == price.get("evidence_id") and item["type"] == "chart"
+            ), None)
+            if source is None:
+                raise ValueError("参照価格に対応する株価資料がありません。")
+            try:
+                yen = Decimal(price["yen"])
+                if not yen.is_finite() or yen <= 0:
+                    raise ValueError
+                amount = yen * shares
+            except (DecimalException, ValueError):
+                raise ValueError("参照価格は正の数値で指定してください。") from None
+            record.update(
+                status="pass" if amount <= maximum else "excluded",
+                reference_price_yen=str(yen),
+                evidence_id=source["id"],
+                amount_yen=str(amount),
+            )
+        checks.append(record)
+    return {
+        "order_shares": shares,
+        "max_order_yen": maximum,
+        "checks": checks,
+    }
+
+
+def finalize_review(data, analyst, candidate_reviews, debate, order_checks):
+    candidates = data["candidates"]
+    known_codes = {candidate["code"] for candidate in candidates}
+    all_ids = {item["id"] for candidate in candidates for item in candidate["evidence"]}
+    context = {
+        "as_of": data["as_of"],
+        "candidates": candidates,
+        "specialist_reviews": candidate_reviews,
+        "discussion_so_far": debate,
+    }
+    risk_review = None
+    allowed_codes = known_codes
+    limit_status = "今回の実行では資金・売買ルールを照合していません。本人の最終判断が必要。"
+    if order_checks is not None:
+        allowed_codes = {item["code"] for item in order_checks["checks"] if item["status"] == "pass"}
+        limit_status = (
+            "注文額のみ仮条件で確認済み。流動性・想定損失・決算前後の禁止条件などは未照合。"
+            "注文額の除外・情報不足は候補に選べない。"
+        )
+        context["order_amount_checks"] = order_checks
+        risk_review = checked_result(
+            analyst, "risk",
+            "議論を読んで、判断に影響するリスクと、追加確認が必要な項目を挙げる。"
+            "注文額の機械判定は所与とし、変更しない。数字がない事項は未確認とする。",
+            context, RISK_FIELDS, all_ids,
+        )
+        context["risk_review"] = risk_review
+
     summary = checked_result(
         analyst, "supervisor",
-        "専門AIの分析と議論から候補を比較する。根拠が十分な場合だけ候補コードを示す。"
+        "専門AIの分析、議論、リスク確認から候補を比較する。"
+        "候補コードは eligible_codes にあるコードのみ、根拠が十分な場合に示す。"
         "候補ゼロを許容する。反対意見と未解決点を示す。発注や承認を行わない。",
-        {**context, "discussion_so_far": debate, "limit_status": limit_status},
+        {**context, "limit_status": limit_status, "eligible_codes": sorted(allowed_codes)},
         SUPERVISOR_FIELDS,
     )
     selected = summary["selected_codes"]
-    known_codes = {candidate["code"] for candidate in candidates}
     if len(selected) != len(set(selected)) or set(selected) - known_codes:
         raise ValueError("統括AIが候補外または重複した銘柄コードを返しました。")
+    if set(selected) - allowed_codes:
+        raise ValueError("統括AIが注文額の確認を通っていない銘柄を返しました。")
 
-    return {
+    report = {
         "source_data": data,
         "specialist_reviews": candidate_reviews,
         "debate": debate,
         "limit_status": limit_status,
         "supervisor": summary,
     }
+    if order_checks is not None:
+        report.update(order_amount_checks=order_checks, risk_review=risk_review)
+    return report
+
 
 
 def main():
