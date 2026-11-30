@@ -1,0 +1,124 @@
+{
+  "synthetic": true,
+  "as_of": "2025-11-07T08:00:00+09:00",
+  "order_size_policy": {
+    "order_shares": 100,
+    "max_order_yen": 150000
+  },
+  "estimated_loss_policy": {
+    "max_loss_yen": 3000,
+    "round_trip_cost_yen": 0,
+    "stop_loss_bps": 300
+  },
+  "earnings_window_policy": {
+    "trade_date": "2025-11-07",
+    "sessions_before": 2,
+    "sessions_after": 0,
+    "trading_dates": [
+      "2025-11-07",
+      "2025-11-10",
+      "2025-11-11",
+      "2025-11-12",
+      "2025-11-13",
+      "2025-11-14"
+    ]
+  },
+  "candidates": [
+    {
+      "code": "DEMO-A",
+      "evidence": [
+        {
+          "id": "A-price",
+          "type": "chart",
+          "source": "架空の株価資料",
+          "available_at": "2025-11-06T23:59:00+09:00",
+          "text": "想定損失の試験用資料。"
+        }
+      ],
+      "reference_price": {
+        "yen": "1500",
+        "evidence_id": "A-price"
+      },
+      "earnings_events": [
+        {
+          "event_id": "FY25-Q2",
+          "kind": "scheduled",
+          "event_date": "2025-11-14",
+          "available_at": "2025-11-05T12:00:00+09:00",
+          "source": "架空の決算予定"
+        }
+      ]
+    },
+    {
+      "code": "DEMO-B",
+      "evidence": [
+        {
+          "id": "B-price",
+          "type": "chart",
+          "source": "架空の株価資料",
+          "available_at": "2025-11-06T23:59:00+09:00",
+          "text": "想定損失の試験用資料。"
+        }
+      ],
+      "reference_price": {
+        "yen": "1000",
+        "evidence_id": "B-price"
+      },
+      "earnings_events": [
+        {
+          "event_id": "FY25-Q2",
+          "kind": "scheduled",
+          "event_date": "2025-11-14",
+          "available_at": "2025-11-05T12:00:00+09:00",
+          "source": "架空の決算予定"
+        }
+      ]
+    },
+    {
+      "code": "DEMO-C",
+      "evidence": [
+        {
+          "id": "C-price",
+          "type": "chart",
+          "source": "架空の株価資料",
+          "available_at": "2025-11-06T23:59:00+09:00",
+          "text": "想定損失の試験用資料。"
+        }
+      ],
+      "earnings_events": [
+        {
+          "event_id": "FY25-Q2",
+          "kind": "scheduled",
+          "event_date": "2025-11-14",
+          "available_at": "2025-11-05T12:00:00+09:00",
+          "source": "架空の決算予定"
+        }
+      ]
+    },
+    {
+      "code": "DEMO-D",
+      "evidence": [
+        {
+          "id": "D-price",
+          "type": "chart",
+          "source": "架空の株価資料",
+          "available_at": "2025-11-06T23:59:00+09:00",
+          "text": "想定損失の試験用資料。"
+        }
+      ],
+      "reference_price": {
+        "yen": "800",
+        "evidence_id": "D-price"
+      },
+      "earnings_events": [
+        {
+          "event_id": "FY25-Q2",
+          "kind": "scheduled",
+          "event_date": "2025-11-11",
+          "available_at": "2025-11-05T12:00:00+09:00",
+          "source": "架空の決算予定"
+        }
+      ]
+    }
+  ]
+}
