@@ -1,6 +1,8 @@
 import copy
 import io
 import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -94,6 +96,26 @@ class ReviewTests(unittest.TestCase):
                     review(self.data, slips_through)
 
 
+
+    def test_historical_order_amount_cli_replays_without_a_model(self):
+        project = Path(__file__).resolve().parent
+        result = subprocess.run(
+            [
+                sys.executable, str(project / "investment_team.py"),
+                str(project / "order_risk_case_20251107.json"), "--check-order-amounts",
+            ],
+            capture_output=True, check=True, encoding="utf-8",
+        )
+        report = json.loads(result.stdout)
+        self.assertEqual(report["mode"], "order_amount_only")
+        self.assertFalse(report["synthetic"])
+        self.assertEqual(report["as_of"], "2025-11-07T08:00:00+09:00")
+        checks = report["order_amount_checks"]["checks"]
+        self.assertEqual(
+            [(item["code"], item["status"], item["amount_yen"]) for item in checks],
+            [("7974", "excluded", "1410500"), ("7203", "excluded", "313900"),
+             ("9432", "pass", "15070.00")],
+        )
 
     def test_openai_connector_uses_json_schema_and_reads_message(self):
         response = {

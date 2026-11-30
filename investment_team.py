@@ -371,11 +371,26 @@ def main():
     parser.add_argument("input", type=Path, help="候補と資料を含むJSONファイル")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--demo", action="store_true", help="架空データ専用のオフライン試走")
+    mode.add_argument(
+        "--check-order-amounts", action="store_true",
+        help="入力の仮条件で注文額を検証する",
+    )
     mode.add_argument("--model", help="OpenAI APIで使用するモデル")
     args = parser.parse_args()
     try:
         data = json.loads(args.input.read_text(encoding="utf-8-sig"))
         validate_input(data)
+        if args.check_order_amounts:
+            checks = order_amount_checks(data)
+            if checks is None:
+                raise ValueError("注文額の検証には order_size_policy が必要です。")
+            print(json.dumps({
+                "mode": "order_amount_only",
+                "as_of": data["as_of"],
+                "synthetic": data["synthetic"],
+                "order_amount_checks": checks,
+            }, ensure_ascii=False, indent=2))
+            return 0
         if args.demo:
             if not data["synthetic"]:
                 raise ValueError("デモモードは架空データ専用です。")
