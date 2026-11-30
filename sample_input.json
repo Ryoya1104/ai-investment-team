@@ -1,0 +1,46 @@
+{
+  "synthetic": true,
+  "as_of": "2026-10-05T17:30:00+09:00",
+  "candidates": [
+    {
+      "code": "DEMO-A",
+      "name": "架空企業 A",
+      "evidence": [
+        {
+          "id": "A-chart",
+          "type": "chart",
+          "source": "架空の日足集計",
+          "available_at": "2026-10-05T16:00:00+09:00",
+          "text": "前週の下落から反発。終値は直近高値に接近。出来高は平常水準。"
+        },
+        {
+          "id": "A-earnings",
+          "type": "financial",
+          "source": "架空の決算資料",
+          "available_at": "2026-10-05T16:15:00+09:00",
+          "text": "通期の利益見通しを上方修正。利益率の改善が継続するかは不明。議論用の架空データ。"
+        },
+        {
+          "id": "A-release",
+          "type": "news",
+          "source": "架空の適時開示",
+          "available_at": "2026-10-05T16:15:00+09:00",
+          "text": "引け後に上方修正を公表。市場の反応はまだ観測していない。"
+        }
+      ]
+    },
+    {
+      "code": "DEMO-B",
+      "name": "架空企業 B",
+      "evidence": [
+        {
+          "id": "B-chart",
+          "type": "chart",
+          "source": "架空の日足集計",
+          "available_at": "2026-10-05T16:00:00+09:00",
+          "text": "下落後に短期反発し、直近高値に接近。終値では高値を超えていない。"
+        }
+      ]
+    }
+  ]
+}
