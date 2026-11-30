@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -207,17 +208,31 @@ def checked_result(analyst, role, instructions, context, fields, allowed_ids=())
     return result
 
 
-def review(data, analyst):
+def review(data, analyst, *, specialist_workers=1):
     validate_input(data)
     candidates = data["candidates"]
-    candidate_reviews = []
-    for candidate in candidates:
+
+    def analyze(task):
+        candidate, role, prompt = task
         allowed_ids = {item["id"] for item in candidate["evidence"]}
-        findings = {
-            role: checked_result(analyst, role, prompt, {**candidate, "as_of": data["as_of"]}, ANALYSIS_FIELDS, allowed_ids)
-            for role, prompt in SPECIALISTS.items()
-        }
-        candidate_reviews.append({"code": candidate["code"], "findings": findings})
+        context = {**candidate, "as_of": data["as_of"]}
+        return checked_result(analyst, role, prompt, context, ANALYSIS_FIELDS, allowed_ids)
+
+    tasks = [
+        (candidate, role, prompt)
+        for candidate in candidates
+        for role, prompt in SPECIALISTS.items()
+    ]
+    if specialist_workers == 1:
+        analyses = [analyze(task) for task in tasks]
+    else:
+        with ThreadPoolExecutor(max_workers=specialist_workers) as executor:
+            analyses = list(executor.map(analyze, tasks))
+
+    findings = {candidate["code"]: {} for candidate in candidates}
+    for (candidate, role, _), result in zip(tasks, analyses, strict=True):
+        findings[candidate["code"]][role] = result
+    candidate_reviews = [{"code": code, "findings": result} for code, result in findings.items()]
 
     all_ids = {item["id"] for candidate in candidates for item in candidate["evidence"]}
     context = {"as_of": data["as_of"], "candidates": candidates, "specialist_reviews": candidate_reviews}

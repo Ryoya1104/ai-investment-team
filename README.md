@@ -34,6 +34,17 @@ python investment_team.py sample_input.json --model YOUR_MODEL
 
 [OpenAI APIの構造化出力](https://developers.openai.com/api/docs/guides/structured-outputs)
 
+## 過去の実在銘柄での検証
+
+サンプルの任天堂・トヨタは2025年11月7日朝を判断時刻とし、前日までの会社資料と東証日報から必要な事実を抜き出した。銘柄は検証用に手動選定し、株価は短い観測期間に限る。資料の利用可能時刻には各公表日の終了直前を採用した。
+
+既存のOpenAI API接続とは別に、開発検証ではログイン済みのCodex CLIで同じ分析・議論・統括の処理を動かせる。実行すると2社の場合は14回のモデル呼び出しが発生する。手元のCLIが構造化出力に対応していることを確認して使う。
+
+```sh
+python codex_replay.py historical_case_20251107.json output/historical_case_20251107_report.json --model gpt-6.2-sol
+```
+
+
 ## 設計全体との対応
 
 - **今回実装**　候補入力 → 5専門役の個別分析 → 賛否の議論と再応答 → 統括役の比較。資料IDを成果に残し、未知の資料IDと入力にない銘柄コードを拒否する。
