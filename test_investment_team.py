@@ -7,7 +7,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from investment_team import OpenAIAnalyst, demo_analyst, earnings_window_checks, review
+from investment_team import (
+    OpenAIAnalyst, demo_analyst, earnings_window_checks, estimated_loss_checks,
+    order_amount_checks, review,
+)
 
 
 class ReviewTests(unittest.TestCase):
@@ -199,6 +202,58 @@ class EarningsWindowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "注文額・決算前後"):
             review(self.data, analyst)
         self.assertEqual(contexts["supervisor"]["eligible_codes"], [])
+
+
+class EstimatedLossTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = Path(__file__).with_name("estimated_loss_case.json")
+        self.data = json.loads(self.fixture.read_text(encoding="utf-8"))
+
+    def test_cli_replays_upper_limit_exact_match_and_missing_price(self):
+        result = subprocess.run(
+            [sys.executable, str(self.fixture.with_name("investment_team.py")),
+             str(self.fixture), "--check-estimated-loss"],
+            capture_output=True, check=True, encoding="utf-8",
+        )
+        report = json.loads(result.stdout)
+        self.assertEqual(report["mode"], "estimated_loss_only")
+        checks = report["estimated_loss_checks"]["checks"]
+        self.assertEqual(
+            [(item["status"], item.get("estimated_loss_yen")) for item in checks],
+            [("excluded", "4500"), ("pass", "3000"), ("insufficient_data", None), ("pass", "2400")],
+        )
+        self.assertEqual(checks[2]["reason"], "missing_reference_price")
+
+    def test_explicit_stop_overrides_width_and_adds_round_trip_cost(self):
+        self.data["estimated_loss_policy"]["round_trip_cost_yen"] = 100
+        self.data["candidates"][1]["stop_price_yen"] = "970.50"
+        checks = estimated_loss_checks(self.data, order_amount_checks(self.data))["checks"]
+        self.assertEqual(checks[1]["basis"], "stop_price")
+        self.assertEqual(checks[1]["estimated_loss_yen"], "3050.00")
+        self.assertEqual(checks[1]["status"], "excluded")
+        del self.data["estimated_loss_policy"]["stop_loss_bps"]
+        checks = estimated_loss_checks(self.data, order_amount_checks(self.data))["checks"]
+        self.assertEqual(checks[0]["reason"], "missing_stop_assumption")
+
+    def test_review_excludes_codes_that_fail_any_active_rule(self):
+        contexts = {}
+        requested_code = "DEMO-B"
+
+        def analyst(role, instructions, context, fields):
+            contexts[role] = context
+            answer = demo_analyst(role, instructions, context, fields)
+            if role == "supervisor":
+                answer["selected_codes"] = [requested_code]
+            return answer
+
+        result = review(self.data, analyst)
+        self.assertEqual(result["supervisor"]["selected_codes"], ["DEMO-B"])
+        self.assertEqual(contexts["supervisor"]["eligible_codes"], ["DEMO-B"])
+        self.assertIn("estimated_loss_checks", contexts["risk"])
+        for requested_code in ("DEMO-A", "DEMO-C", "DEMO-D"):
+            with self.subTest(code=requested_code):
+                with self.assertRaisesRegex(ValueError, "注文額・決算前後・想定損失"):
+                    review(self.data, analyst)
 
 
 if __name__ == "__main__":

@@ -228,6 +228,7 @@ def review(data, analyst, *, specialist_workers=1):
     validate_input(data)
     order_checks = order_amount_checks(data)
     earnings_checks = earnings_window_checks(data)
+    loss_checks = estimated_loss_checks(data, order_checks)
     candidates = candidates_for_analysis(data)
 
     def analyze(task):
@@ -266,7 +267,7 @@ def review(data, analyst, *, specialist_workers=1):
         )
 
     return finalize_review(
-        data, analyst, candidate_reviews, debate, order_checks, earnings_checks,
+        data, analyst, candidate_reviews, debate, order_checks, earnings_checks, loss_checks,
     )
 
 
@@ -429,7 +430,69 @@ def order_amount_checks(data):
     }
 
 
-def finalize_review(data, analyst, candidate_reviews, debate, order_checks, earnings_checks=None):
+def estimated_loss_checks(data, order_checks):
+    """Check research loss limits using the same quantity and price as the order check."""
+    policy = data.get("estimated_loss_policy")
+    if policy is None:
+        return None
+    if order_checks is None:
+        raise ValueError("想定損失の判定には order_size_policy が必要です。")
+    if not isinstance(policy, dict):
+        raise ValueError("estimated_loss_policy をオブジェクトで指定してください。")
+    maximum, fees = (policy.get(key) for key in ("max_loss_yen", "round_trip_cost_yen"))
+    if type(maximum) is not int or maximum <= 0 or type(fees) is not int or fees < 0:
+        raise ValueError("損失上限は正の円整数、往復費用は0以上の円整数で指定してください。")
+    bps = policy.get("stop_loss_bps")
+    if bps is not None and (type(bps) is not int or not 0 < bps < 10000):
+        raise ValueError("損切り幅は1～9999ベーシスポイントの整数で指定してください。")
+
+    shares = order_checks["order_shares"]
+    prices = {
+        record["code"]: record["reference_price_yen"]
+        for record in order_checks["checks"] if "reference_price_yen" in record
+    }
+    checks = []
+    for candidate in data["candidates"]:
+        code = candidate["code"]
+        record = {"code": code, "status": "insufficient_data"}
+        checks.append(record)
+        explicit_stop = candidate.get("stop_price_yen")
+        if code not in prices:
+            record["reason"] = "missing_reference_price"
+            continue
+        if explicit_stop is None and bps is None:
+            record["reason"] = "missing_stop_assumption"
+            continue
+
+        entry = Decimal(prices[code])
+        try:
+            if explicit_stop is None:
+                basis = "stop_loss_bps"
+                stop = entry * (10000 - bps) / 10000
+            else:
+                basis = "stop_price"
+                if not isinstance(explicit_stop, str):
+                    raise ValueError
+                stop = Decimal(explicit_stop)
+            if not stop.is_finite() or not 0 < stop < entry:
+                raise ValueError
+            loss = (entry - stop) * shares + fees
+        except (DecimalException, ValueError):
+            raise ValueError(f"{code} の損切り価格は参照価格より低い正の値で指定してください。") from None
+        record.update(
+            status="pass" if loss <= maximum else "excluded",
+            reference_price_yen=str(entry), assumed_stop_price_yen=str(stop),
+            estimated_loss_yen=str(loss), basis=basis,
+        )
+    return {
+        "order_shares": shares, "max_loss_yen": maximum,
+        "round_trip_cost_yen": fees, "stop_loss_bps": bps, "checks": checks,
+    }
+
+
+def finalize_review(
+    data, analyst, candidate_reviews, debate, order_checks, earnings_checks=None, loss_checks=None,
+):
     candidates = candidates_for_analysis(data)
     known_codes = {candidate["code"] for candidate in candidates}
     all_ids = {item["id"] for candidate in candidates for item in candidate["evidence"]}
@@ -445,6 +508,7 @@ def finalize_review(data, analyst, candidate_reviews, debate, order_checks, earn
     applied_checks = {}
     for key, result in (
         ("order_amount_checks", order_checks), ("earnings_window_checks", earnings_checks),
+        ("estimated_loss_checks", loss_checks),
     ):
         if result is not None:
             applied_checks[key] = result
@@ -456,10 +520,11 @@ def finalize_review(data, analyst, candidate_reviews, debate, order_checks, earn
             name for key, name in (
                 ("order_amount_checks", "注文額"),
                 ("earnings_window_checks", "決算前後"),
+                ("estimated_loss_checks", "想定損失"),
             ) if key in applied_checks
         )
         limit_status = (
-            f"仮条件で確認した項目は{names}。想定損失・流動性などは未照合。"
+            f"仮条件で確認した項目は{names}。流動性や約定時の実損失は未照合。"
             "機械判定が除外・情報不足の銘柄は候補に選べない。"
         )
         context.update(applied_checks)
@@ -511,20 +576,28 @@ def main():
         "--check-earnings-window", action="store_true",
         help="判断時点で利用可能だった決算予定・発表で仮条件を検証する",
     )
+    mode.add_argument(
+        "--check-estimated-loss", action="store_true",
+        help="仮の損切り価格または幅と往復費用から想定損失を検証する",
+    )
     mode.add_argument("--model", help="OpenAI APIで使用するモデル")
     args = parser.parse_args()
     try:
         data = json.loads(args.input.read_text(encoding="utf-8-sig"))
         validate_input(data)
-        if args.check_order_amounts or args.check_earnings_window:
+        if args.check_order_amounts or args.check_earnings_window or args.check_estimated_loss:
             if args.check_order_amounts:
                 mode_name, key = "order_amount_only", "order_amount_checks"
                 policy_name = "order_size_policy"
                 checks = order_amount_checks(data)
-            else:
+            elif args.check_earnings_window:
                 mode_name, key = "earnings_window_only", "earnings_window_checks"
                 policy_name = "earnings_window_policy"
                 checks = earnings_window_checks(data)
+            else:
+                mode_name, key = "estimated_loss_only", "estimated_loss_checks"
+                policy_name = "estimated_loss_policy"
+                checks = estimated_loss_checks(data, order_amount_checks(data))
             if checks is None:
                 raise ValueError(f"この検証には {policy_name} が必要です。")
             print(json.dumps({
