@@ -5,7 +5,7 @@ import json
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, DecimalException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -45,6 +45,8 @@ SUPERVISOR_FIELDS = {
     "strongest_objection": "string",
     "unresolved": "strings",
 }
+
+JST = timezone(timedelta(hours=9))
 
 
 def timestamp(value, label):
@@ -181,7 +183,7 @@ def demo_analyst(role, _instructions, context, _fields):
         }
     if role == "risk":
         return {
-            "assessment": "参照価格に基づく注文額の判定を確認。",
+            "assessment": "入力された仮条件の機械判定を確認。",
             "evidence_ids": [],
             "missing_checks": ["想定損失・流動性・禁止条件。"],
         }
@@ -225,7 +227,8 @@ def checked_result(analyst, role, instructions, context, fields, allowed_ids=())
 def review(data, analyst, *, specialist_workers=1):
     validate_input(data)
     order_checks = order_amount_checks(data)
-    candidates = data["candidates"]
+    earnings_checks = earnings_window_checks(data)
+    candidates = candidates_for_analysis(data)
 
     def analyze(task):
         candidate, role, prompt = task
@@ -262,7 +265,122 @@ def review(data, analyst, *, specialist_workers=1):
             DEBATE_FIELDS, all_ids,
         )
 
-    return finalize_review(data, analyst, candidate_reviews, debate, order_checks)
+    return finalize_review(
+        data, analyst, candidate_reviews, debate, order_checks, earnings_checks,
+    )
+
+
+def candidates_for_analysis(data):
+    return [
+        {key: value for key, value in candidate.items() if key != "earnings_events"}
+        for candidate in data["candidates"]
+    ]
+
+
+def calendar_date(value, label):
+    try:
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() != value:
+            raise ValueError
+        return parsed
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} をYYYY-MM-DD形式で指定してください。") from None
+
+
+def known_earnings_events(candidate, as_of):
+    events = candidate.get("earnings_events", [])
+    if not isinstance(events, list):
+        raise ValueError("earnings_events は配列で指定してください。")
+    latest = {}
+    revisions = set()
+    for item in events:
+        if not isinstance(item, dict):
+            raise ValueError("決算予定・発表の各記録はオブジェクトで指定してください。")
+        available_at = timestamp(item.get("available_at"), "決算情報の利用可能時刻")
+        if available_at > as_of:
+            continue
+        event_id = item.get("event_id")
+        kind = item.get("kind")
+        source = item.get("source")
+        if (
+            not isinstance(event_id, str) or not event_id.strip()
+            or kind not in ("scheduled", "actual")
+            or not isinstance(source, str) or not source.strip()
+            or "event_date" not in item
+        ):
+            raise ValueError("決算情報には期のID、種別、発表日またはnull、出所が必要です。")
+        raw_date = item["event_date"]
+        event_date = None if raw_date is None else calendar_date(raw_date, "決算発表日")
+        if kind == "actual" and (
+            event_date is None or event_date > available_at.astimezone(JST).date()
+        ):
+            raise ValueError("発表実績には、利用可能時刻までに到来した発表日が必要です。")
+        revision = (event_id, kind, available_at)
+        if revision in revisions:
+            raise ValueError("同じ決算期・種別・利用可能時刻の記録が重複しています。")
+        revisions.add(revision)
+        priority = (kind == "actual", available_at)
+        if event_id not in latest or priority > latest[event_id][0]:
+            latest[event_id] = (priority, event_date, {
+                "event_id": event_id, "kind": kind, "event_date": raw_date,
+                "available_at": item["available_at"], "source": source,
+            })
+    return [(day, event) for _, day, event in latest.values()]
+
+
+def earnings_window_checks(data):
+    """Evaluate a provisional calendar rule using information visible as of review."""
+    policy = data.get("earnings_window_policy")
+    if policy is None:
+        return None
+    fields = ("sessions_before", "sessions_after")
+    if not isinstance(policy, dict) or any(
+        type(policy.get(field)) is not int or policy[field] < 0 for field in fields
+    ):
+        raise ValueError("決算前後の取引日数を0以上の整数で指定してください。")
+    raw_calendar = policy.get("trading_dates")
+    if not isinstance(raw_calendar, list) or not raw_calendar:
+        raise ValueError("取引日カレンダーを指定してください。")
+    calendar = [calendar_date(value, "取引日") for value in raw_calendar]
+    if calendar != sorted(set(calendar)):
+        raise ValueError("取引日カレンダーは重複のない昇順で指定してください。")
+    trade_date = calendar_date(policy.get("trade_date"), "判定対象の取引日")
+    as_of = timestamp(data["as_of"], "判断時刻")
+    if trade_date not in calendar or trade_date < as_of.astimezone(JST).date():
+        raise ValueError("判断時刻以降の日付を、カレンダー内の取引日として指定してください。")
+    position = calendar.index(trade_date)
+    first = position - policy["sessions_after"]
+    last = position + policy["sessions_before"]
+    if first < 0 or last >= len(calendar):
+        raise ValueError("決算判定に必要な前後の取引日がカレンダーにありません。")
+    window = set(calendar[first:last + 1])
+
+    checks = []
+    for candidate in data["candidates"]:
+        known = known_earnings_events(candidate, as_of)
+        matches = [event for day, event in known if day in window]
+        unresolved = any(
+            day is None or (calendar[first] <= day <= calendar[last] and day not in window)
+            for day, _ in known
+        )
+        upcoming = any(day is not None and day >= trade_date for day, _ in known)
+        if matches:
+            status = "excluded"
+        elif unresolved or not upcoming:
+            status = "insufficient_data"
+        else:
+            status = "pass"
+        checks.append({
+            "code": candidate["code"], "status": status, "matching_events": matches,
+            "known_events": [event for _, event in known],
+        })
+    return {
+        "trade_date": trade_date.isoformat(),
+        "sessions_before": policy["sessions_before"],
+        "sessions_after": policy["sessions_after"],
+        "checked_event_dates": [day.isoformat() for day in calendar[first:last + 1]],
+        "checks": checks,
+    }
 
 
 def order_amount_checks(data):
@@ -311,8 +429,8 @@ def order_amount_checks(data):
     }
 
 
-def finalize_review(data, analyst, candidate_reviews, debate, order_checks):
-    candidates = data["candidates"]
+def finalize_review(data, analyst, candidate_reviews, debate, order_checks, earnings_checks=None):
+    candidates = candidates_for_analysis(data)
     known_codes = {candidate["code"] for candidate in candidates}
     all_ids = {item["id"] for candidate in candidates for item in candidate["evidence"]}
     context = {
@@ -322,19 +440,33 @@ def finalize_review(data, analyst, candidate_reviews, debate, order_checks):
         "discussion_so_far": debate,
     }
     risk_review = None
-    allowed_codes = known_codes
+    allowed_codes = known_codes.copy()
     limit_status = "今回の実行では資金・売買ルールを照合していません。本人の最終判断が必要。"
-    if order_checks is not None:
-        allowed_codes = {item["code"] for item in order_checks["checks"] if item["status"] == "pass"}
-        limit_status = (
-            "注文額のみ仮条件で確認済み。流動性・想定損失・決算前後の禁止条件などは未照合。"
-            "注文額の除外・情報不足は候補に選べない。"
+    applied_checks = {}
+    for key, result in (
+        ("order_amount_checks", order_checks), ("earnings_window_checks", earnings_checks),
+    ):
+        if result is not None:
+            applied_checks[key] = result
+            allowed_codes.intersection_update(
+                item["code"] for item in result["checks"] if item["status"] == "pass"
+            )
+    if applied_checks:
+        names = "・".join(
+            name for key, name in (
+                ("order_amount_checks", "注文額"),
+                ("earnings_window_checks", "決算前後"),
+            ) if key in applied_checks
         )
-        context["order_amount_checks"] = order_checks
+        limit_status = (
+            f"仮条件で確認した項目は{names}。想定損失・流動性などは未照合。"
+            "機械判定が除外・情報不足の銘柄は候補に選べない。"
+        )
+        context.update(applied_checks)
         risk_review = checked_result(
             analyst, "risk",
             "議論を読んで、判断に影響するリスクと、追加確認が必要な項目を挙げる。"
-            "注文額の機械判定は所与とし、変更しない。数字がない事項は未確認とする。",
+            "仮条件の機械判定は所与とし、変更しない。資料がない事項は未確認とする。",
             context, RISK_FIELDS, all_ids,
         )
         context["risk_review"] = risk_review
@@ -350,8 +482,8 @@ def finalize_review(data, analyst, candidate_reviews, debate, order_checks):
     selected = summary["selected_codes"]
     if len(selected) != len(set(selected)) or set(selected) - known_codes:
         raise ValueError("統括AIが候補外または重複した銘柄コードを返しました。")
-    if set(selected) - allowed_codes:
-        raise ValueError("統括AIが注文額の確認を通っていない銘柄を返しました。")
+    if applied_checks and set(selected) - allowed_codes:
+        raise ValueError(f"統括AIが{names}の確認を通っていない銘柄を返しました。")
 
     report = {
         "source_data": data,
@@ -360,8 +492,8 @@ def finalize_review(data, analyst, candidate_reviews, debate, order_checks):
         "limit_status": limit_status,
         "supervisor": summary,
     }
-    if order_checks is not None:
-        report.update(order_amount_checks=order_checks, risk_review=risk_review)
+    if applied_checks:
+        report.update(applied_checks, risk_review=risk_review)
     return report
 
 
@@ -375,21 +507,32 @@ def main():
         "--check-order-amounts", action="store_true",
         help="入力の仮条件で注文額を検証する",
     )
+    mode.add_argument(
+        "--check-earnings-window", action="store_true",
+        help="判断時点で利用可能だった決算予定・発表で仮条件を検証する",
+    )
     mode.add_argument("--model", help="OpenAI APIで使用するモデル")
     args = parser.parse_args()
     try:
         data = json.loads(args.input.read_text(encoding="utf-8-sig"))
         validate_input(data)
-        if args.check_order_amounts:
-            checks = order_amount_checks(data)
+        if args.check_order_amounts or args.check_earnings_window:
+            if args.check_order_amounts:
+                mode_name, key = "order_amount_only", "order_amount_checks"
+                policy_name = "order_size_policy"
+                checks = order_amount_checks(data)
+            else:
+                mode_name, key = "earnings_window_only", "earnings_window_checks"
+                policy_name = "earnings_window_policy"
+                checks = earnings_window_checks(data)
             if checks is None:
-                raise ValueError("注文額の検証には order_size_policy が必要です。")
+                raise ValueError(f"この検証には {policy_name} が必要です。")
             print(json.dumps({
-                "mode": "order_amount_only",
+                "mode": mode_name,
                 "as_of": data["as_of"],
                 "synthetic": data["synthetic"],
-                "order_amount_checks": checks,
-            }, ensure_ascii=False, indent=2))
+                key: checks,
+            }, indent=2))
             return 0
         if args.demo:
             if not data["synthetic"]:

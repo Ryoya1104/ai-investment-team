@@ -1,0 +1,97 @@
+{
+  "synthetic": true,
+  "as_of": "2025-11-07T08:00:00+09:00",
+  "earnings_window_policy": {
+    "trade_date": "2025-11-07",
+    "sessions_before": 2,
+    "sessions_after": 0,
+    "trading_dates": [
+      "2025-11-06",
+      "2025-11-07",
+      "2025-11-10",
+      "2025-11-11",
+      "2025-11-12",
+      "2025-11-13",
+      "2025-11-14"
+    ]
+  },
+  "candidates": [
+    {
+      "code": "DEMO-A",
+      "evidence": [
+        {
+          "id": "A-price",
+          "type": "chart",
+          "source": "検証用の架空の株価資料",
+          "available_at": "2025-11-06T23:59:00+09:00",
+          "text": "決算日判定の試験用資料。"
+        }
+      ],
+      "earnings_events": [
+        {
+          "event_id": "FY25-Q2",
+          "kind": "scheduled",
+          "event_date": "2025-11-11",
+          "available_at": "2025-11-05T12:00:00+09:00",
+          "source": "検証用の架空の開示"
+        },
+        {
+          "event_id": "FY25-Q2",
+          "kind": "scheduled",
+          "event_date": "2025-11-14",
+          "available_at": "2025-11-07T15:00:00+09:00",
+          "source": "検証用の架空の開示"
+        }
+      ]
+    },
+    {
+      "code": "DEMO-B",
+      "evidence": [
+        {
+          "id": "B-price",
+          "type": "chart",
+          "source": "検証用の架空の株価資料",
+          "available_at": "2025-11-06T23:59:00+09:00",
+          "text": "決算日判定の試験用資料。"
+        }
+      ],
+      "earnings_events": [
+        {
+          "event_id": "FY25-Q2",
+          "kind": "scheduled",
+          "event_date": "2025-11-14",
+          "available_at": "2025-11-05T12:00:00+09:00",
+          "source": "検証用の架空の開示"
+        }
+      ]
+    },
+    {
+      "code": "DEMO-C",
+      "evidence": [
+        {
+          "id": "C-price",
+          "type": "chart",
+          "source": "検証用の架空の株価資料",
+          "available_at": "2025-11-06T23:59:00+09:00",
+          "text": "決算日判定の試験用資料。"
+        }
+      ],
+      "earnings_events": [
+        {
+          "event_id": "FY25-Q2",
+          "kind": "scheduled",
+          "event_date": "2025-11-12",
+          "available_at": "2025-11-05T12:00:00+09:00",
+          "source": "検証用の架空の開示"
+        },
+        {
+          "event_id": "FY25-Q2",
+          "kind": "scheduled",
+          "event_date": null,
+          "available_at": "2025-11-06T12:00:00+09:00",
+          "source": "検証用の架空の開示"
+        }
+      ]
+    }
+  ]
+}
