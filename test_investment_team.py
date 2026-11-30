@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from investment_team import OpenAIAnalyst, demo_analyst, review
+from investment_team import OpenAIAnalyst, demo_analyst, earnings_window_checks, review
 
 
 class ReviewTests(unittest.TestCase):
@@ -135,6 +135,70 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse(payload["store"])
         self.assertTrue(payload["text"]["format"]["strict"])
         self.assertEqual(result, {"argument": "reply"})
+
+
+class EarningsWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = Path(__file__).with_name("earnings_window_case.json")
+        self.data = json.loads(self.fixture.read_text(encoding="utf-8"))
+
+    def test_cli_uses_trading_sessions_and_latest_visible_schedule(self):
+        result = subprocess.run(
+            [sys.executable, str(self.fixture.with_name("investment_team.py")),
+             str(self.fixture), "--check-earnings-window"],
+            capture_output=True, check=True, encoding="utf-8",
+        )
+        report = json.loads(result.stdout)
+        self.assertEqual(report["mode"], "earnings_window_only")
+        checks = report["earnings_window_checks"]
+        self.assertEqual(checks["checked_event_dates"], ["2025-11-07", "2025-11-10", "2025-11-11"])
+        self.assertEqual(
+            [item["status"] for item in checks["checks"]],
+            ["excluded", "pass", "insufficient_data"],
+        )
+        self.assertEqual(checks["checks"][0]["matching_events"][0]["event_date"], "2025-11-11")
+        self.assertEqual(checks["checks"][0]["known_events"][0]["source"], "検証用の架空の開示")
+        self.data["as_of"] = "2025-11-07T06:00:00Z"
+        first = earnings_window_checks(self.data)["checks"][0]
+        self.assertEqual(first["status"], "pass")
+        self.assertEqual(first["known_events"][0]["event_date"], "2025-11-14")
+
+    def test_known_announcement_replaces_schedule_for_same_period(self):
+        self.data["as_of"] = "2025-11-10T08:00:00+09:00"
+        self.data["earnings_window_policy"].update(
+            trade_date="2025-11-10", sessions_before=0, sessions_after=1,
+        )
+        self.data["candidates"][0]["earnings_events"].append({
+            "event_id": "FY25-Q2", "kind": "actual", "event_date": "2025-11-07",
+            "available_at": "2025-11-07T14:00:00+09:00", "source": "架空の発表実績",
+        })
+        first = earnings_window_checks(self.data)["checks"][0]
+        self.assertEqual(first["status"], "excluded")
+        self.assertEqual(len(first["known_events"]), 1)
+        self.assertEqual(first["matching_events"][0]["kind"], "actual")
+
+    def test_review_hides_later_updates_and_rejects_blocked_selection(self):
+        contexts = {}
+
+        def analyst(role, instructions, context, fields):
+            self.assertNotIn("2025-11-07T15:00:00+09:00", json.dumps(context))
+            contexts[role] = copy.deepcopy(context)
+            result = demo_analyst(role, instructions, context, fields)
+            if role == "supervisor":
+                result["selected_codes"] = ["DEMO-B"]
+            return result
+
+        report = review(self.data, analyst)
+        self.assertEqual(contexts["supervisor"]["eligible_codes"], ["DEMO-B"])
+        self.assertIn("earnings_window_checks", contexts["risk"])
+        self.assertEqual(report["supervisor"]["selected_codes"], ["DEMO-B"])
+        self.data["order_size_policy"] = {"order_shares": 100, "max_order_yen": 150000}
+        self.data["candidates"][1]["reference_price"] = {
+            "yen": "2000", "evidence_id": "B-price",
+        }
+        with self.assertRaisesRegex(ValueError, "注文額・決算前後"):
+            review(self.data, analyst)
+        self.assertEqual(contexts["supervisor"]["eligible_codes"], [])
 
 
 if __name__ == "__main__":
