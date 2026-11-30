@@ -64,6 +64,10 @@ python codex_replay.py historical_case_20251107.json output/historical_case_2025
 
 参照価格・仮の損切り価格と往復費用から、上限内・上限超過・情報不足をオフラインで再現できる。[試験手順](docs/ESTIMATED_LOSS_REPLAY.md)
 
+### 株価と出来高から候補を拾う場合
+
+固定の日足を仮条件で調べ、候補と選んだ理由を既存のAI分析に渡せる。[過去データを使った試験](docs/PRICE_VOLUME_REPLAY.md)
+
 ## 設計全体との対応
 
 - **今回実装**　候補入力 → 5専門役の個別分析 → 賛否の議論と再応答 → 統括役の比較。資料IDを成果に残し、未知の資料IDと入力にない銘柄コードを拒否する。
