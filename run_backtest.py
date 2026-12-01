@@ -1,0 +1,139 @@
+"""プログラム部分のバックテストを実行し、結果をMarkdownで出す。
+
+使い方:
+  python run_backtest.py --demo                     # 架空のデータで動作確認（APIキー不要）
+  python run_backtest.py --from 2024-09-01 --to 2026-09-01   # J-Quants無料版から取り込んで試す
+  python run_backtest.py ... --final                # 確かめる期間（後半）も使う。最後に1回だけ
+
+数値の既定値はすべて研究用の仮条件。AIは呼ばない。
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from swing import backtest as bt
+from swing.bars import bar_from_jquants, group_by_code, trading_dates
+from swing.exits import StopRule
+from swing.screen import ScreenParams
+from swing.sizing import SizingParams
+from swing.synthetic import make_market
+from swing.universe import stock_codes
+
+STOP_RULES = [StopRule("pct", 0.05), StopRule("pct", 0.08), StopRule("low", 10)]  # 仮
+TRAILS = [0.05, 0.08, 0.12]  # 仮
+
+
+def load_jquants(date_from: str, date_to: str) -> dict:
+    from swing.jquants import JQuantsClient, business_days
+
+    client = JQuantsClient()
+    days = business_days(client.calendar(date_from, date_to))
+    bars = []
+    stocks: set[str] = set()
+    months_seen = set()
+    for i, d in enumerate(days, 1):
+        if d[:7] not in months_seen:  # 銘柄一覧は月に1回取る
+            months_seen.add(d[:7])
+            stocks |= stock_codes(client.master(d))
+        for row in client.daily_bars(d):
+            b = bar_from_jquants(row)
+            if b is not None:
+                bars.append(b)
+        print(f"\r取り込み {i}/{len(days)} {d}", end="", file=sys.stderr)
+    print(file=sys.stderr)
+    by_code = group_by_code(bars)
+    keep = stocks | {bt.BENCHMARK_CODE}
+    return {c: s for c, s in by_code.items() if c in keep}
+
+
+def pct(x: float) -> str:
+    return f"{x * 100:+.2f}%"
+
+
+def render(by_code: dict, final: bool, design_fraction: float, title: str) -> str:
+    dates = trading_dates(by_code)
+    design, check = bt.split_dates(dates, design_fraction)
+    use = check if final else design
+    period = (use[0], use[-1])
+    if not final:
+        # 条件を作る期間では、確かめる期間の値段を一切見ない（持ち越した取引も期間の最後で手じまったとする）
+        by_code = {c: [b for b in s if b.date <= period[1]] for c, s in by_code.items()}
+        by_code = {c: s for c, s in by_code.items() if s}
+    bench = by_code.get(bt.BENCHMARK_CODE)
+    p = ScreenParams()
+    sp = SizingParams()
+    signals = bt.find_signals(by_code, p, *period)
+    lines = [f"# {title}", ""]
+    lines.append(f"- 期間：{period[0]} 〜 {period[1]}（{'確かめる期間' if final else '条件を作る期間'}）")
+    lines.append(f"- 銘柄数：{len(by_code) - (1 if bench else 0)}、比べる相手：TOPIX連動ETF（1306）" + ("" if bench else "（データなし）"))
+    lines.append("- 数値はすべて研究用の仮条件。良い結果でも本番でもうかるとは限らない。")
+    lines.append("")
+
+    a = bt.study_screen(by_code, signals, bench)
+    lines += ["## A（一次絞り込み）", ""]
+    lines.append(f"- 当てはまった回数：{a['signals']}（{a['days']}日、1日あたり中央値 {a['per_day_median']}、最大 {a['per_day_max']}）")
+    eligible = bt.eligible_on(by_code, p, *period)
+    for h, groups in a["by_horizon"].items():
+        rnd = bt.baseline_random(by_code, eligible, signals, bench, h)
+        lines += ["", f"### {h}営業日後の上昇率（ETFとの差）", "", "| 観点 | 回数 | 平均 | ぶれ幅(95%) | 中央値 | 上がった割合 |", "| --- | ---: | ---: | ---: | ---: | ---: |"]
+        for name, s in groups.items():
+            lines.append(f"| {name} | {s.n} | {pct(s.mean)} | ±{s.ci95 * 100:.2f}% | {pct(s.median)} | {s.win_rate:.0%} |")
+        lines.append(f"| 無作為に選んだ場合 | {rnd.n} | {pct(rnd.mean)} | ±{rnd.ci95 * 100:.2f}% | {pct(rnd.median)} | {rnd.win_rate:.0%} |")
+
+    lines += ["", "## B（損切りとトレイル幅）", "", "最後の列は、同じ売り方で銘柄だけを無作為に選んだ場合の1回の平均（選び方の効果を分けて見るため）。", "",
+              "| 最初の損切り | トレイル幅 | 日足の順番 | 回数 | 1回の平均 | ぶれ幅(95%) | 勝率 | 平均R | 平均日数 | 無作為の銘柄 |",
+              "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    rules = {sr.label(): sr for sr in STOP_RULES}
+    for cell in bt.study_exits(by_code, signals, STOP_RULES, TRAILS):
+        s = cell.summary()
+        order = "安値が先" if s["order"] == "low_first" else "高値が先"
+        rnd = bt.random_exit_baseline(by_code, eligible, signals, rules[s["stop"]], s["trail"], order=s["order"])
+        lines.append(f"| {s['stop']} | {s['trail']:.0%} | {order} | {s['n']} | {pct(s['mean_ret'])} | ±{s['ci95'] * 100:.2f}% | {s['win_rate']:.0%} | {s['mean_R']:+.2f} | {s['avg_days']:.1f} | {pct(rnd.mean)} |")
+
+    lines += ["", "## C（株数の計算：資金30万円・損失2%・100株単位）", "", "| 最初の損切り | シグナル | 100株以上買える | 割合 |", "| --- | ---: | ---: | ---: |"]
+    for r in bt.study_sizing(by_code, signals, STOP_RULES, sp):
+        lines.append(f"| {r['stop']} | {r['signals']} | {r['affordable']} | {r['rate']:.0%} |")
+
+    lines += ["", "## D（ルールだけの売買、参考）", "", "取引回数が少ないので、運と実力は区別できない。参考として示す。", "", "| 最初の損切り | トレイル幅 | 取引 | 最終資金 | 損益 | 勝率 | 最大の下落 |", "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for sr in STOP_RULES:
+        for tr in TRAILS:
+            d = bt.simulate_portfolio(by_code, signals, sr, tr, sp)
+            lines.append(f"| {sr.label()} | {tr:.0%} | {d['trades']} | {d['final_yen']:,.0f}円 | {pct(d['return'])} | {d['win_rate']:.0%} | {d['max_drawdown']:.1%} |")
+    if bench:
+        br = bt.bench_return(bench, period[0], period[1])
+        if br is not None:
+            lines += ["", f"同じ期間にTOPIX連動ETFを持っていた場合：{pct(br)}（配当は含まない）"]
+    lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--demo", action="store_true", help="架空のデータで動かす")
+    ap.add_argument("--from", dest="date_from")
+    ap.add_argument("--to", dest="date_to")
+    ap.add_argument("--final", action="store_true", help="確かめる期間を使う（最後に1回だけ）")
+    ap.add_argument("--design-fraction", type=float, default=0.55)
+    ap.add_argument("--out", default="output/backtest.md")
+    args = ap.parse_args(argv)
+    if args.demo:
+        by_code = make_market()
+        title = "バックテスト（架空のデータでの動作確認）"
+    else:
+        if not (args.date_from and args.date_to):
+            ap.error("--from と --to を指定するか、--demo を使ってください")
+        by_code = load_jquants(args.date_from, args.date_to)
+        title = "バックテスト（J-Quants無料版の過去データ）"
+    text = render(by_code, args.final, args.design_fraction, title)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

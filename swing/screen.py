@@ -1,0 +1,74 @@
+"""段階1：一次絞り込み（共通の除外と、観点ごとの拾い方）。
+
+既定値は研究用の仮条件。docs/FLOW.md と project-files の design/filter-criteria-proposal.md を参照。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import indicators as ind
+from .bars import Bar
+
+
+@dataclass(frozen=True)
+class ScreenParams:
+    capital_yen: float = 300_000  # 資金（暫定）。100株で超える銘柄を外す
+    min_price: float = 100  # とても安い株を外す線（仮）
+    min_avg_value: float = 50_000_000  # 20日平均の売買代金の下限（仮）
+    value_days: int = 20
+    min_history: int = 80  # 75日線に要る日数＋余裕
+    # トレンド（仮）
+    short_ma: int = 25
+    long_ma: int = 75
+    slope_days: int = 5
+    # ブレイクアウト（仮）
+    breakout_days: int = 60
+    volume_days: int = 20
+    volume_ratio: float = 1.0
+
+
+def common_exclusion(series: list[Bar], i: int, p: ScreenParams) -> str | None:
+    """外す理由を返す。外さないなら None。"""
+    b = series[i]
+    if i + 1 < p.min_history:
+        return "日足が足りない"
+    if b.c * 100 > p.capital_yen:
+        return "100株で資金を超える"
+    if b.c < p.min_price:
+        return "株価が安すぎる"
+    if b.volume <= 0:
+        return "売買なし"
+    if ind.locked_limit(b):
+        return "値幅制限に張り付き"
+    v = ind.avg_value(series, i, p.value_days)
+    if v is None or v < p.min_avg_value:
+        return "売買代金が少ない"
+    return None
+
+
+def is_trend(series: list[Bar], i: int, p: ScreenParams) -> bool:
+    s = ind.sma(series, i, p.short_ma)
+    s_prev = ind.sma(series, i - p.slope_days, p.short_ma) if i >= p.slope_days else None
+    lng = ind.sma(series, i, p.long_ma)
+    if None in (s, s_prev, lng):
+        return False
+    return series[i].ac > s and s > s_prev and s > lng
+
+
+def is_breakout(series: list[Bar], i: int, p: ScreenParams) -> bool:
+    hi = ind.prior_high(series, i, p.breakout_days)
+    av = ind.avg_volume(series, i, p.volume_days)
+    if hi is None or av is None or av <= 0:
+        return False
+    return series[i].ac > hi and series[i].av > av * p.volume_ratio
+
+
+VIEWPOINTS = {"trend": is_trend, "breakout": is_breakout}
+
+
+def screen_day(series: list[Bar], i: int, p: ScreenParams) -> list[str]:
+    """i日目に当てはまった観点の一覧（共通の除外に当たれば空）。"""
+    if common_exclusion(series, i, p) is not None:
+        return []
+    return [name for name, rule in VIEWPOINTS.items() if rule(series, i, p)]
