@@ -32,6 +32,11 @@ def split_dates(dates: list[str], design_fraction: float) -> tuple[list[str], li
     return dates[:cut], dates[cut:]
 
 
+def split_dates_at(dates: list[str], design_end: str) -> tuple[list[str], list[str]]:
+    """design_end までを条件を作る期間、その翌日からを確かめる期間にする。"""
+    return [d for d in dates if d <= design_end], [d for d in dates if d > design_end]
+
+
 def find_signals(
     by_code: dict[str, list[Bar]], p: ScreenParams, date_from: str, date_to: str, first_only: bool = True
 ) -> list[Signal]:
