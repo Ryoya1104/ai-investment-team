@@ -5,6 +5,7 @@ AIは呼ばない。期間は「条件を作る期間」と「確かめる期間
 
 from __future__ import annotations
 
+import bisect
 import math
 import random
 import statistics
@@ -87,15 +88,22 @@ def forward_return(series: list[Bar], i: int, days: int, data_end: str | None = 
     return series[x].ac / series[e].ao - 1, x
 
 
+_BENCH_CACHE: dict[int, tuple[list[str], list[Bar]]] = {}
+
+
 def bench_return(bench: list[Bar] | None, start: str, end: str) -> float | None:
+    """start の日の始値（なければその後の最初の日）から、end の日の終値（なければその前の最後の日）までの上昇率。"""
     if not bench:
         return None
-    idx = {b.date: b for b in bench}
-    s = next((b for b in bench if b.date >= start), None)
-    t = idx.get(end) or next((b for b in reversed(bench) if b.date <= end), None)
-    if s is None or t is None:
+    key = id(bench)
+    if key not in _BENCH_CACHE or _BENCH_CACHE[key][1] is not bench:
+        _BENCH_CACHE[key] = ([b.date for b in bench], bench)
+    dates, _ = _BENCH_CACHE[key]
+    i = bisect.bisect_left(dates, start)
+    j = bisect.bisect_right(dates, end) - 1
+    if i >= len(bench) or j < 0 or j < i:
         return None
-    return t.ac / s.ao - 1
+    return bench[j].ac / bench[i].ao - 1
 
 
 @dataclass
@@ -177,8 +185,12 @@ def baseline_random(by_code, eligible, signals: list[Signal], bench, h: int, see
 
 
 def random_exit_baseline(by_code, eligible, signals: list[Signal], stop_rule: StopRule, trail: float,
-                         order: str = "low_first", seed: int = 7, max_days: int = 40) -> Summary:
-    """比較用：同じ売り方で、買う銘柄だけを無作為に選んだ場合（銘柄の選び方の効果を分けて見る）。"""
+                         order: str = "low_first", seed: int = 7, max_days: int = 40,
+                         bench: list[Bar] | None = None) -> Summary:
+    """比較用：同じ売り方で、買う銘柄だけを無作為に選んだ場合（銘柄の選び方の効果を分けて見る）。
+
+    bench を渡すと、同じ日数だけETFを持った場合との差で数える。
+    """
     rng = random.Random(seed)
     vals = []
     for s in signals:
@@ -187,8 +199,14 @@ def random_exit_baseline(by_code, eligible, signals: list[Signal], stop_rule: St
             continue
         code, i = rng.choice(pool)
         t = simulate_trailing(by_code[code], i, stop_rule, trail, order=order, max_days=max_days)
-        if t is not None:
+        if t is None:
+            continue
+        if bench is None:
             vals.append(t.ret)
+        else:
+            br = bench_return(bench, t.entry_date, t.exit_date)
+            if br is not None:
+                vals.append(t.ret - br)
     return Summary.of(vals)
 
 
@@ -198,6 +216,7 @@ class GridCell:
     trail: float
     order: str
     trades: list[Trade] = field(default_factory=list)
+    excess: list[float] = field(default_factory=list)  # 同じ日数だけETFを持った場合との差
 
     def summary(self) -> dict:
         rets = [t.ret for t in self.trades]
@@ -213,11 +232,13 @@ class GridCell:
             "win_rate": s.win_rate,
             "mean_R": statistics.fmean(rs) if rs else 0.0,
             "avg_days": statistics.fmean(t.days for t in self.trades) if self.trades else 0.0,
+            "mean_excess": statistics.fmean(self.excess) if self.excess else None,
         }
 
 
 def study_exits(
-    by_code, signals: list[Signal], stop_rules: list[StopRule], trails: list[float], max_days: int = 40
+    by_code, signals: list[Signal], stop_rules: list[StopRule], trails: list[float], max_days: int = 40,
+    bench: list[Bar] | None = None,
 ) -> list[GridCell]:
     """B：損切りの置き方×トレイル幅の組み合わせごとに、全シグナルで売買した結果。2通りの順番で計算する。"""
     cells = []
@@ -227,8 +248,12 @@ def study_exits(
                 cell = GridCell(sr.label(), tr, order)
                 for s in signals:
                     t = simulate_trailing(by_code[s.code], s.i, sr, tr, order=order, max_days=max_days)
-                    if t is not None:
-                        cell.trades.append(t)
+                    if t is None:
+                        continue
+                    cell.trades.append(t)
+                    br = bench_return(bench, t.entry_date, t.exit_date)
+                    if br is not None:
+                        cell.excess.append(t.ret - br)
                 cells.append(cell)
     return cells
 
