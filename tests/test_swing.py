@@ -275,3 +275,24 @@ class CalendarTest(unittest.TestCase):
         rows = [{"Date": "2026-01-01", "HolDiv": "0"}, {"Date": "2026-01-05", "HolDiv": "1"},
                 {"Date": "2026-01-06", "HolDiv": "2"}, {"Date": "2026-01-12", "HolDiv": "3"}]
         self.assertEqual(business_days(rows), ["2026-01-05", "2026-01-06"])
+
+
+class BenchTest(unittest.TestCase):
+    def _bar(self, d, o, c):
+        return Bar(d, "13060", o, max(o, c), min(o, c), c, 1, 1, o, max(o, c), min(o, c), c, 1)
+
+    def test_bench_return_uses_open_and_close_with_gaps(self):
+        bench = [self._bar("2025-01-06", 100, 101), self._bar("2025-01-08", 102, 104), self._bar("2025-01-10", 105, 110)]
+        self.assertAlmostEqual(bt.bench_return(bench, "2025-01-07", "2025-01-09"), 104 / 102 - 1)
+        self.assertAlmostEqual(bt.bench_return(bench, "2025-01-06", "2025-01-10"), 110 / 100 - 1)
+        self.assertIsNone(bt.bench_return(bench, "2025-01-11", "2025-01-12"))
+        self.assertIsNone(bt.bench_return(bench, "2025-01-09", "2025-01-09"))
+
+    def test_exit_study_reports_excess_over_etf(self):
+        market = make_market(n_codes=8, n_days=220)
+        p = ScreenParams(min_avg_value=1)
+        sig = bt.find_signals(market, p, "0000", "9999")
+        cells = bt.study_exits(market, sig, [StopRule("pct", 0.08)], [0.08], bench=market[bt.BENCHMARK_CODE])
+        s = cells[0].summary()
+        self.assertIsNotNone(s["mean_excess"])
+        self.assertEqual(len(cells[0].excess), len(cells[0].trades))
