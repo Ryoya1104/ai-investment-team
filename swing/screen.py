@@ -61,7 +61,7 @@ def is_breakout(series: list[Bar], i: int, p: ScreenParams) -> bool:
     av = ind.avg_volume(series, i, p.volume_days)
     if hi is None or av is None or av <= 0:
         return False
-    return series[i].ac > hi and series[i].volume > av * p.volume_ratio
+    return series[i].ac > hi and series[i].av > av * p.volume_ratio
 
 
 VIEWPOINTS = {"trend": is_trend, "breakout": is_breakout}

@@ -32,18 +32,27 @@ def split_dates(dates: list[str], design_fraction: float) -> tuple[list[str], li
 
 
 def find_signals(
-    by_code: dict[str, list[Bar]], p: ScreenParams, date_from: str, date_to: str
+    by_code: dict[str, list[Bar]], p: ScreenParams, date_from: str, date_to: str, first_only: bool = True
 ) -> list[Signal]:
+    """条件に当てはまった銘柄と日。first_only なら、連続して当てはまった日の最初の日だけ数える。
+
+    トレンドの条件は毎日続けて当てはまるので、全部数えると同じ取引を何度も数えてしまい、
+    回数が水増しされてぶれ幅が狭く見えるため。
+    """
     out: list[Signal] = []
     for code, series in by_code.items():
         if code == BENCHMARK_CODE:
             continue
+        prev: bool | None = None
         for i, b in enumerate(series):
             if not (date_from <= b.date <= date_to):
                 continue
+            if prev is None:  # 期間の最初の日は、前日に当てはまっていたかを確かめる
+                prev = i > 0 and bool(screen_day(series, i - 1, p))
             vps = screen_day(series, i, p)
-            if vps:
+            if vps and not (first_only and prev):
                 out.append(Signal(code, i, b.date, tuple(vps)))
+            prev = bool(vps)
     out.sort(key=lambda s: (s.date, s.code))
     return out
 
@@ -60,13 +69,22 @@ def eligible_on(by_code, p: ScreenParams, date_from: str, date_to: str) -> dict[
     return out
 
 
-def forward_return(series: list[Bar], i: int, days: int) -> float | None:
-    """翌日の始値で買い、days営業日後の終値までの上昇率。"""
+def forward_return(series: list[Bar], i: int, days: int, data_end: str | None = None) -> tuple[float, int] | None:
+    """翌日の始値で買い、days営業日後の終値までの上昇率と、その終わりの位置。
+
+    データの最後より前に日足が途切れた銘柄（上場廃止など）は、最後の終値で手じまったとみなす
+    （外すと、上場廃止で下がった銘柄が抜けて成績が良く見えるため）。
+    """
     e = i + 1
-    x = i + days
-    if x >= len(series) or e >= len(series):
+    if e >= len(series):
         return None
-    return series[x].ac / series[e].ao - 1
+    x = i + days
+    if x >= len(series):
+        if data_end is not None and series[-1].date < data_end:
+            x = len(series) - 1
+        else:
+            return None
+    return series[x].ac / series[e].ao - 1, x
 
 
 def bench_return(bench: list[Bar] | None, start: str, end: str) -> float | None:
@@ -93,7 +111,7 @@ class Summary:
         if not values:
             return Summary(0, 0.0, 0.0, 0.0, 0.0)
         mean = statistics.fmean(values)
-        sd = statistics.pstdev(values) if len(values) > 1 else 0.0
+        sd = statistics.stdev(values) if len(values) > 1 else 0.0
         return Summary(
             n=len(values),
             mean=mean,
@@ -116,16 +134,19 @@ def study_screen(by_code, signals: list[Signal], bench, horizons=(10, 20)) -> di
         "per_day_max": max(counts) if counts else 0,
         "by_horizon": {},
     }
+    data_end = max((ser[-1].date for ser in by_code.values() if ser), default=None)
     for h in horizons:
         groups: dict[str, list[float]] = {"all": []}
         for s in signals:
             series = by_code[s.code]
-            r = forward_return(series, s.i, h)
-            if r is None:
+            fr = forward_return(series, s.i, h, data_end)
+            if fr is None:
                 continue
-            end_i = min(s.i + h, len(series) - 1)
+            r, end_i = fr
             br = bench_return(bench, series[s.i + 1].date, series[end_i].date)
-            ex = r - br if br is not None else r
+            if br is None:
+                continue  # 比べる相手がない行は混ぜない
+            ex = r - br
             groups["all"].append(ex)
             for v in s.viewpoints:
                 groups.setdefault(v, []).append(ex)
@@ -136,6 +157,7 @@ def study_screen(by_code, signals: list[Signal], bench, horizons=(10, 20)) -> di
 def baseline_random(by_code, eligible, signals: list[Signal], bench, h: int, seed: int = 7) -> Summary:
     """比較用：シグナルが出た日に、共通の除外を通った銘柄から無作為に選んだ場合の上昇率（ETFとの差）。"""
     rng = random.Random(seed)
+    data_end = max((ser[-1].date for ser in by_code.values() if ser), default=None)
     vals = []
     for s in signals:
         pool = eligible.get(s.date)
@@ -143,12 +165,30 @@ def baseline_random(by_code, eligible, signals: list[Signal], bench, h: int, see
             continue
         code, i = rng.choice(pool)
         series = by_code[code]
-        r = forward_return(series, i, h)
-        if r is None:
+        fr = forward_return(series, i, h, data_end)
+        if fr is None:
             continue
-        end_i = min(i + h, len(series) - 1)
+        r, end_i = fr
         br = bench_return(bench, series[i + 1].date, series[end_i].date)
-        vals.append(r - br if br is not None else r)
+        if br is None:
+            continue
+        vals.append(r - br)
+    return Summary.of(vals)
+
+
+def random_exit_baseline(by_code, eligible, signals: list[Signal], stop_rule: StopRule, trail: float,
+                         order: str = "low_first", seed: int = 7, max_days: int = 40) -> Summary:
+    """比較用：同じ売り方で、買う銘柄だけを無作為に選んだ場合（銘柄の選び方の効果を分けて見る）。"""
+    rng = random.Random(seed)
+    vals = []
+    for s in signals:
+        pool = eligible.get(s.date)
+        if not pool:
+            continue
+        code, i = rng.choice(pool)
+        t = simulate_trailing(by_code[code], i, stop_rule, trail, order=order, max_days=max_days)
+        if t is not None:
+            vals.append(t.ret)
     return Summary.of(vals)
 
 
@@ -228,21 +268,28 @@ def simulate_portfolio(
 ) -> dict:
     """D：資金30万円・同時に2銘柄まで・1日1件まで、で売買した場合の参考の結果（取引回数が少ないので参考）。
 
-    資産は毎日の終値で評価する（含み損も最大の下落に入れる）。
+    - 株数は判断する日（シグナルの日）の終値と、そこから置いた損切りで決める（翌日の始値はまだ分からないため。Cと同じ）。
+      翌日の始値が上に飛んで代金が足りなければ、買える分だけに減らす。
+    - 同じ銘柄は、持っている間・買う予定の間は重ねて買わない。
+    - 資産は毎日の終値で評価する（含み損も最大の下落に入れる）。その日に値段がない銘柄は直近の終値で評価する。
     """
     rng = random.Random(seed)
     by_date: dict[str, list[Signal]] = {}
     for s in signals:
         by_date.setdefault(s.date, []).append(s)
+    empty = {"trades": 0, "final_yen": sp.capital_yen, "return": 0.0, "win_rate": 0.0,
+             "max_drawdown": 0.0, "overlaps": 0}
     if not by_date:
-        return {"trades": 0, "final_yen": sp.capital_yen, "return": 0.0, "win_rate": 0.0, "max_drawdown": 0.0}
+        return empty
     first, last = min(by_date), max(by_date)
     all_dates = sorted({b.date for c, ser in by_code.items() for b in ser if first <= b.date})
     close_idx = {c: {b.date: b.ac for b in ser} for c, ser in by_code.items()}
     cash = sp.capital_yen
     open_pos: list[tuple[Trade, int, float]] = []  # (trade, 株数, 当時の買値)
     pending: list[tuple[Trade, int, float]] = []  # 翌日に買う予定
+    last_ac: dict[str, float] = {}
     closed: list[float] = []
+    overlaps = 0
     peak = sp.capital_yen
     max_dd = 0.0
     for date in all_dates:
@@ -256,13 +303,19 @@ def simulate_portfolio(
                 pnl = n * raw_entry * t.ret
                 cash += n * raw_entry + pnl
                 closed.append(pnl)
+                last_ac.pop(t.code, None)
             else:
                 still.append((t, n, raw_entry))
         open_pos = still
+        held = [t.code for t, _, _ in open_pos + pending]
+        overlaps += len(held) - len(set(held))
         value = sum(n * raw_entry for _, n, raw_entry in pending)  # 買う予定の分は代金のまま
         for t, n, raw_entry in open_pos:
             ac = close_idx[t.code].get(date)
-            value += n * raw_entry * (ac / t.entry if ac else 1.0)
+            if ac:
+                last_ac[t.code] = ac
+            ac = last_ac.get(t.code, t.entry)
+            value += n * raw_entry * (ac / t.entry)
         equity = cash + value
         peak = max(peak, equity)
         max_dd = max(max_dd, (peak - equity) / peak if peak else 0.0)
@@ -270,21 +323,29 @@ def simulate_portfolio(
             break
         if date not in by_date or len(open_pos) + len(pending) >= max_positions:
             continue
-        cands = list(by_date[date])
+        cands = [s for s in by_date[date] if s.code not in held]
         rng.shuffle(cands)
         for s in cands:
             series = by_code[s.code]
+            sig_bar = series[s.i]
+            stop_adj = stop_rule.initial_stop(series, s.i, sig_bar.ac)
+            if stop_adj is None or stop_adj >= sig_bar.ac:
+                continue
+            ratio = sig_bar.c / sig_bar.ac if sig_bar.ac else 1.0  # 調整後→当時の値段
+            n = shares(sig_bar.c, stop_adj * ratio, cash, sp)
+            if n < sp.lot:
+                continue
             t = simulate_trailing(series, s.i, stop_rule, trail, order=order, max_days=max_days)
             if t is None:
                 continue
             e_bar = series[s.i + 1]
-            ratio = e_bar.o / e_bar.ao if e_bar.ao else 1.0
-            raw_entry = t.entry * ratio
-            n = shares(raw_entry, t.initial_stop * ratio, cash, sp)
-            if n >= sp.lot:
-                cash -= n * raw_entry
-                pending.append((t, n, raw_entry))
-                break  # 1日1件まで
+            raw_entry = t.entry * (e_bar.o / e_bar.ao if e_bar.ao else 1.0)
+            n = min(n, int(cash // raw_entry) // sp.lot * sp.lot)
+            if n < sp.lot:
+                continue
+            cash -= n * raw_entry
+            pending.append((t, n, raw_entry))
+            break  # 1日1件まで
     for t, n, raw_entry in open_pos + pending:
         pnl = n * raw_entry * t.ret
         cash += n * raw_entry + pnl
@@ -295,4 +356,5 @@ def simulate_portfolio(
         "return": cash / sp.capital_yen - 1,
         "win_rate": sum(p > 0 for p in closed) / len(closed) if closed else 0.0,
         "max_drawdown": max_dd,
+        "overlaps": overlaps,
     }

@@ -29,7 +29,7 @@ def make_series(code: str, dates: list[str], start_price: float, drift: float, v
         h = max(o, c) * (1 + abs(rng.gauss(0, vol / 2)))
         l = min(o, c) * (1 - abs(rng.gauss(0, vol / 2)))
         v = volume * (1 + abs(rng.gauss(0, 0.5)))
-        out.append(Bar(d, code, o, h, l, c, v, v * c, o, h, l, c))
+        out.append(Bar(d, code, o, h, l, c, v, v * c, o, h, l, c, v))
         price = c
     return out
 

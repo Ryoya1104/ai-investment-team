@@ -58,6 +58,10 @@ def render(by_code: dict, final: bool, design_fraction: float, title: str) -> st
     design, check = bt.split_dates(dates, design_fraction)
     use = check if final else design
     period = (use[0], use[-1])
+    if not final:
+        # 条件を作る期間では、確かめる期間の値段を一切見ない（持ち越した取引も期間の最後で手じまったとする）
+        by_code = {c: [b for b in s if b.date <= period[1]] for c, s in by_code.items()}
+        by_code = {c: s for c, s in by_code.items() if s}
     bench = by_code.get(bt.BENCHMARK_CODE)
     p = ScreenParams()
     sp = SizingParams()
@@ -79,11 +83,15 @@ def render(by_code: dict, final: bool, design_fraction: float, title: str) -> st
             lines.append(f"| {name} | {s.n} | {pct(s.mean)} | ±{s.ci95 * 100:.2f}% | {pct(s.median)} | {s.win_rate:.0%} |")
         lines.append(f"| 無作為に選んだ場合 | {rnd.n} | {pct(rnd.mean)} | ±{rnd.ci95 * 100:.2f}% | {pct(rnd.median)} | {rnd.win_rate:.0%} |")
 
-    lines += ["", "## B（損切りとトレイル幅）", "", "| 最初の損切り | トレイル幅 | 日足の順番 | 回数 | 1回の平均 | ぶれ幅(95%) | 勝率 | 平均R | 平均日数 |", "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    lines += ["", "## B（損切りとトレイル幅）", "", "最後の列は、同じ売り方で銘柄だけを無作為に選んだ場合の1回の平均（選び方の効果を分けて見るため）。", "",
+              "| 最初の損切り | トレイル幅 | 日足の順番 | 回数 | 1回の平均 | ぶれ幅(95%) | 勝率 | 平均R | 平均日数 | 無作為の銘柄 |",
+              "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    rules = {sr.label(): sr for sr in STOP_RULES}
     for cell in bt.study_exits(by_code, signals, STOP_RULES, TRAILS):
         s = cell.summary()
         order = "安値が先" if s["order"] == "low_first" else "高値が先"
-        lines.append(f"| {s['stop']} | {s['trail']:.0%} | {order} | {s['n']} | {pct(s['mean_ret'])} | ±{s['ci95'] * 100:.2f}% | {s['win_rate']:.0%} | {s['mean_R']:+.2f} | {s['avg_days']:.1f} |")
+        rnd = bt.random_exit_baseline(by_code, eligible, signals, rules[s["stop"]], s["trail"], order=s["order"])
+        lines.append(f"| {s['stop']} | {s['trail']:.0%} | {order} | {s['n']} | {pct(s['mean_ret'])} | ±{s['ci95'] * 100:.2f}% | {s['win_rate']:.0%} | {s['mean_R']:+.2f} | {s['avg_days']:.1f} | {pct(rnd.mean)} |")
 
     lines += ["", "## C（株数の計算：資金30万円・損失2%・100株単位）", "", "| 最初の損切り | シグナル | 100株以上買える | 割合 |", "| --- | ---: | ---: | ---: |"]
     for r in bt.study_sizing(by_code, signals, STOP_RULES, sp):

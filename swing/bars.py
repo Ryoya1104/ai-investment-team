@@ -25,6 +25,8 @@ class Bar:
     ah: float
     al: float
     ac: float
+    av: float = 0.0  # 調整後の出来高
+    factor: float = 1.0  # その日の調整係数（J-Quants の AdjFactor。分割の日だけ1以外）
 
 
 def _num(x) -> float | None:
@@ -37,20 +39,36 @@ def _num(x) -> float | None:
 
 
 def bar_from_jquants(row: dict) -> Bar | None:
-    """J-Quants V2 の日足1行を Bar にする。値段がない行（売買なし）は None。"""
+    """J-Quants V2 の日足1行を Bar にする。値段がない行（売買なし）は None。
+
+    調整後の値段は、APIの値を使わず、readjust() で手元のデータ全体から計算し直す
+    （取り込んだ時期が違う日のデータで、調整の基準がずれないようにするため）。
+    """
     o, h, l, c = (_num(row.get(k)) for k in ("O", "H", "L", "C"))
     if None in (o, h, l, c):
         return None
     factor = _num(row.get("AdjFactor")) or 1.0
-    ao, ah, al, ac = (_num(row.get(k)) for k in ("AdjO", "AdjH", "AdjL", "AdjC"))
-    if None in (ao, ah, al, ac):
-        ao, ah, al, ac = o * factor, h * factor, l * factor, c * factor
     volume = _num(row.get("Vo")) or 0.0
     value = _num(row.get("Va"))
     if value is None:
         value = c * volume
     date = str(row.get("Date", ""))[:10]
-    return Bar(date, str(row.get("Code", "")), o, h, l, c, volume, value, ao, ah, al, ac)
+    return Bar(date, str(row.get("Code", "")), o, h, l, c, volume, value, o, h, l, c, volume, factor)
+
+
+def readjust(series: list[Bar]) -> list[Bar]:
+    """分割などを調整した値段と出来高を、最新の日を基準に計算し直す（日付順のリストを受け取る）。
+
+    ある日の調整後の値段 ＝ その日の値段 × それより後の日の調整係数の積。
+    """
+    out = []
+    cum = 1.0
+    for b in reversed(series):
+        out.append(Bar(b.date, b.code, b.o, b.h, b.l, b.c, b.volume, b.value,
+                       b.o * cum, b.h * cum, b.l * cum, b.c * cum, b.volume / cum if cum else b.volume, b.factor))
+        cum *= b.factor
+    out.reverse()
+    return out
 
 
 def group_by_code(bars: Iterable[Bar]) -> dict[str, list[Bar]]:
@@ -58,8 +76,9 @@ def group_by_code(bars: Iterable[Bar]) -> dict[str, list[Bar]]:
     out: dict[str, list[Bar]] = {}
     for b in bars:
         out.setdefault(b.code, []).append(b)
-    for series in out.values():
+    for code, series in out.items():
         series.sort(key=lambda b: b.date)
+        out[code] = readjust(series)
     return out
 
 

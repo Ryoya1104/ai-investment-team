@@ -30,7 +30,7 @@ def avg_volume(series: list[Bar], i: int, n: int) -> float | None:
     """i日目の前日までのn日間の平均出来高（i日目は含めない）。"""
     if i < n:
         return None
-    return sum(b.volume for b in series[i - n : i]) / n
+    return sum(b.av for b in series[i - n : i]) / n
 
 
 def avg_value(series: list[Bar], i: int, n: int) -> float | None:

@@ -63,6 +63,8 @@ class JQuantsClient:
         if f.exists():
             return json.loads(f.read_text(encoding="utf-8"))
         rows = self._get(path, params)
+        if not rows:
+            return rows  # 空の答えは保存しない（あとで取り直せるように）
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
         return rows
@@ -80,10 +82,11 @@ class JQuantsClient:
         return self._cached("fins", date, "/fins/summary", {"date": date})
 
     def calendar(self, date_from: str, date_to: str) -> list[dict]:
-        """取引カレンダー（HolDiv が "0" の日は休場）。"""
+        """取引カレンダー（HolDiv："0" 休場、"1" 営業日、"2" 半日立会、"3" 休場（祝日取引あり））。"""
         return self._cached("calendar", f"{date_from}_{date_to}", "/markets/calendar",
                             {"from": date_from, "to": date_to})
 
 
 def business_days(calendar_rows: list[dict]) -> list[str]:
-    return sorted(str(r["Date"])[:10] for r in calendar_rows if str(r.get("HolDiv")) != "0")
+    """株を売買できる日（営業日と半日立会の日）。祝日取引の日はデリバティブだけなので除く。"""
+    return sorted(str(r["Date"])[:10] for r in calendar_rows if str(r.get("HolDiv")) in ("1", "2"))

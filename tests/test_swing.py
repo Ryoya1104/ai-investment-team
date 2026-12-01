@@ -15,7 +15,7 @@ from swing.universe import stock_codes
 
 
 def bar(d, o, h, l, c, code="10000", vol=100_000):
-    return Bar(d, code, o, h, l, c, vol, vol * c, o, h, l, c)
+    return Bar(d, code, o, h, l, c, vol, vol * c, o, h, l, c, vol)
 
 
 def path(prices, start="2025-01-06"):
@@ -25,13 +25,23 @@ def path(prices, start="2025-01-06"):
 
 
 class TestBars(unittest.TestCase):
-    def test_from_jquants_uses_adjusted(self):
+    def test_from_jquants_reads_raw_and_factor(self):
         row = {"Date": "2025-01-06", "Code": "72030", "O": "2000", "H": "2100", "L": "1990", "C": "2050",
-               "Vo": "1000", "Va": "2050000", "AdjO": "1000", "AdjH": "1050", "AdjL": "995", "AdjC": "1025",
-               "AdjFactor": "0.5"}
+               "Vo": "1000", "Va": "2050000", "AdjFactor": "0.5"}
         b = bar_from_jquants(row)
-        self.assertEqual((b.c, b.ac), (2050.0, 1025.0))
-        self.assertEqual(b.value, 2050000.0)
+        self.assertEqual((b.c, b.factor, b.value), (2050.0, 0.5, 2050000.0))
+
+    def test_readjust_split(self):
+        # 3日目に1株→2株の分割（係数0.5）。分割前の値段と出来高を、分割後の基準に直す。
+        rows = [
+            {"Date": "2025-01-06", "Code": "1", "O": "2000", "H": "2000", "L": "2000", "C": "2000", "Vo": "100", "AdjFactor": "1"},
+            {"Date": "2025-01-07", "Code": "1", "O": "2000", "H": "2000", "L": "2000", "C": "2000", "Vo": "100", "AdjFactor": "1"},
+            {"Date": "2025-01-08", "Code": "1", "O": "1000", "H": "1000", "L": "1000", "C": "1000", "Vo": "200", "AdjFactor": "0.5"},
+        ]
+        s = group_by_code(bar_from_jquants(r) for r in rows)["1"]
+        self.assertEqual([b.ac for b in s], [1000.0, 1000.0, 1000.0])
+        self.assertEqual([b.av for b in s], [200.0, 200.0, 200.0])
+        self.assertEqual([b.c for b in s], [2000.0, 2000.0, 1000.0])
 
     def test_from_jquants_skips_no_trade(self):
         self.assertIsNone(bar_from_jquants({"Date": "2025-01-06", "Code": "1", "O": "", "H": "", "L": "", "C": ""}))
@@ -56,9 +66,9 @@ class TestScreen(unittest.TestCase):
     def test_breakout_needs_new_high_and_volume(self):
         flat = [(500, 505, 495, 500)] * 79
         s = path(flat + [(500, 560, 499, 555)])
-        s[-1] = Bar(s[-1].date, s[-1].code, 500, 560, 499, 555, 300_000, 555 * 300_000, 500, 560, 499, 555)
+        s[-1] = Bar(s[-1].date, s[-1].code, 500, 560, 499, 555, 300_000, 555 * 300_000, 500, 560, 499, 555, 300_000)
         self.assertTrue(is_breakout(s, len(s) - 1, self.p))
-        s[-1] = Bar(s[-1].date, s[-1].code, 500, 560, 499, 555, 50_000, 555 * 50_000, 500, 560, 499, 555)
+        s[-1] = Bar(s[-1].date, s[-1].code, 500, 560, 499, 555, 50_000, 555 * 50_000, 500, 560, 499, 555, 50_000)
         self.assertFalse(is_breakout(s, len(s) - 1, self.p))
 
     def test_price_cap_uses_raw_price(self):
@@ -121,6 +131,24 @@ class TestExits(unittest.TestCase):
         self.assertEqual(hi.reason, "stop")
         self.assertAlmostEqual(hi.exit, 1050.0)
 
+    def test_high_first_open_uses_previous_stop(self):
+        # 前日までの損切り950。始値1000は損切りより上なので、始値では売らない。高値1100で上がった損切り1050で売る。
+        s = path([(990, 1000, 980, 1000), (1000, 1000, 995, 1000), (1000, 1100, 990, 1000)])
+        t = simulate_trailing(s, 0, StopRule("pct", 0.05), 0.05, order="high_first", slippage=0)
+        self.assertEqual(t.reason, "stop")
+        self.assertAlmostEqual(t.exit, 1050.0)
+
+    def test_entry_below_stop_still_counts(self):
+        # 10日安値の下に損切りを置いたが、翌日その下で始まった。取引を捨てずに、すぐ売れたとして数える。
+        s = path([(1000, 1010, 990, 1000)] * 12 + [(900, 905, 890, 900)])
+        t = simulate_trailing(s, 11, StopRule("low", 10), 0.05, slippage=0)
+        self.assertIsNotNone(t)
+        self.assertEqual((t.reason, t.days), ("gap", 1))
+
+    def test_locked_limit_up_entry_not_filled(self):
+        s = path([(990, 1000, 980, 1000), (1150, 1150, 1150, 1150), (1150, 1200, 1140, 1190)])
+        self.assertIsNone(simulate_trailing(s, 0, StopRule("pct", 0.05), 0.05, slippage=0))
+
     def test_time_exit(self):
         s = path([(1000, 1001, 999, 1000)] * 10)
         t = simulate_trailing(s, 0, StopRule("pct", 0.05), 0.05, max_days=3, slippage=0)
@@ -158,6 +186,30 @@ class TestBacktest(unittest.TestCase):
     def test_split_keeps_order(self):
         design, check = bt.split_dates(["a", "b", "c", "d"], 0.5)
         self.assertEqual((design, check), (["a", "b"], ["c", "d"]))
+
+    def test_first_only_signals(self):
+        market = make_market(n_codes=8, n_days=200)
+        p = ScreenParams(min_avg_value=1)
+        all_sig = bt.find_signals(market, p, "0000", "9999", first_only=False)
+        first = bt.find_signals(market, p, "0000", "9999", first_only=True)
+        self.assertLess(len(first), len(all_sig))
+        seen = {(s.code, s.i) for s in first}
+        for s in first:
+            self.assertNotIn((s.code, s.i - 1), seen)
+
+    def test_portfolio_never_holds_same_code_twice(self):
+        market = make_market(n_codes=10, n_days=220)
+        p = ScreenParams(min_avg_value=1)
+        sig = bt.find_signals(market, p, "0000", "9999", first_only=False)
+        d = bt.simulate_portfolio(market, sig, StopRule("pct", 0.08), 0.12, SizingParams(capital_yen=10_000_000))
+        self.assertEqual(d["overlaps"], 0)
+
+    def test_delisted_counted_in_forward_return(self):
+        s = path([(1000, 1000, 1000, 1000)] * 5 + [(500, 500, 500, 500)])
+        r, end_i = bt.forward_return(s, 0, 20, data_end="2099-01-01")
+        self.assertEqual(end_i, 5)
+        self.assertAlmostEqual(r, -0.5)
+        self.assertIsNone(bt.forward_return(s, 0, 20, data_end=s[-1].date))
 
     def test_signals_exclude_benchmark(self):
         market = make_market(n_codes=5, n_days=150)
@@ -208,3 +260,12 @@ class TestJQuants(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CalendarTest(unittest.TestCase):
+    def test_business_days_keeps_full_and_half_days_only(self):
+        from swing.jquants import business_days
+
+        rows = [{"Date": "2026-01-01", "HolDiv": "0"}, {"Date": "2026-01-05", "HolDiv": "1"},
+                {"Date": "2026-01-06", "HolDiv": "2"}, {"Date": "2026-01-12", "HolDiv": "3"}]
+        self.assertEqual(business_days(rows), ["2026-01-05", "2026-01-06"])

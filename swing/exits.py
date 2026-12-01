@@ -82,10 +82,16 @@ def simulate_trailing(
     if e >= len(series):
         return None
     entry_bar = series[e]
+    prev_close = series[signal_i].ac
+    if ind.locked_limit(entry_bar) and entry_bar.ac > prev_close:
+        return None  # ストップ高に張り付いて始まった日は買えない
     entry = entry_bar.ao * (1 + slippage)
     s0 = stop_rule.initial_stop(series, signal_i, entry)
-    if s0 is None or s0 >= entry:
+    if s0 is None:
         return None
+    if s0 >= entry:
+        # 買えた直後に損切りの条件に当たっている。IFDの売りがすぐ出るので、ほぼ買値で売れたとする。
+        return _trade(series, signal_i, e, e, entry, entry_bar.ao * (1 - slippage), "gap", s0)
     width = entry * trail_pct
     stop = s0
     max_high = entry
@@ -93,33 +99,26 @@ def simulate_trailing(
         b = series[k]
         prev_c = series[k - 1].ac if k > 0 else b.ac
         locked_down = ind.locked_limit(b) and b.ac < prev_c
-
-        def check(stop_now: float) -> Trade | None:
-            if locked_down:
-                return None
-            if k > e and b.ao <= stop_now:
+        if not locked_down:
+            # 1) 始値：前日までの損切りより下で始まったら、始値で売れる
+            if k > e and b.ao <= stop:
                 return _trade(series, signal_i, e, k, entry, b.ao * (1 - slippage), "gap", s0)
-            if b.al <= stop_now:
-                price = min(stop_now, b.ao) if k > e else stop_now
-                return _trade(series, signal_i, e, k, entry, price * (1 - slippage), "stop", s0)
-            return None
-
-        if order == "low_first":
-            t = check(stop)
-            if t:
-                return t
-            max_high = max(max_high, b.ah)
-            stop = max(stop, max_high - width)
-        else:
-            max_high = max(max_high, b.ah)
-            stop = max(stop, max_high - width)
-            t = check(stop)
-            if t:
-                return t
-        if max_days is not None and k - e + 1 >= max_days:
+            if order == "low_first":
+                # 2) 安値を前日までの損切りと比べ、3) 売れなければ高値で損切りを上げる
+                if b.al <= stop:
+                    return _trade(series, signal_i, e, k, entry, stop * (1 - slippage), "stop", s0)
+                max_high = max(max_high, b.ah)
+                stop = max(stop, max_high - width)
+            else:
+                # 2) 先に高値で損切りを上げ、3) そのあと安値と比べる
+                max_high = max(max_high, b.ah)
+                stop = max(stop, max_high - width)
+                if b.al <= stop:
+                    return _trade(series, signal_i, e, k, entry, stop * (1 - slippage), "stop", s0)
+        if max_days is not None and k - e + 1 >= max_days and not locked_down:
             return _trade(series, signal_i, e, k, entry, b.ac * (1 - slippage), "time", s0)
     last = len(series) - 1
-    return _trade(series, signal_i, e, last, entry, series[last].ac, "end", s0)
+    return _trade(series, signal_i, e, last, entry, series[last].ac * (1 - slippage), "end", s0)
 
 
 def _trade(series, signal_i, e, k, entry, price, reason, s0) -> Trade:
