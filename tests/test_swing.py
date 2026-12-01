@@ -296,3 +296,34 @@ class BenchTest(unittest.TestCase):
         s = cells[0].summary()
         self.assertIsNotNone(s["mean_excess"])
         self.assertEqual(len(cells[0].excess), len(cells[0].trades))
+
+
+class Round1ChangesTest(unittest.TestCase):
+    def _bar(self, c):
+        return Bar("2025-01-06", "11110", c, c * 1.01, c * 0.99, c, 1e6, c * 1e6, c, c * 1.01, c * 0.99, c, 1e6)
+
+    def test_affordability_screen(self):
+        p = ScreenParams(min_history=1, min_avg_value=1, value_days=1)
+        self.assertIsNone(common_exclusion([self._bar(1200)], 0, p))  # 1200×5%×100＝6,000円
+        self.assertEqual(common_exclusion([self._bar(1300)], 0, p), "100株で損失の上限を超える")
+        p_off = ScreenParams(min_history=1, min_avg_value=1, value_days=1, screen_stop_pct=None)
+        self.assertIsNone(common_exclusion([self._bar(1300)], 0, p_off))
+
+    def test_cap_by_viewpoint_is_deterministic_and_balanced(self):
+        from swing.select import cap_by_viewpoint
+
+        items = [("t%d" % k, ("trend",)) for k in range(20)] + [("b%d" % k, ("breakout",)) for k in range(3)]
+        keep, cut = cap_by_viewpoint("2025-05-01", items, lambda x: x[1], 6, ["trend", "breakout"])
+        self.assertEqual(len(keep), 6)
+        self.assertEqual(len(keep) + len(cut), len(items))
+        self.assertEqual(sum(1 for x in keep if x[1] == ("breakout",)), 3)
+        again, _ = cap_by_viewpoint("2025-05-01", items, lambda x: x[1], 6, ["trend", "breakout"])
+        self.assertEqual(keep, again)
+        other, _ = cap_by_viewpoint("2025-05-02", items, lambda x: x[1], 6, ["trend", "breakout"])
+        self.assertNotEqual([x[0] for x in keep], [x[0] for x in other])  # 日によって選ばれ方が変わる
+        all_keep, none_cut = cap_by_viewpoint("2025-05-01", items, lambda x: x[1], None, ["trend"])
+        self.assertEqual((len(all_keep), none_cut), (len(items), []))
+
+    def test_split_dates_at(self):
+        design, check = bt.split_dates_at(["2025-11-14", "2025-11-17", "2025-11-18"], "2025-11-17")
+        self.assertEqual((design, check), (["2025-11-14", "2025-11-17"], ["2025-11-18"]))

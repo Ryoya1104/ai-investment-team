@@ -24,6 +24,9 @@ from swing.universe import stock_codes
 
 STOP_RULES = [StopRule("pct", 0.05), StopRule("pct", 0.08), StopRule("low", 10)]  # 仮
 TRAILS = [0.05, 0.08, 0.12]  # 仮
+# 初回の実データ（2024-12-02〜2026-09-01）で使った区切り。確かめる期間は 2025-11-18 から。
+# データの終わりが変わっても確かめる期間が混ざらないよう、日付で固定する。
+DESIGN_END = "2025-11-17"
 
 
 def load_jquants(date_from: str, date_to: str) -> dict:
@@ -53,9 +56,14 @@ def pct(x: float) -> str:
     return f"{x * 100:+.2f}%"
 
 
-def render(by_code: dict, final: bool, design_fraction: float, title: str) -> str:
+def render(by_code: dict, final: bool, design_fraction: float, title: str, design_end: str | None = None) -> str:
     dates = trading_dates(by_code)
-    design, check = bt.split_dates(dates, design_fraction)
+    if design_end:
+        design, check = bt.split_dates_at(dates, design_end)
+    else:
+        design, check = bt.split_dates(dates, design_fraction)
+    if not design or not check:
+        raise SystemExit("条件を作る期間か確かめる期間が空です（--design-end を確認してください）")
     use = check if final else design
     period = (use[0], use[-1])
     if not final:
@@ -69,6 +77,8 @@ def render(by_code: dict, final: bool, design_fraction: float, title: str) -> st
     lines = [f"# {title}", ""]
     lines.append(f"- 期間：{period[0]} 〜 {period[1]}（{'確かめる期間' if final else '条件を作る期間'}）")
     lines.append(f"- 銘柄数：{len(by_code) - (1 if bench else 0)}、比べる相手：TOPIX連動ETF（1306）" + ("" if bench else "（データなし）"))
+    if p.screen_stop_pct is not None:
+        lines.append(f"- 共通の除外に「損切りを{p.screen_stop_pct:.0%}下に置いたとき、100株で損失が資金の{p.risk_fraction:.0%}に収まらない銘柄」を含む（仮）")
     lines.append("- 数値はすべて研究用の仮条件。良い結果でも本番でもうかるとは限らない。")
     lines.append("")
 
@@ -119,7 +129,9 @@ def main(argv=None) -> int:
     ap.add_argument("--from", dest="date_from")
     ap.add_argument("--to", dest="date_to")
     ap.add_argument("--final", action="store_true", help="確かめる期間を使う（最後に1回だけ）")
-    ap.add_argument("--design-fraction", type=float, default=0.55)
+    ap.add_argument("--design-fraction", type=float, default=0.55, help="--design-end がないときだけ使う")
+    ap.add_argument("--design-end", default=None,
+                    help=f"条件を作る期間の最後の日。実データでは既定で {DESIGN_END}（確かめる期間がずれないよう日付で固定）")
     ap.add_argument("--out", default="output/backtest.md")
     args = ap.parse_args(argv)
     if args.demo:
@@ -130,7 +142,8 @@ def main(argv=None) -> int:
             ap.error("--from と --to を指定するか、--demo を使ってください")
         by_code = load_jquants(args.date_from, args.date_to)
         title = "バックテスト（J-Quants無料版の過去データ）"
-    text = render(by_code, args.final, args.design_fraction, title)
+    design_end = args.design_end or (None if args.demo else DESIGN_END)
+    text = render(by_code, args.final, args.design_fraction, title, design_end)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")

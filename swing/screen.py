@@ -14,6 +14,11 @@ from .bars import Bar
 @dataclass(frozen=True)
 class ScreenParams:
     capital_yen: float = 300_000  # 資金（暫定）。100株で超える銘柄を外す
+    # 100株で損失の上限に収まるかの最低限の確認（design/backtest-round1-review.md の1-1、提案）。
+    # 絞り込み用の損切りを買値の何%下に置くか（研究用の仮の値）。None なら確かめない。
+    screen_stop_pct: float | None = 0.05
+    risk_fraction: float = 0.02  # 1回の損失は資金の約2%（暫定）
+    lot: int = 100
     min_price: float = 100  # とても安い株を外す線（仮）
     min_avg_value: float = 50_000_000  # 20日平均の売買代金の下限（仮）
     value_days: int = 20
@@ -33,8 +38,10 @@ def common_exclusion(series: list[Bar], i: int, p: ScreenParams) -> str | None:
     b = series[i]
     if i + 1 < p.min_history:
         return "日足が足りない"
-    if b.c * 100 > p.capital_yen:
+    if b.c * p.lot > p.capital_yen:
         return "100株で資金を超える"
+    if p.screen_stop_pct is not None and b.c * p.screen_stop_pct * p.lot > p.capital_yen * p.risk_fraction:
+        return "100株で損失の上限を超える"
     if b.c < p.min_price:
         return "株価が安すぎる"
     if b.volume <= 0:
