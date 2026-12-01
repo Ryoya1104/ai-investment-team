@@ -1,6 +1,8 @@
 """J-Quants API V2 の最小限の取り込み（無料版を想定）。
 
-- 認証：環境変数 JQUANTS_API_KEY の値を x-api-key ヘッダーに入れる。キーはリポジトリに入れない。
+- 認証：x-api-key ヘッダー。キーはリポジトリに入れない。次のどちらかで渡す。
+  1) クラウド環境の「ネットワークのシークレット」（api.jquants.com への通信に x-api-key を自動で付ける。推奨）
+  2) 環境変数 JQUANTS_API_KEY（この場合はプログラムがヘッダーに入れる）
 - 無料版の呼び出しは1分に5回まで。呼び出しの間隔をあける。
 - 取ったデータは local-data/jquants/ に日付ごとに保存し、2回目からは読み直さない。
   J-Quantsの規約は個人の私的利用のみ。local-data/ は .gitignore 済みで、GitHubに入れない。
@@ -31,8 +33,6 @@ class JQuantsClient:
 
     def _get(self, path: str, params: dict) -> list[dict]:
         """pagination_key をたどって data を全部集める。"""
-        if not self.api_key:
-            raise RuntimeError("JQUANTS_API_KEY が設定されていません")
         rows: list[dict] = []
         query = dict(params)
         while True:
@@ -40,7 +40,8 @@ class JQuantsClient:
             if wait > 0:
                 time.sleep(wait)
             url = f"{BASE_URL}{path}?{urllib.parse.urlencode(query)}"
-            req = urllib.request.Request(url, headers={"x-api-key": self.api_key})
+            headers = {"x-api-key": self.api_key} if self.api_key else {}  # ないときは通信の途中で付けてもらう
+            req = urllib.request.Request(url, headers=headers)
             for attempt in range(4):
                 try:
                     with self._open(req, timeout=60) as resp:
@@ -50,6 +51,10 @@ class JQuantsClient:
                     if e.code == 429 and attempt < 3:  # 呼び出しすぎ
                         time.sleep(60)
                         continue
+                    if e.code in (401, 403):
+                        raise RuntimeError(
+                            "J-Quants のAPIキーが届いていません（ネットワークのシークレットか、"
+                            "環境変数 JQUANTS_API_KEY を確認してください）") from e
                     raise
             self._last_call = time.monotonic()
             rows.extend(body.get("data", []))

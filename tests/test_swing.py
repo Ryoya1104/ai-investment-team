@@ -246,7 +246,13 @@ class TestJQuants(unittest.TestCase):
             self.assertEqual(len(calls), 2)
 
     def test_missing_key(self):
-        c = JQuantsClient(api_key="", cache_dir="/nonexistent-dir-for-test", interval_sec=0)
+        import urllib.error
+
+        def opener(req, timeout=0):
+            self.assertIsNone(req.get_header("X-api-key"))  # キーがなければヘッダーを付けない
+            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
+
+        c = JQuantsClient(api_key="", cache_dir="/nonexistent-dir-for-test", interval_sec=0, opener=opener)
         c.api_key = ""
         with self.assertRaises(RuntimeError):
             c._get("/x", {})
