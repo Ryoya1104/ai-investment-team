@@ -15,7 +15,7 @@ AIを呼ばずに、一次絞り込み・損切りとトレイル幅・株数の
 ```sh
 python run_backtest.py --demo        # 架空のデータで動作確認
 python -m unittest -v               # テスト
-# J-Quants無料版のAPIキーを環境変数 JQUANTS_API_KEY に入れてから
+# J-Quants無料版のAPIキーを、クラウド環境のネットワークのシークレット（api.jquants.com、x-api-key）か環境変数 JQUANTS_API_KEY に入れてから
 python run_backtest.py --from 2024-09-01 --to 2026-09-01
 ```
 
