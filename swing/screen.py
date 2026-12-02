@@ -19,6 +19,9 @@ class ScreenParams:
     screen_stop_pct: float | None = 0.05
     risk_fraction: float = 0.02  # 1回の損失は資金の約2%（暫定）
     lot: int = 100
+    # 上がりすぎの除外（研究用、backtest/timing-check.md の5章）。終値が短い移動平均より何割以上高ければ外すか。
+    # None なら外さない。シグナルの最初の日の判定のあとで外す（外した銘柄を翌日以降に拾い直さない）。
+    max_dev_sma: float | None = None
     min_price: float = 100  # とても安い株を外す線（仮）
     min_avg_value: float = 50_000_000  # 20日平均の売買代金の下限（仮）
     value_days: int = 20
@@ -72,6 +75,14 @@ def is_breakout(series: list[Bar], i: int, p: ScreenParams) -> bool:
 
 
 VIEWPOINTS = {"trend": is_trend, "breakout": is_breakout}
+
+
+def overheated(series: list[Bar], i: int, p: ScreenParams) -> bool:
+    """終値が短い移動平均（25日線）から max_dev_sma 以上、上に離れているか。"""
+    if p.max_dev_sma is None:
+        return False
+    s = ind.sma(series, i, p.short_ma)
+    return s is not None and s > 0 and series[i].ac / s - 1 > p.max_dev_sma
 
 
 def screen_day(series: list[Bar], i: int, p: ScreenParams) -> list[str]:

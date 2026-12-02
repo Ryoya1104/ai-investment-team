@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from .bars import Bar
 from .exits import StopRule, Trade, simulate_trailing
-from .screen import ScreenParams, common_exclusion, screen_day
+from .screen import ScreenParams, common_exclusion, overheated, screen_day
 from .sizing import SizingParams, shares
 
 BENCHMARK_CODE = "13060"  # TOPIX連動ETF（1306）。無料版ではTOPIXそのものが取れないため代わりに使う
@@ -56,7 +56,7 @@ def find_signals(
             if prev is None:  # 期間の最初の日は、前日に当てはまっていたかを確かめる
                 prev = i > 0 and bool(screen_day(series, i - 1, p))
             vps = screen_day(series, i, p)
-            if vps and not (first_only and prev):
+            if vps and not (first_only and prev) and not overheated(series, i, p):
                 out.append(Signal(code, i, b.date, tuple(vps)))
             prev = bool(vps)
     out.sort(key=lambda s: (s.date, s.code))
@@ -70,7 +70,7 @@ def eligible_on(by_code, p: ScreenParams, date_from: str, date_to: str) -> dict[
         if code == BENCHMARK_CODE:
             continue
         for i, b in enumerate(series):
-            if date_from <= b.date <= date_to and common_exclusion(series, i, p) is None:
+            if date_from <= b.date <= date_to and common_exclusion(series, i, p) is None and not overheated(series, i, p):
                 out.setdefault(b.date, []).append((code, i))
     return out
 
@@ -388,3 +388,52 @@ def simulate_portfolio(
         "max_drawdown": max_dd,
         "overlaps": overlaps,
     }
+
+
+def bucket_study(by_code, signals: list[Signal], bench, key_fn, edges: list[float], h: int = 20) -> list[dict]:
+    """シグナルを key_fn(series, i) の値で区切り、区切りごとの h 営業日後のETFとの差（説明用、条件を選ぶためではない）。
+
+    edges は区切りの境目（小さい順）。区切りは「edges[0]以下」「edges[0]〜edges[1]」…「edges[-1]より上」。
+    """
+    data_end = max((ser[-1].date for ser in by_code.values() if ser), default=None)
+    groups: list[list[float]] = [[] for _ in range(len(edges) + 1)]
+    for s in signals:
+        series = by_code[s.code]
+        k = key_fn(series, s.i)
+        if k is None:
+            continue
+        fr = forward_return(series, s.i, h, data_end)
+        if fr is None:
+            continue
+        r, end_i = fr
+        br = bench_return(bench, series[s.i + 1].date, series[end_i].date)
+        if br is None:
+            continue
+        g = next((j for j, e in enumerate(edges) if k <= e), len(edges))
+        groups[g].append(r - br)
+    out = []
+    for j, vals in enumerate(groups):
+        lo = None if j == 0 else edges[j - 1]
+        hi = edges[j] if j < len(edges) else None
+        out.append({"lo": lo, "hi": hi, "summary": Summary.of(vals)})
+    return out
+
+
+def dev_from_sma(n: int):
+    """終値が n 日移動平均から何割上か。"""
+    from . import indicators as ind
+
+    def f(series, i):
+        s = ind.sma(series, i, n)
+        return series[i].ac / s - 1 if s else None
+
+    return f
+
+
+def run_up(days: int):
+    """直前 days 日の上昇率。"""
+
+    def f(series, i):
+        return series[i].ac / series[i - days].ac - 1 if i >= days and series[i - days].ac else None
+
+    return f

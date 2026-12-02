@@ -373,3 +373,26 @@ class EntryTest(unittest.TestCase):
         res = study_entries(market, sig, elig, market[bt.BENCHMARK_CODE], [EntryRule("open"), EntryRule("pullback", 0.02, 5)])
         self.assertGreaterEqual(res[0].filled, res[1].filled)
         self.assertIn("sig_run5", entry_profile(market, sig, elig))
+
+
+class OverheatTest(unittest.TestCase):
+    def test_overheated_and_signals(self):
+        from swing.screen import overheated
+
+        market = make_market(n_codes=10, n_days=220)
+        base = ScreenParams(min_avg_value=1)
+        strict = ScreenParams(min_avg_value=1, max_dev_sma=0.0)
+        all_sig = bt.find_signals(market, base, "0000", "9999")
+        kept = bt.find_signals(market, strict, "0000", "9999")
+        self.assertLessEqual(len(kept), len(all_sig))
+        for s in kept:
+            self.assertFalse(overheated(market[s.code], s.i, strict))
+        self.assertTrue({(s.code, s.i) for s in kept} <= {(s.code, s.i) for s in all_sig})  # 拾い直さない
+
+    def test_bucket_study_counts(self):
+        market = make_market(n_codes=8, n_days=220)
+        p = ScreenParams(min_avg_value=1)
+        sig = bt.find_signals(market, p, "0000", "9999")
+        rows = bt.bucket_study(market, sig, market[bt.BENCHMARK_CODE], bt.run_up(5), [0.0, 0.05])
+        self.assertEqual(len(rows), 3)
+        self.assertLessEqual(sum(r["summary"].n for r in rows), len(sig))
