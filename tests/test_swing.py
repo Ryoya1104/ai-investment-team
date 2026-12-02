@@ -327,3 +327,49 @@ class Round1ChangesTest(unittest.TestCase):
     def test_split_dates_at(self):
         design, check = bt.split_dates_at(["2025-11-14", "2025-11-17", "2025-11-18"], "2025-11-17")
         self.assertEqual((design, check), (["2025-11-14", "2025-11-17"], ["2025-11-18"]))
+
+
+class EntryTest(unittest.TestCase):
+    def _bars(self, ohlc):
+        out = []
+        for k, (o, h, l, c) in enumerate(ohlc):
+            d = f"2025-02-{k + 1:02d}"
+            out.append(Bar(d, "22220", o, h, l, c, 1e5, c * 1e5, o, h, l, c, 1e5))
+        return out
+
+    def test_open_and_no_gap(self):
+        from swing.entry import EntryRule, fill
+
+        s = self._bars([(100, 101, 99, 100), (103, 104, 102, 103), (103, 104, 102, 103)])
+        k, price = fill(s, 0, EntryRule("open"), slippage=0)
+        self.assertEqual((k, price), (1, 103))
+        self.assertIsNone(fill(s, 0, EntryRule("no_gap", 0.02)))  # 3%高く始まったので見送り
+        self.assertIsNotNone(fill(s, 0, EntryRule("no_gap", 0.04)))
+
+    def test_pullback_limit(self):
+        from swing.entry import EntryRule, fill
+
+        s = self._bars([(100, 101, 99, 100), (101, 102, 99, 101), (99, 100, 97, 98), (95, 96, 94, 95)])
+        self.assertEqual(fill(s, 0, EntryRule("pullback", 0.02, 5)), (2, 98.0))  # 2日目の安値97で98の指値が約定
+        self.assertEqual(fill(s, 0, EntryRule("pullback", 0.04, 5)), (3, 95))  # 始値95が指値96より下なので始値
+        self.assertIsNone(fill(s, 0, EntryRule("pullback", 0.04, 2)))  # 期限内に届かない
+
+    def test_hold_return_counts_entry_day_as_day1(self):
+        from swing.entry import hold_return
+
+        s = self._bars([(100, 101, 99, 100), (100, 101, 99, 110), (110, 121, 109, 120)])
+        r, x = hold_return(s, 1, 100.0, 2, None)
+        self.assertAlmostEqual(r, 0.2)
+        self.assertEqual(x, 2)
+        self.assertIsNone(hold_return(s, 1, 100.0, 3, s[-1].date))
+
+    def test_study_entries_runs(self):
+        from swing.entry import EntryRule, entry_profile, study_entries
+
+        market = make_market(n_codes=8, n_days=220)
+        p = ScreenParams(min_avg_value=1)
+        sig = bt.find_signals(market, p, "0000", "9999")
+        elig = bt.eligible_on(market, p, "0000", "9999")
+        res = study_entries(market, sig, elig, market[bt.BENCHMARK_CODE], [EntryRule("open"), EntryRule("pullback", 0.02, 5)])
+        self.assertGreaterEqual(res[0].filled, res[1].filled)
+        self.assertIn("sig_run5", entry_profile(market, sig, elig))

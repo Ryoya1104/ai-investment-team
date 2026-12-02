@@ -16,6 +16,7 @@ from pathlib import Path
 
 from swing import backtest as bt
 from swing.bars import bar_from_jquants, group_by_code, trading_dates
+from swing.entry import EntryRule, entry_profile, study_entries
 from swing.exits import StopRule
 from swing.screen import ScreenParams
 from swing.sizing import SizingParams
@@ -24,6 +25,12 @@ from swing.universe import stock_codes
 
 STOP_RULES = [StopRule("pct", 0.05), StopRule("pct", 0.08), StopRule("low", 10)]  # 仮
 TRAILS = [0.05, 0.08, 0.12]  # 仮
+ENTRY_RULES = [  # 仮。買うタイミングの違いを見るため
+    EntryRule("open"),
+    EntryRule("no_gap", 0.02),
+    EntryRule("pullback", 0.02, 5),
+    EntryRule("pullback", 0.04, 5),
+]
 # 初回の実データ（2024-12-02〜2026-09-01）で使った区切り。確かめる期間は 2025-11-18 から。
 # データの終わりが変わっても確かめる期間が混ざらないよう、日付で固定する。
 DESIGN_END = "2025-11-17"
@@ -92,6 +99,25 @@ def render(by_code: dict, final: bool, design_fraction: float, title: str, desig
         for name, s in groups.items():
             lines.append(f"| {name} | {s.n} | {pct(s.mean)} | ±{s.ci95 * 100:.2f}% | {pct(s.median)} | {s.win_rate:.0%} |")
         lines.append(f"| 無作為に選んだ場合 | {rnd.n} | {pct(rnd.mean)} | ±{rnd.ci95 * 100:.2f}% | {pct(rnd.median)} | {rnd.win_rate:.0%} |")
+
+    lines += ["", "## E（買うタイミング）", "",
+              "シグナルの銘柄と、同じ日に無作為に選んだ銘柄を、同じ買い方で比べる。買った日を1日目に20営業日目の終値まで持ち、同じ日数のTOPIX連動ETFとの差を見る（売り方の影響は混ぜない）。",
+              "指値は、その日の安値が届けば買えたとする（実際には届いても買えないことがある）。", ""]
+    for vp in (None, "trend", "breakout"):
+        prof = entry_profile(by_code, signals, eligible, viewpoint=vp)
+        name = {None: "シグナルすべて", "trend": "トレンドの条件", "breakout": "ブレイクアウトの条件"}[vp]
+        lines += [f"### {name}", "",
+                  f"買う時点の様子：直前5日の上昇率 シグナル{pct(prof['sig_run5'])}／無作為{pct(prof['rnd_run5'])}、"
+                  f"翌日の寄り付きの窓 シグナル{pct(prof['sig_gap'])}／無作為{pct(prof['rnd_gap'])}", "",
+                  "| 買い方 | 買えた割合 | 回数 | ETFとの差の平均 | 中央値 | ETFより上 | 無作為：買えた割合 | 無作為：ETFとの差の平均 |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+        for r in study_entries(by_code, signals, eligible, bench, ENTRY_RULES, h=20, viewpoint=vp):
+            d = r.row()
+            m = "—" if d["mean"] is None else pct(d["mean"])
+            md = "—" if d["median"] is None else pct(d["median"])
+            rm = "—" if d["rnd_mean"] is None else pct(d["rnd_mean"])
+            lines.append(f"| {d['rule']} | {d['fill_rate']:.0%} | {d['n']} | {m} | {md} | {d['win']:.0%} | {d['rnd_fill_rate']:.0%} | {rm} |")
+        lines.append("")
 
     lines += ["", "## B（損切りとトレイル幅）", "", "「ETFとの差」は、同じ日数だけTOPIX連動ETFを持った場合との差。「無作為」は、同じ売り方で銘柄だけを無作為に選んだ場合のETFとの差（選び方の効果を分けて見るため）。",
               "日足の順番：「安値が先」は売られにくい有利寄り、「高値が先」は不利寄りの計算。", "",
