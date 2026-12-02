@@ -65,7 +65,8 @@ def pct(x: float) -> str:
     return f"{x * 100:+.2f}%"
 
 
-def render(by_code: dict, final: bool, design_fraction: float, title: str, design_end: str | None = None) -> str:
+def render(by_code: dict, final: bool, design_fraction: float, title: str, design_end: str | None = None,
+           max_dev_sma: float | None = None) -> str:
     dates = trading_dates(by_code)
     if design_end:
         design, check = bt.split_dates_at(dates, design_end)
@@ -80,7 +81,7 @@ def render(by_code: dict, final: bool, design_fraction: float, title: str, desig
         by_code = {c: [b for b in s if b.date <= period[1]] for c, s in by_code.items()}
         by_code = {c: s for c, s in by_code.items() if s}
     bench = by_code.get(bt.BENCHMARK_CODE)
-    p = ScreenParams()
+    p = ScreenParams(max_dev_sma=max_dev_sma)
     sp = SizingParams()
     signals = bt.find_signals(by_code, p, *period)
     lines = [f"# {title}", ""]
@@ -88,6 +89,8 @@ def render(by_code: dict, final: bool, design_fraction: float, title: str, desig
     lines.append(f"- 銘柄数：{len(by_code) - (1 if bench else 0)}、比べる相手：TOPIX連動ETF（1306）" + ("" if bench else "（データなし）"))
     if p.screen_stop_pct is not None:
         lines.append(f"- 共通の除外に「損切りを{p.screen_stop_pct:.0%}下に置いたとき、100株で損失が資金の{p.risk_fraction:.0%}に収まらない銘柄」を含む（仮）")
+    if p.max_dev_sma is not None:
+        lines.append(f"- 上がりすぎの除外：終値が25日線より{p.max_dev_sma:.0%}以上高い銘柄を外す（仮。F2の表は線引きごとに別に計算）")
     lines.append("- 数値はすべて研究用の仮条件。良い結果でも本番でもうかるとは限らない。")
     lines.append("")
 
@@ -195,6 +198,8 @@ def main(argv=None) -> int:
     ap.add_argument("--to", dest="date_to")
     ap.add_argument("--final", action="store_true", help="確かめる期間を使う（最後に1回だけ）")
     ap.add_argument("--design-fraction", type=float, default=0.55, help="--design-end がないときだけ使う")
+    ap.add_argument("--max-dev-sma", type=float, default=None,
+                    help="上がりすぎの除外（終値が25日線より何割以上高ければ外すか。例 0.15）。F2の表以外のすべてに使う。既定は外さない")
     ap.add_argument("--design-end", default=None,
                     help=f"条件を作る期間の最後の日。実データでは既定で {DESIGN_END}（確かめる期間がずれないよう日付で固定）")
     ap.add_argument("--out", default="output/backtest.md")
@@ -208,7 +213,7 @@ def main(argv=None) -> int:
         by_code = load_jquants(args.date_from, args.date_to)
         title = "バックテスト（J-Quants無料版の過去データ）"
     design_end = args.design_end or (None if args.demo else DESIGN_END)
-    text = render(by_code, args.final, args.design_fraction, title, design_end)
+    text = render(by_code, args.final, args.design_fraction, title, design_end, args.max_dev_sma)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")

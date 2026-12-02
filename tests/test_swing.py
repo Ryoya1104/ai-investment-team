@@ -396,3 +396,16 @@ class OverheatTest(unittest.TestCase):
         rows = bt.bucket_study(market, sig, market[bt.BENCHMARK_CODE], bt.run_up(5), [0.0, 0.05])
         self.assertEqual(len(rows), 3)
         self.assertLessEqual(sum(r["summary"].n for r in rows), len(sig))
+
+
+class RunnerFlagTest(unittest.TestCase):
+    def test_max_dev_flag_reaches_render(self):
+        import tempfile
+
+        import run_backtest
+
+        with tempfile.TemporaryDirectory() as d:
+            out = f"{d}/x.md"
+            run_backtest.main(["--demo", "--max-dev-sma", "0.15", "--out", out])
+            text = open(out, encoding="utf-8").read()
+        self.assertIn("25日線より15%以上高い銘柄を外す", text)
