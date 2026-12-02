@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import sys
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from swing.universe import stock_codes
 
 STOP_RULES = [StopRule("pct", 0.05), StopRule("pct", 0.08), StopRule("low", 10)]  # 仮
 TRAILS = [0.05, 0.08, 0.12]  # 仮
+MAX_DEVS = [None, 0.20, 0.15, 0.10]  # 仮。上がりすぎの除外の線引き（25日線から何割上まで残すか）
 ENTRY_RULES = [  # 仮。買うタイミングの違いを見るため
     EntryRule("open"),
     EntryRule("no_gap", 0.02),
@@ -99,6 +101,43 @@ def render(by_code: dict, final: bool, design_fraction: float, title: str, desig
         for name, s in groups.items():
             lines.append(f"| {name} | {s.n} | {pct(s.mean)} | ±{s.ci95 * 100:.2f}% | {pct(s.median)} | {s.win_rate:.0%} |")
         lines.append(f"| 無作為に選んだ場合 | {rnd.n} | {pct(rnd.mean)} | ±{rnd.ci95 * 100:.2f}% | {pct(rnd.median)} | {rnd.win_rate:.0%} |")
+
+    lines += ["", "## F（上がりすぎ）", "",
+              "F1は、今の条件のシグナルを、買う時点の様子で分けた20営業日後のETFとの差（説明用。条件を選ぶためではない）。",
+              "F2は、25日線から離れすぎた銘柄を外した場合。無作為の銘柄も、同じく離れすぎた銘柄を外した中から選ぶ。", ""]
+
+    def rng_label(lo, hi):
+        if lo is None:
+            return f"{hi:+.0%}以下"
+        if hi is None:
+            return f"{lo:+.0%}より上"
+        return f"{lo:+.0%}〜{hi:+.0%}"
+
+    for title, fn, edges in (("25日線からの離れ具合", bt.dev_from_sma(p.short_ma), [0.05, 0.10, 0.15, 0.20]),
+                             ("直前5日の上昇率", bt.run_up(5), [0.0, 0.05, 0.10, 0.20])):
+        lines += [f"### F1：{title}", "", "| 区切り | 回数 | ETFとの差の平均 | ぶれ幅(95%) | 中央値 | ETFより上 |", "| --- | ---: | ---: | ---: | ---: | ---: |"]
+        for row in bt.bucket_study(by_code, signals, bench, fn, edges):
+            sm = row["summary"]
+            lines.append(f"| {rng_label(row['lo'], row['hi'])} | {sm.n} | {pct(sm.mean)} | ±{sm.ci95 * 100:.2f}% | {pct(sm.median)} | {sm.win_rate:.0%} |")
+        lines.append("")
+    lines += ["### F2：25日線から離れすぎた銘柄を外した場合（20営業日後のETFとの差の平均）", "",
+              "| 外す線引き | シグナル | 1日の中央値 | 全体 | トレンド | ブレイクアウト | 無作為（全体の日） | 無作為（ブレイクアウトの日） |",
+              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for md in MAX_DEVS:
+        pv = dataclasses.replace(p, max_dev_sma=md)
+        sg = bt.find_signals(by_code, pv, *period)
+        el = bt.eligible_on(by_code, pv, *period)
+        av = bt.study_screen(by_code, sg, bench, horizons=(20,))
+        g = av["by_horizon"][20]
+        rnd = bt.baseline_random(by_code, el, sg, bench, 20)
+        rnd_b = bt.baseline_random(by_code, el, [x for x in sg if "breakout" in x.viewpoints], bench, 20)
+
+        def cell(k):
+            return f"{pct(g[k].mean)}（{g[k].n}）" if k in g and g[k].n else "—"
+
+        name = "外さない（今）" if md is None else f"{md:.0%}より上を外す"
+        lines.append(f"| {name} | {av['signals']} | {av['per_day_median']} | {cell('all')} | {cell('trend')} | {cell('breakout')} | {pct(rnd.mean)} | {pct(rnd_b.mean) if rnd_b.n else '—'} |")
+    lines.append("")
 
     lines += ["", "## E（買うタイミング）", "",
               "シグナルの銘柄と、同じ日に無作為に選んだ銘柄を、同じ買い方で比べる。買った日を1日目に20営業日目の終値まで持ち、同じ日数のTOPIX連動ETFとの差を見る（売り方の影響は混ぜない）。",
