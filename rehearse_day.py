@@ -136,8 +136,27 @@ def finish(out: Path) -> str:
     (out / "lead_result.json").write_text(dumps(res.rows), encoding="utf-8")
     text = render_report(plan, sheets, res, problems, _usage(out), st["names"])
     (out / "report.md").write_text(text, encoding="utf-8")
+    (out / "brief.md").write_text(render_brief(plan, res, st["names"]), encoding="utf-8")
     print(text)
     return text
+
+
+def render_brief(plan, res, names, label: str = "予行演習（過去のデータ・注文しない）") -> str:
+    """本人にチャットで届ける短い知らせ。結論と注文票だけ。詳しくは report.md。"""
+    lines = [f"AUTOVEST {plan.date}｜{label}"]
+    buys = [p for p in res.picks if p.category == "buy"]
+    others = [p for p in res.picks if p.category != "buy"]
+    if not res.picks:
+        lines.append("今日の買い候補：なし（どのAIも推薦しなかった）")
+    else:
+        lines.append(f"今日の買い候補：{len(buys)}件" + (
+            "（ほか " + "、".join(f"{p.code[:4]} {names.get(p.code, '')} {CATEGORY_JA.get(p.category, p.category)}"
+                                 for p in others) + "）" if others else ""))
+    for s in res.slips:
+        lines += ["```", *s.lines(), "```"]
+    if res.problems:
+        lines.append("注意：" + "／".join(res.problems))
+    return "\n".join(lines) + "\n"
 
 
 def render_report(plan, sheets, res, problems, usage, names) -> str:
