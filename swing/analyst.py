@@ -45,8 +45,19 @@ RULES = """守ること（かっこの中は理由）：
 8. exit_hint に値段を書くときは、もとにした資料の値を exit_hint.evidence に引用してください。引用できないときは price を null にしてください。
 9. 確信度は high・mid・low のどれかです。確率ではありません。JSONの最後の項目にしてください。（ほかの項目を書いてから決めるため）
 10. 答える前に、次を自分で確かめてください。必ず引用する項目（{required}）を evidence に入れたか。値は資料と1文字も違わないか。JSONの形が合っているか。
-11. 答えはJSONだけを返してください。項目は verdict, summary, evidence, entry_timing, expected_move, exit_hint, risks, missing, confidence の順です。
-   引用は {{"material_id": "...", "field": "...", "value": "..."}} の形です。"""
+11. 答えはJSONだけを返してください。形は次のとおりです（<> の中は説明で、そのまま書かないでください）。推薦しないときも、すべての項目をこの形で書いてください。
+{{
+  "verdict": "<recommend / not_recommend / insufficient>",
+  "summary": "<2文まで>",
+  "evidence": [<引用>, ...],
+  "entry_timing": {{"ok_now": <true / false>, "evidence": [<引用>, ...]}},
+  "expected_move": {{"direction": "<up / flat / down>", "min_days": <整数>, "max_days": <整数>}},
+  "exit_hint": {{"type": "<price / indicator / event>", "condition": "<文>", "price": <数 か null>, "evidence": [<引用>, ...]}},
+  "risks": [{{"text": "<文>", "evidence": [<引用>, ...]}}, ...],
+  "missing": ["<文>", ...],
+  "confidence": "<high / mid / low>"
+}}
+<引用> は {{"material_id": "<資料ID>", "field": "<項目名>", "value": "<資料に書かれた値の文字>"}} の形です。"""
 
 
 def build_prompt(viewpoint: str, label: str, decision_time: str, materials_text: str) -> str:
@@ -117,6 +128,9 @@ def check_answer(answer: dict, materials: list[Material], viewpoint: str) -> lis
             errs.append(f"risks[{k}]：text と引用（1件以上）が要る")
         else:
             errs += _cite_errors(r["evidence"], index, f"risks[{k}]")
+    for k in ORDER:
+        if k not in answer:
+            errs.append(f"{k} がない")
     if v == "insufficient" and not answer.get("missing"):
         errs.append("判断できないのに missing がない")
     if v == "recommend":
@@ -124,28 +138,46 @@ def check_answer(answer: dict, materials: list[Material], viewpoint: str) -> lis
         lack = [f for f in REQUIRED.get(viewpoint, ()) if f not in cited]
         if lack:
             errs.append(f"必ず引用する項目が足りない：{', '.join(lack)}")
-        et = answer.get("entry_timing")
-        if not isinstance(et, dict) or not isinstance(et.get("ok_now"), bool):
-            errs.append("entry_timing の ok_now（true/false）がない")
-        else:
-            errs += _cite_errors(et.get("evidence", []), index, "entry_timing")
-        em = answer.get("expected_move")
-        if not isinstance(em, dict) or em.get("direction") != "up":
+    errs += _shape_errors(answer, index, v == "recommend")
+    return errs
+
+
+def _shape_errors(answer: dict, index, strict: bool) -> list[str]:
+    """entry_timing・expected_move・exit_hint の形。推薦（strict）なら必須で、値動きは up。
+
+    推薦しないときは null でもよいが、書いたなら同じ形にする（あとで集計するため）。
+    """
+    errs: list[str] = []
+    et = answer.get("entry_timing")
+    if et is None and not strict:
+        pass
+    elif not isinstance(et, dict) or not isinstance(et.get("ok_now"), bool):
+        errs.append("entry_timing は {ok_now: true/false, evidence: [...]} の形")
+    else:
+        errs += _cite_errors(et.get("evidence", []), index, "entry_timing")
+    em = answer.get("expected_move")
+    if em is None and not strict:
+        pass
+    elif not isinstance(em, dict) or em.get("direction") not in ("up", "flat", "down"):
+        errs.append("expected_move は {direction, min_days, max_days} の形")
+    else:
+        lo, hi = em.get("min_days"), em.get("max_days")
+        if strict and em["direction"] != "up":
             errs.append("推薦なのに expected_move.direction が up でない")
-        else:
-            lo, hi = em.get("min_days"), em.get("max_days")
-            if not (isinstance(lo, int) and isinstance(hi, int) and 0 < lo <= hi):
-                errs.append("expected_move の日数が不正")
-        ex = answer.get("exit_hint")
-        if not isinstance(ex, dict) or ex.get("type") not in ("price", "indicator", "event") or not isinstance(ex.get("condition"), str):
-            errs.append("exit_hint の形が違う")
-        else:
-            pr = ex.get("price")
-            if pr is not None:
-                if not isinstance(pr, (int, float)) or isinstance(pr, bool):
-                    errs.append("exit_hint.price は数か null")
-                elif not ex.get("evidence"):
-                    errs.append("exit_hint に値段があるのに引用がない")
-                else:
-                    errs += _cite_errors(ex["evidence"], index, "exit_hint")
+        if not (isinstance(lo, int) and isinstance(hi, int) and not isinstance(lo, bool) and 0 <= lo <= hi):
+            errs.append("expected_move の日数が不正")
+    ex = answer.get("exit_hint")
+    if ex is None and not strict:
+        pass
+    elif not isinstance(ex, dict) or ex.get("type") not in ("price", "indicator", "event") or not isinstance(ex.get("condition"), str):
+        errs.append("exit_hint は {type, condition, price, evidence} の形")
+    else:
+        pr = ex.get("price")
+        if pr is not None:
+            if not isinstance(pr, (int, float)) or isinstance(pr, bool):
+                errs.append("exit_hint.price は数か null")
+            elif not ex.get("evidence"):
+                errs.append("exit_hint に値段があるのに引用がない")
+            else:
+                errs += _cite_errors(ex["evidence"], index, "exit_hint")
     return errs

@@ -14,6 +14,7 @@ def answer_for(task, verdict="not_recommend"):
     return json.dumps({
         "verdict": verdict, "summary": "テスト。",
         "evidence": [{"material_id": m.material_id, "field": m.field, "value": m.value}],
+        "entry_timing": None, "expected_move": None, "exit_hint": None,
         "risks": [], "missing": [], "confidence": "low",
     }, ensure_ascii=False)
 
