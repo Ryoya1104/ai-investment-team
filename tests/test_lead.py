@@ -84,6 +84,13 @@ class LeadTest(unittest.TestCase):
         res = apply_lead(json.dumps({"picks": picks}), self.sheets, holdings=2)
         self.assertFalse(any(p.category == "buy" for p in res.picks))
 
+    def test_position_limit_conditional(self):
+        # 枠がいっぱいなら、条件付き買いでも注文票を作らない（判断の試しで見つけた抜け）
+        picks = [{"label": s.label, "category": "conditional_buy", "limit": s.close, "condition": "x"} for s in self.sheets]
+        res = apply_lead(json.dumps({"picks": picks}), self.sheets, holdings=2)
+        self.assertEqual(res.slips, [])
+        self.assertFalse(any(p.category == "conditional_buy" for p in res.picks))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,3 +25,7 @@ Proの利用枠の試し（10回・50回）と、判定のぶれの測定で、�
 - 実在の銘柄のデータ（J-Quants、楽天RSS）は使わない。
 - 注文や外部への送信はしない。
 - モデル名はリポジトリに書かない（結果を project-files に置くときは書いてよい）。
+
+## 判断の中身の試し（手作りの例）
+
+`python trial_judgment.py make --out output/<名前> [--repeat-keys T1,T4,B1,L1 --repeat 3]` で、トレンド・ブレイクアウト・ファンダメンタル・統括AIの、答えがはっきりした架空の例の指示文を作る。答えさせ方は上の3と同じ。`python trial_judgment.py check --out output/<名前>` で、期待した判定と合うか、同じ指示文で判定が変わらないか、統括AIの答えから注文票が作れるかを summary.md に書く。期待は「めやすに照らして明らかな例」だけに付け、境目の例は様子を見るだけ。12月6日の結果は project-files の trials/judgment-2026-12-06/README.md。
