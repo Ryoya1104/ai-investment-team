@@ -75,6 +75,10 @@ class LeadTest(unittest.TestCase):
         self.assertTrue(res.problems)
         self.assertTrue(all(p.category == "skip" for p in res.picks))
 
+    def test_no_sheets_no_answer(self):
+        res = apply_lead(None, [])
+        self.assertEqual((res.picks, res.problems), ([], []))
+
     def test_position_limit(self):
         picks = [{"label": s.label, "category": "buy", "limit": s.close} for s in self.sheets]
         res = apply_lead(json.dumps({"picks": picks}), self.sheets, holdings=2)

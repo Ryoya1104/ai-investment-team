@@ -135,6 +135,7 @@ def apply_lead(text: str | None, sheets: list[StockSheet], holdings: int = 0, na
     raw = data.get("picks") if isinstance(data, dict) else None
     if sheets and not isinstance(raw, list):
         out.problems.append("統括AIの答えがJSONとして読めない（全銘柄を記録だけにする）")
+    if not isinstance(raw, list):
         raw = []
     seen = set()
     buys = 0
