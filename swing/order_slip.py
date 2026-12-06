@@ -11,6 +11,7 @@
 表は JPX「呼値の単位」（https://www.jpx.co.jp/equities/trading/domestic/07.html、2026年8月6日更新の版）の「その他の銘柄」の列。
 2027年3月1日から、銘柄ごとの売買の多さで刻みを決める形に変わる予定（同じページ）。その前に表を見直す。
 丸める向きは、損が決まりより大きくならない側にする（買いの指値は下へ、損切りは上へ、トレイル幅は下へ）。
+トレイル幅も、その銘柄の値段（指値）の刻みの倍数にする（iSPEEDが刻み外の幅を受け付けるかは未確認）。
 株数は丸めたあとの値段で計算し直す。数値の既定値は研究用の仮条件。
 """
 
@@ -97,7 +98,8 @@ def make_slip(code: str, name: str, limit: float, stop: float, trail_width: floa
     st = round_up(stop)
     if st >= lim:
         return None
-    width = round_down(trail_width)
+    t = tick(lim)
+    width = math.floor(trail_width / t + 1e-9) * t  # 幅も、その銘柄の値段の刻みに合わせる
     if width <= 0:
         return None
     n = shares(lim, st, cash_yen, sp)

@@ -28,6 +28,11 @@ class OrderSlipTest(unittest.TestCase):
         self.assertIn("指値 1,000円", text)
         self.assertIn("950円以下になったら成行で売る", text)
 
+    def test_trail_width_uses_the_stock_price_tick(self):
+        # 4,000円台の刻みは5円。幅37円は35円にする
+        slip = make_slip("12340", "テスト", limit=4000, stop=3990, trail_width=37, cash_yen=3_000_000)
+        self.assertEqual(slip.trail_width, 35)
+
     def test_slip_rejects_unaffordable_or_bad_stop(self):
         self.assertIsNone(make_slip("12340", "x", 1000, 1000, 50, 300_000))  # 損切りが指値以上
         self.assertIsNone(make_slip("12340", "x", 1000, 900, 50, 300_000))  # 100株で1万円の損 > 6,000円
