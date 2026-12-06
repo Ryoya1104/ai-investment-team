@@ -163,7 +163,7 @@ def apply_lead(text: str | None, sheets: list[StockSheet], holdings: int = 0, na
             limit = r.get("limit")
             if not isinstance(limit, (int, float)) or not (s.close * (1 - lp.limit_band) <= limit <= s.close * (1 + lp.limit_band)):
                 cat, note = "watch", note + [f"指値の案が範囲外か空：{limit}"]
-            elif cat == "buy" and holdings + buys >= lp.max_positions:
+            elif holdings + buys >= lp.max_positions:  # 条件付き買いも、枠がなければ注文票を作らない
                 cat, note = "watch", note + [f"同時に持つ上限{lp.max_positions}銘柄"]
             else:
                 slip = make_slip(s.code, names.get(s.code, ""), float(limit), s.stop, s.trail_width, cash, sp)
