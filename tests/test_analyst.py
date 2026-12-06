@@ -94,10 +94,25 @@ class AnswerCheckTest(unittest.TestCase):
         self.assertTrue(check_answer(a, self.ms, "trend"))
 
     def test_insufficient_needs_missing(self):
-        a = {"verdict": "insufficient", "summary": "資料が食い違う。", "evidence": [], "risks": [], "missing": [], "confidence": "low"}
+        a = {"verdict": "insufficient", "summary": "資料が食い違う。", "evidence": [], "entry_timing": None, "expected_move": None,
+             "exit_hint": None, "risks": [], "missing": [], "confidence": "low"}
         self.assertTrue(check_answer(a, self.ms, "trend"))
         a["missing"] = ["出来高の資料が足りない"]
         self.assertEqual(check_answer(a, self.ms, "trend"), [])
+
+    def test_not_recommend_shapes_are_checked_when_written(self):
+        a = self.good()
+        a["verdict"] = "not_recommend"
+        a["expected_move"] = {"direction": "flat", "min_days": 0, "max_days": 0}
+        self.assertEqual(check_answer(a, self.ms, "trend"), [])
+        a["entry_timing"] = "翌朝は分からない"  # 文で書いた
+        self.assertTrue(check_answer(a, self.ms, "trend"))
+        b = self.good()
+        b["risks"] = ["上がりすぎ（P4 dev_sma_short_pct 2.94）"]  # 引用の形でない
+        self.assertTrue(check_answer(b, self.ms, "trend"))
+        c = self.good()
+        del c["missing"]
+        self.assertTrue(check_answer(c, self.ms, "trend"))
 
     def test_parse_answer_with_fence(self):
         self.assertEqual(parse_answer('```json\n{"verdict": "not_recommend"}\n```'), {"verdict": "not_recommend"})
@@ -112,5 +127,6 @@ class PromptTest(unittest.TestCase):
         self.assertIn("prior_high, high_n, volume_ratio", text)
         self.assertIn("B1 | prior_high | 179.0 | 2026-12-07 15:45 | 日足", text)
         self.assertIn("突破したことだけを推薦の理由にしない", text)
+        self.assertIn('"entry_timing": {"ok_now"', text)  # 答えの形を見せる
         self.assertNotIn("{required}", text)
         self.assertNotIn("15%", text)  # 上がりすぎの線引きは書かない
