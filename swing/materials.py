@@ -149,7 +149,9 @@ def breakout_materials(series: list[Bar], i: int, p: MaterialParams = MaterialPa
     shared = _shared(series, i, p)
     if None in (hi, av, shared) or not hi or not av or i < 1 or not series[i - 1].ac:
         return None
-    touches = sum(1 for x in series[i - p.high_n : i] if x.ah >= hi * (1 - p.near_pct) and x.ac < hi)
+    window = series[i - p.high_n : i]
+    top = max(k for k, x in enumerate(window) if x.ah == hi)  # 高値を付けた日そのものは数えない
+    touches = sum(1 for k, x in enumerate(window) if k != top and x.ah >= hi * (1 - p.near_pct) and x.ac < hi)
     rng = b.ah - b.al
     pos = 0.5 if rng <= 0 else (b.ac - b.al) / rng  # 値幅がない日（張り付き）は真ん中とする
     dev, ret = shared

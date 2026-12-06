@@ -83,7 +83,7 @@ class OrderSlip:
             f"  初期条件：{fmt(self.stop)}円以下になったら成行で売る",
             f"  トレイリング条件：{fmt(self.trail_start)}円になったら開始、高値から{fmt(self.trail_width)}円下がったら成行で売る",
             f"  株数：{self.shares:,}株",
-            f"指値で買って損切りで売れたときの損：約{self.max_loss_yen:,.0f}円（朝に大きく下げて始まると、これより大きくなることがある）",
+            f"指値で買って損切りで売れたときの損：約{self.max_loss_yen:,.0f}円（手数料は含まない。持っている間に朝大きく下げて始まると、これより大きくなることがある）",
         ]
 
 
