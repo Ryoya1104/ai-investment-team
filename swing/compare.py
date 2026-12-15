@@ -88,18 +88,42 @@ class Costs:
         if any(not math.isfinite(x) or x < 0 for x in (self.fee_yen, self.slippage_bps, self.ai_yen)):
             raise ValueError("費用は0以上の有限値で指定してください")
 
-    def estimate(self, account, *, ai=False):
-        """約定価格を固定した片道費用の感度分析。分割での評価打切りは売却に数えない。"""
-        total = self.ai_yen if ai else 0.0
+    def executions(self, account):
         for trade in account.trades:
             r = trade.result
             if not r.filled:
                 continue
-            prices = [r.fill_price]
+            legs = [(r.fill_date, r.fill_price)]
             if r.exit_price is not None and r.reason not in ("open", "split"):
-                prices.append(r.exit_price)
-            total += len(prices) * self.fee_yen + sum(prices) * trade.shares * self.slippage_bps / 10000
-        return total
+                legs.append((r.exit_date, r.exit_price))
+            for day, price in legs:
+                yield day, self.fee_yen + price * trade.shares * self.slippage_bps / 10000
+
+    def estimate(self, account, *, ai=False):
+        return sum(v for _, v in self.executions(account)) + (self.ai_yen if ai else 0)
+
+    def net_account(self, account, *, ai=False):
+        daily = dict.fromkeys((d for d, _ in account.equity), 0.0)
+        for day, cost in self.executions(account):
+            if day not in daily:
+                raise ValueError("費用の計上日が比較期間にありません")
+            daily[day] += cost
+        cumulative = self.ai_yen if ai else 0.0
+        equity = []
+        for day, gross in account.equity:
+            cumulative += daily[day]
+            equity.append((day, gross - cumulative))
+        return replace(account, equity=equity)
+
+
+def validate_prices(account, days, available):
+    for trade in account.trades:
+        r = trade.result
+        if not r.filled:
+            continue
+        last = days[-1] if r.reason == "open" else r.exit_date
+        if any(r.fill_date <= d <= last and d not in available[trade.code] for d in days):
+            raise ValueError("保有期間の日足が不足しています")
 
 
 def compare(market, start, end, records=None, costs=Costs()):
@@ -110,25 +134,44 @@ def compare(market, start, end, records=None, costs=Costs()):
         raise ValueError("比較期間の両端を含む1306の日足が必要です")
     days = [b.date for b in bench]
     data = {c: [b for b in bars if b.date <= end] for c, bars in market.items()}
+    available = {c: {b.date for b in rows if b.date >= start} for c, rows in data.items()}
+    ref_days = set(days)
+    if any(not dates <= ref_days for dates in available.values()):
+        raise ValueError("株式の日付に対応する1306の日足がありません")
+    if any(not math.isfinite(b.ac) or b.ac <= 0 for b in bench):
+        raise ValueError("1306の価格が不正です")
+    benchmark = bench[-1].ac / bench[0].ac - 1
     groups = portfolios(data, days, records)
-    heading = f"{start} 〜 {end}　1306の騰落率 {bench[-1].ac / bench[0].ac - 1:+.2%}"
+    results = {}
+    heading = f"{start} 〜 {end}　1306の騰落率 {benchmark:+.2%}"
     lines = [heading, "研究用・税引前、配当なし。未決済は終値評価。費用は事後試算。",
              f"片道手数料 {costs.fee_yen:g}円、価格ずれ {costs.slippage_bps:g}bp、期間の追加AI費 {costs.ai_yen:g}円",
-             "| 模擬口座 | 候補 | 約定 | 決済 | 控除前 | 試算費用 | 控除後 | 控除前の最大下落 |",
-             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+             "| 模擬口座 | 候補 | 約定 | 決済 | 控除前 | 試算費用 | 控除後 | 控除後の最大下落 | 1306との差 (pt) |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for name, recs in groups.items():
         acct = simulate_account(data, recs)
         if any(t.result.reason == "missing_session" for t in acct.trades):
             raise ValueError("注文の翌営業日のデータ不足")
+        validate_prices(acct, days, available)
         n = sum(len(r.picks) for r in recs)
         filled = sum(t.result.filled for t in acct.trades)
         done = sum(t.pnl is not None and t.result.reason != "split" for t in acct.trades)
-        expense = costs.estimate(acct, ai=name == AI)
+        adjusted = costs.net_account(acct, ai=name == AI)
+        expense = acct.last - adjusted.last
         gross = acct.last - acct.start_yen
         pnl = f"{gross:+,.0f}円" if filled else "評価保留"
-        net = f"{gross - expense:+,.0f}円" if filled else "評価保留"
+        profit = adjusted.last - acct.start_yen
+        if filled:
+            results[name] = profit
+        net = f"{profit:+,.0f}円" if filled else "評価保留"
+        loss = f"{adjusted.max_drawdown:.2%}" if filled else "評価保留"
+        gap = f"{100 * (profit / acct.start_yen - benchmark):+.2f}" if filled else "評価保留"
         lines.append(f"| {name} | {n} | {filled} | {done} | {pnl} | {expense:,.0f}円 | {net} | "
-                     f"{acct.max_drawdown:.2%} |")
+                     f"{loss} | {gap} |")
+    if records is not None:
+        delta = (f"{results[AI] - results[SHOWN]:+,.0f}円"
+                 if AI in results and SHOWN in results else "評価保留")
+        lines.append(f"\nAI推薦の控除後差額 {delta}（同じ提示分の対照比）")
     return "\n".join(lines)
 
 
@@ -140,7 +183,7 @@ def main(argv=None):
     ap.add_argument("--from", dest="start")
     ap.add_argument("--to", dest="end")
     ap.add_argument("--records")
-    ap.add_argument("--value-scale", type=int, choices=(1, 1000), default=1)
+    ap.add_argument("--value-scale", type=int, choices=(1, 1000))
     ap.add_argument("--fee-yen", type=float, default=0)
     ap.add_argument("--slippage-bps", type=float, default=0)
     ap.add_argument("--ai-yen", type=float, default=0)
@@ -153,6 +196,8 @@ def main(argv=None):
     else:
         if not args.start or not args.end:
             ap.error("実データは比較期間を明示してください")
+        if args.value_scale is None:
+            ap.error("売買代金の単位は千円なら --value-scale 1000、円なら 1 を指定してください")
         market, rep = load_store(args.rss, value_scale=args.value_scale)
         if rep.errors or rep.refetch:
             ap.error("RSSデータの点検・再取得が必要です")
