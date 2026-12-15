@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import replace
+import math
+from dataclasses import dataclass, replace
 
 from .account import simulate_account
 from .backtest import BENCHMARK_CODE
@@ -77,7 +78,33 @@ def portfolios(market, days, records=None, sp=SizingParams()):
     return {name: list(daily.values()) for name, daily in result.items()}
 
 
-def compare(market, start, end, records=None):
+@dataclass(frozen=True)
+class Costs:
+    fee_yen: float = 0
+    slippage_bps: float = 0
+    ai_yen: float = 0
+
+    def __post_init__(self):
+        if any(not math.isfinite(x) or x < 0 for x in (self.fee_yen, self.slippage_bps, self.ai_yen)):
+            raise ValueError("費用は0以上の有限値で指定してください")
+
+    def estimate(self, account, *, ai=False):
+        """約定価格を固定した片道費用の感度分析。分割での評価打切りは売却に数えない。"""
+        total = self.ai_yen if ai else 0.0
+        for trade in account.trades:
+            r = trade.result
+            if not r.filled:
+                continue
+            prices = [r.fill_price]
+            if r.exit_price is not None and r.reason not in ("open", "split"):
+                prices.append(r.exit_price)
+            total += len(prices) * self.fee_yen + sum(prices) * trade.shares * self.slippage_bps / 10000
+        return total
+
+
+def compare(market, start, end, records=None, costs=Costs()):
+    if costs.ai_yen and records is None:
+        raise ValueError("AI費の指定には比較用のAI記録が必要です")
     bench = [b for b in market.get(BENCHMARK_CODE, []) if start <= b.date <= end]
     if len(bench) < 2 or bench[0].date != start or bench[-1].date != end:
         raise ValueError("比較期間の両端を含む1306の日足が必要です")
@@ -85,18 +112,23 @@ def compare(market, start, end, records=None):
     data = {c: [b for b in bars if b.date <= end] for c, bars in market.items()}
     groups = portfolios(data, days, records)
     heading = f"{start} 〜 {end}　1306の騰落率 {bench[-1].ac / bench[0].ac - 1:+.2%}"
-    lines = [heading, "研究用・費用税引前、配当なし。未決済は終値評価。",
-             "| 模擬口座 | 候補 | 約定 | 決済 | 口座損益 | 最大下落 |",
-             "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    lines = [heading, "研究用・税引前、配当なし。未決済は終値評価。費用は事後試算。",
+             f"片道手数料 {costs.fee_yen:g}円、価格ずれ {costs.slippage_bps:g}bp、期間の追加AI費 {costs.ai_yen:g}円",
+             "| 模擬口座 | 候補 | 約定 | 決済 | 控除前 | 試算費用 | 控除後 | 控除前の最大下落 |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for name, recs in groups.items():
         acct = simulate_account(data, recs)
         if any(t.result.reason == "missing_session" for t in acct.trades):
             raise ValueError("注文の翌営業日のデータ不足")
         n = sum(len(r.picks) for r in recs)
         filled = sum(t.result.filled for t in acct.trades)
-        done = sum(t.pnl is not None for t in acct.trades)
-        pnl = f"{acct.last - acct.start_yen:+,.0f}円" if filled else "評価保留"
-        lines.append(f"| {name} | {n} | {filled} | {done} | {pnl} | {acct.max_drawdown:.2%} |")
+        done = sum(t.pnl is not None and t.result.reason != "split" for t in acct.trades)
+        expense = costs.estimate(acct, ai=name == AI)
+        gross = acct.last - acct.start_yen
+        pnl = f"{gross:+,.0f}円" if filled else "評価保留"
+        net = f"{gross - expense:+,.0f}円" if filled else "評価保留"
+        lines.append(f"| {name} | {n} | {filled} | {done} | {pnl} | {expense:,.0f}円 | {net} | "
+                     f"{acct.max_drawdown:.2%} |")
     return "\n".join(lines)
 
 
@@ -109,6 +141,9 @@ def main(argv=None):
     ap.add_argument("--to", dest="end")
     ap.add_argument("--records")
     ap.add_argument("--value-scale", type=int, choices=(1, 1000), default=1)
+    ap.add_argument("--fee-yen", type=float, default=0)
+    ap.add_argument("--slippage-bps", type=float, default=0)
+    ap.add_argument("--ai-yen", type=float, default=0)
     args = ap.parse_args(argv)
     if args.demo:
         if args.records:
@@ -126,7 +161,7 @@ def main(argv=None):
         ap.error("基準ETF 1306 がありません")
     start, end = args.start or bench[0].date, args.end or bench[-1].date
     records = None if not args.records else [r for r in load_records(args.records) if start <= r.date <= end]
-    print(compare(market, start, end, records))
+    print(compare(market, start, end, records, Costs(args.fee_yen, args.slippage_bps, args.ai_yen)))
 
 
 if __name__ == "__main__":

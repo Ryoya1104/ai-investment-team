@@ -1,4 +1,8 @@
 import unittest
+
+from swing.account import Account, Trade
+from swing.compare import Costs
+from swing.paper import IfdResult
 from dataclasses import replace
 
 from swing.backtest import BENCHMARK_CODE
@@ -59,3 +63,23 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(before, compare(market, days[0], days[1]))
         with self.assertRaises(ValueError):
             compare(market, days[0], "2099-01-01")
+
+    def test_costs_count_only_executed_legs(self):
+        account = Account(300000)
+        costs = Costs(fee_yen=10, slippage_bps=10, ai_yen=150)
+        account.trades.append(Trade("A", "d", 100, IfdResult("A", False)))
+        self.assertEqual(costs.estimate(account), 0)
+        account.trades.append(Trade("B", "d", 100, IfdResult("B", True, "e", 1000, reason="open")))
+        self.assertEqual(costs.estimate(account), 110)
+        account.trades.append(Trade("C", "d", 100, IfdResult("C", True, "e", 1000, "f", 950, "stop")))
+        self.assertEqual(costs.estimate(account), 325)
+        self.assertEqual(costs.estimate(account, ai=True), 475)
+        self.assertEqual(Costs().estimate(account, ai=True), 0)
+
+    def test_invalid_costs_and_unmatched_ai_budget(self):
+        for rate in (-1, float("inf"), float("nan")):
+            with self.assertRaises(ValueError):
+                Costs(slippage_bps=rate)
+        days, market = fixture(1200)
+        with self.assertRaises(ValueError):
+            compare(market, days[0], days[-1], costs=Costs(ai_yen=100))
