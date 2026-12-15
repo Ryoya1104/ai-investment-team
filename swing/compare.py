@@ -5,6 +5,7 @@ import argparse
 import math
 from dataclasses import dataclass, replace
 
+from . import dividends
 from .account import simulate_account
 from .backtest import BENCHMARK_CODE
 from .lead import exit_values
@@ -126,7 +127,7 @@ def validate_prices(account, days, available):
             raise ValueError("保有期間の日足が不足しています")
 
 
-def compare(market, start, end, records=None, costs=Costs()):
+def compare(market, start, end, records=None, costs=Costs(), distributions=None):
     if costs.ai_yen and records is None:
         raise ValueError("AI費の指定には比較用のAI記録が必要です")
     bench = [b for b in market.get(BENCHMARK_CODE, []) if start <= b.date <= end]
@@ -143,8 +144,14 @@ def compare(market, start, end, records=None, costs=Costs()):
     benchmark = bench[-1].ac / bench[0].ac - 1
     groups = portfolios(data, days, records)
     results = {}
+    payments = None
+    basis = "配当なし"
+    if distributions is not None:
+        payments = dividends.validate(distributions, days)
+        benchmark = dividends.benchmark_return(bench, payments)
+        basis = "配当・分配金込み（再投資なし）"
     heading = f"{start} 〜 {end}　1306の騰落率 {benchmark:+.2%}"
-    lines = [heading, "研究用・税引前、配当なし。未決済は終値評価。費用は事後試算。",
+    lines = [heading, f"研究用・税引前、{basis}。未決済は終値評価。費用は事後試算。",
              f"片道手数料 {costs.fee_yen:g}円、価格ずれ {costs.slippage_bps:g}bp、期間の追加AI費 {costs.ai_yen:g}円",
              "| 模擬口座 | 候補 | 約定 | 決済 | 控除前 | 試算費用 | 控除後 | 控除後の最大下落 | 1306との差 (pt) |",
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
@@ -156,6 +163,8 @@ def compare(market, start, end, records=None, costs=Costs()):
         n = sum(len(r.picks) for r in recs)
         filled = sum(t.result.filled for t in acct.trades)
         done = sum(t.pnl is not None and t.result.reason != "split" for t in acct.trades)
+        if payments is not None:
+            acct = dividends.credit(acct, payments)
         adjusted = costs.net_account(acct, ai=name == AI)
         expense = acct.last - adjusted.last
         gross = acct.last - acct.start_yen
@@ -184,6 +193,7 @@ def main(argv=None):
     ap.add_argument("--to", dest="end")
     ap.add_argument("--records")
     ap.add_argument("--value-scale", type=int, choices=(1, 1000))
+    ap.add_argument("--dividends", help="対象期間の確定配当・分配金のJSON")
     ap.add_argument("--fee-yen", type=float, default=0)
     ap.add_argument("--slippage-bps", type=float, default=0)
     ap.add_argument("--ai-yen", type=float, default=0)
@@ -206,7 +216,11 @@ def main(argv=None):
         ap.error("基準ETF 1306 がありません")
     start, end = args.start or bench[0].date, args.end or bench[-1].date
     records = None if not args.records else [r for r in load_records(args.records) if start <= r.date <= end]
-    print(compare(market, start, end, records, Costs(args.fee_yen, args.slippage_bps, args.ai_yen)))
+    try:
+        payouts = dividends.load_payments(args.dividends) if args.dividends else None
+        print(compare(market, start, end, records, Costs(args.fee_yen, args.slippage_bps, args.ai_yen), payouts))
+    except (ValueError, OSError) as exc:
+        ap.error(str(exc))
 
 
 if __name__ == "__main__":
