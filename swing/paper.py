@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import random
+from typing import Callable, Union
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -150,8 +151,11 @@ class IfdResult:
         return self.exit_price / self.fill_price - 1
 
 
+IntradayOrder = Union[str, Callable[[str, str], str]]
+
+
 def simulate_ifd(series: list[Bar], signal_i: int, limit: float, stop: float, width: float,
-                 order: str = "low_first") -> IfdResult:
+                 order: IntradayOrder = "low_first") -> IfdResult:
     """注文票どおりの IFD（トレイリング）を、当時の実際の値段の日足でまねる。
 
     - 買い：翌日だけ有効な指値。安値が指値以下なら、始値と指値の安いほうで買えたとする。
@@ -166,7 +170,7 @@ def simulate_ifd(series: list[Bar], signal_i: int, limit: float, stop: float, wi
       その前日の終値で区切る（reason "split"）。実際は証券会社が注文を直すか取り消す。
     - iSPEEDのトレイリング注文の有効期限と、トレイリングを始める値段（trail_start）はまねていない。
     """
-    if order not in ("low_first", "high_first"):
+    if not callable(order) and order not in ("low_first", "high_first"):
         raise ValueError(order)
     code = series[signal_i].code
     e = signal_i + 1
@@ -195,7 +199,8 @@ def simulate_ifd(series: list[Bar], signal_i: int, limit: float, stop: float, wi
             # 約定前の始値と高値は使わない。指値から安値、終値の順で評価する。
             cur, hit = trail_day(cur, width, fill, max(fill, d.c), d.l, d.c, "low_first")
         else:
-            cur, hit = trail_day(cur, width, d.o, d.h, d.l, d.c, order)
+            path = order(code, d.date) if callable(order) else order
+            cur, hit = trail_day(cur, width, d.o, d.h, d.l, d.c, path)
         if hit:
             return IfdResult(code, True, b.date, fill, d.date, cur, "stop")
     last = series[-1]
