@@ -46,9 +46,8 @@ def strength(data, records):
     return ranked
 
 
-def next_week(records, weeks, ranked):
-    """対照の前週だけを読み、翌週の全候補に適用する。同じ週の成績は使わない。"""
-    pause, reorder, changes = [], [], []
+def previous(records, weeks):
+    """当週の情報と、まる一週抜けた以前の情報を使わない。"""
     current = None
     avoid, promote = set(), False
     for rec in records:
@@ -60,6 +59,13 @@ def next_week(records, weeks, ranked):
             avoid = {c for c, yen in last.get("by_code", {}).items() if yen < 0}
             promote = any(x["reason"] in CAPACITY and x["excess"] > 0
                           for x in last.get("opportunities", ()))
+        yield rec, prior, last, avoid, promote
+
+
+def next_week(records, weeks, ranked):
+    """対照の前週だけを読み、翌週の全候補に適用する。同じ週の成績は使わない。"""
+    pause, reorder, changes = [], [], []
+    for rec, prior, _, avoid, promote in previous(records, weeks):
         retained = [p for p in rec.picks if p.code not in avoid]
         ordered = ranked.get(rec.date, rec) if promote else rec
         pause.append(replace(rec, picks=retained))

@@ -140,14 +140,22 @@ def review(market, start, end):
     return result
 
 
-def command(fn, description, argv):
+def source_parser(description):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--root", type=Path)
     parser.add_argument("--start")
     parser.add_argument("--end")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--demo", action="store_true")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def command(fn, description, argv):
+    parser = source_parser(description)
+    return execute(fn, parser, parser.parse_args(argv))
+
+
+def execute(fn, parser, args):
     try:
         if args.demo:
             if args.root or args.start or args.end:
