@@ -47,6 +47,12 @@ def week(day):
     return f"{year}-W{number:02d}"
 
 
+def net_change(entry, end, costs=COSTS):
+    """同じ元本に対して買いと売りの値滑りを引く参考騰落率。"""
+    leg = end.ac / entry.ao
+    return leg - 1 - (1 + leg) * costs.slippage_bps / 10000
+
+
 def account_weeks(account, data, days, costs=COSTS):
     """日別に時価変動を検算し、週単位で合算する。"""
     if [d for d, _ in account.equity] != days or costs.ai_yen:
@@ -66,9 +72,8 @@ def account_weeks(account, data, days, costs=COSTS):
         if i + 5 >= len(days):
             return
         entry, end = days[i + 1], days[i + 5]
-        leg = lookup[code][end].ac / lookup[code][entry].ao
         ref = lookup[BENCHMARK_CODE][end].ac / lookup[BENCHMARK_CODE][entry].ao
-        net = leg - 1 - (1 + leg) * costs.slippage_bps / 10000
+        net = net_change(lookup[code][entry], lookup[code][end], costs)
         daily[end]["opportunities"].append(dict(code=code, signal=signal, reason=reason, end=end,
                                                 stock=net, excess=net - (ref - 1)))
 
