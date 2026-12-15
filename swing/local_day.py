@@ -1,0 +1,111 @@
+"""引け後のRSSを検査して端末内で分析資料を作る。API・発注機能は使わない。"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .backtest import BENCHMARK_CODE
+from .daily import plan_day
+from .rss import DAILY_COLUMNS, _read_csv, load_store, to5
+from .screen import ScreenParams
+from .synthetic import make_market
+
+JST = timezone(timedelta(hours=9))
+
+
+def inspect_day(root: Path, now: datetime, scale: int):
+    now = now.astimezone(JST)
+    day = now.date().isoformat()
+    if now.weekday() >= 5 or (now.hour, now.minute) < (15, 30):
+        raise ValueError("平日の引け後だけ実行できます")
+    if scale not in (1, 1000):
+        raise ValueError("売買代金の単位を確認してください")
+    master = _read_csv(root / "meta" / "codes.csv", ("code",))
+    expected = {to5(row["code"]) for row in master} | {BENCHMARK_CODE}
+    rows = _read_csv(root / "daily" / f"{day}.csv", DAILY_COLUMNS + ("source_date",))
+    seen, valid = set(), {}
+    for row in rows:
+        code = to5(row["code"])
+        if row["date"] != day or code in seen or code not in expected:
+            raise ValueError("当日CSVの日付・重複・銘柄コードが不正です")
+        seen.add(code)
+        if not any(row[k] for k in ("open", "high", "low", "close", "volume", "value")):
+            continue
+        if row["source_date"] != day:
+            raise ValueError("RSSの日付が当日と異なります")
+        o, h, l, c, v, amount = (float(row[k]) for k in ("open", "high", "low", "close", "volume", "value"))
+        if not all(math.isfinite(x) and x > 0 for x in (o, h, l, c, v, amount)):
+            raise ValueError("価格・出来高・売買代金に無効な値があります")
+        if not (l <= min(o, c) <= max(o, c) <= h):
+            raise ValueError("日足の価格範囲が不正です")
+        if not l * v - scale <= amount * scale <= h * v + scale:
+            raise ValueError("売買代金の単位または価格と出来高を確認してください")
+        valid[code] = (o, h, l, c, v)
+    if seen != expected or BENCHMARK_CODE not in valid or len(valid) < 0.9 * len(expected):
+        raise ValueError("マスターと当日ファイルの不一致、基準ETF欠損または取得不足")
+    market, report = load_store(root, value_scale=scale)
+    if report.errors or report.refetch or report.days[-1:] != [day]:
+        raise ValueError("日足が古いか再取得が必要です。前日分は代用しません")
+    for code, values in valid.items():
+        latest = market[code][-1]
+        if (latest.o, latest.h, latest.l, latest.c, latest.volume) != values:
+            raise ValueError("当日値とまとめ取りの値が不一致です")
+    need = ScreenParams().min_history
+    usable = {code: market[code] for code in sorted(valid) if code in market
+              and market[code][-1].date == day and len(market[code]) >= need}
+    if BENCHMARK_CODE not in usable or len(usable) < 0.9 * len(valid):
+        raise ValueError("履歴不足です。過去の日足を取り直してください")
+    return usable, day, len(expected)
+
+
+def prepare(market, day, expected):
+    plan = plan_day(market, day, cap=5)
+    return {"date": day, "stage": "research_only", "expected": expected,
+            "usable": len(market), "record": asdict(plan.record),
+            "tasks": [{"label": t.label, "code": t.code, "ai": t.ai, "prompt": t.prompt}
+                      for t in plan.tasks]}
+
+
+def save(root, result):
+    path = root / "research" / (result["date"] + ".json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)
+    try:
+        with path.open("x", encoding="utf-8") as out:
+            out.write(body)
+    except FileExistsError:
+        if path.read_text(encoding="utf-8") != body:
+            raise ValueError("同日の結果が異なります。既存の記録を保持します")
+    return path
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    src = parser.add_mutually_exclusive_group(required=True)
+    src.add_argument("--root", type=Path)
+    src.add_argument("--demo", action="store_true")
+    parser.add_argument("--value-scale", type=int, choices=(1, 1000))
+    args = parser.parse_args(argv)
+    if args.demo:
+        market = make_market(seed=5)
+        day, expected = market[BENCHMARK_CODE][-1].date, len(market)
+        print("架空データで動作確認")
+    else:
+        try:
+            market, day, expected = inspect_day(args.root, datetime.now(JST), args.value_scale)
+        except (OSError, ValueError, TypeError, csv.Error) as exc:
+            parser.error(f"資料作成を停止：{exc}")
+    result = prepare(market, day, expected)
+    if not args.demo:
+        print(save(args.root, result))
+    print(f"{day} 日足 {len(market)}/{expected} 件（ETF含む）、候補 {len(result['record']['candidates'])} 件、"
+          f"分析用資料 {len(result['tasks'])} 件。外部送信・注文なし")
+
+
+if __name__ == "__main__":
+    main()

@@ -108,6 +108,7 @@ def main(argv=None):
     ap.add_argument("--from", dest="start")
     ap.add_argument("--to", dest="end")
     ap.add_argument("--records")
+    ap.add_argument("--value-scale", type=int, choices=(1, 1000), default=1)
     args = ap.parse_args(argv)
     if args.demo:
         if args.records:
@@ -117,7 +118,7 @@ def main(argv=None):
     else:
         if not args.start or not args.end:
             ap.error("実データは比較期間を明示してください")
-        market, rep = load_store(args.rss)
+        market, rep = load_store(args.rss, value_scale=args.value_scale)
         if rep.errors or rep.refetch:
             ap.error("RSSデータの点検・再取得が必要です")
     bench = market.get(BENCHMARK_CODE)
