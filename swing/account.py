@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from .backtest import BENCHMARK_CODE, bench_return
 from .bars import Bar
-from .paper import DayRecord, IfdResult, simulate_ifd
+from .paper import DayRecord, IfdResult, IntradayOrder, simulate_ifd
 from .sizing import SizingParams
 
 # 合格ラインAの線（2026-12-06 決定。根拠は統計ではなく「明らかにダメ」を止めるためのゆるめの線）
@@ -63,7 +63,7 @@ class Account:
 
 
 def simulate_account(by_code: dict[str, list[Bar]], records: list[DayRecord], sp: SizingParams = SizingParams(),
-                     max_positions: int = 2, max_new_per_day: int = 1, order: str = "low_first") -> Account:
+                     max_positions: int = 2, max_new_per_day: int = 1, order: IntradayOrder = "low_first") -> Account:
     bench = by_code.get(BENCHMARK_CODE)
     if not bench:
         raise ValueError(f"日付の基準にするETF（{BENCHMARK_CODE}）の日足がない")

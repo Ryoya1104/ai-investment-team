@@ -174,3 +174,25 @@ class CompareTest(unittest.TestCase):
         self.assertIn("候補1件 → 見送り0件、未約定0件、未判定0件、分割除外0件、約定1件", result)
         with self.assertRaises(ValueError):
             compare(market, days[0], days[-1], order="other")
+
+    def test_mixed_paths_repeatable_and_future_independent(self):
+        days, market = fixture(1200)
+        original = compare(market, days[0], days[1])
+        mixed = compare(market, days[0], days[1], paths=8)
+        self.assertTrue(mixed.startswith(original))
+        self.assertIn("赤字0/8", mixed)
+        self.assertIn("高値突破単独　評価保留", mixed)
+        market["00010"] = [replace(market["11110"][-1], code="00010")]
+        self.assertEqual(mixed, compare(market, days[0], days[1], paths=8))
+        with self.assertRaises(ValueError):
+            compare(market, days[0], days[1], paths=-1)
+
+    def test_order_selected_per_day(self):
+        from swing.paper import simulate_ifd
+        days, market = fixture(1200)
+        s = market["11110"]
+        s[-1] = replace(s[-1], o=1260, h=1300, l=1240, c=1280)
+        result = simulate_ifd(s, 79, 1200, 1150, 50,
+                              lambda code, day: "high_first" if day == days[-1] else "low_first")
+        self.assertEqual((result.reason, result.exit_price), ("stop", 1250))
+        self.assertEqual(simulate_ifd(s, 79, 1200, 1150, 50).reason, "open")
