@@ -5,6 +5,7 @@ import argparse
 import itertools
 import math
 from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 from statistics import mean
 
@@ -70,7 +71,7 @@ def orders(data, rows, days, use_text):
     return list(records.values()), rejected
 
 
-def account_check(data, rows, days, use_text, order):
+def account_check(data, rows, days, use_text, order, *, detail=False):
     records, rejected = orders(data, rows, days, use_text)
     acct = simulate_account(data, records, order=order)
     if any(t.result.reason in ("missing_session", "split", "pending") for t in acct.trades):
@@ -81,14 +82,17 @@ def account_check(data, rows, days, use_text, order):
     net = Costs(slippage_bps=events.BPS).net_account(acct)
     if len(acct.trades) + len(acct.skipped) + sum(rejected.values()) != sum(r["numeric"] for r in rows):
         raise ValueError("見送りと注文の合計が一致しません")
-    return dict(review=rejected["review"], sizing_or_stop=rejected["sizing_or_stop"],
-                capacity=len(acct.skipped), unfilled=len(acct.trades) - len(filled),
-                filled=len(filled), open=sum(t.result.reason == "open" for t in filled),
-                net_yen=net.last - net.start_yen if filled else None,
-                max_drawdown=net.max_drawdown if filled else None)
+    summary = dict(review=rejected["review"], sizing_or_stop=rejected["sizing_or_stop"],
+                   capacity=len(acct.skipped), unfilled=len(acct.trades) - len(filled),
+                   filled=len(filled), open=sum(t.result.reason == "open" for t in filled),
+                   net_yen=net.last - net.start_yen if filled else None,
+                   max_drawdown=net.max_drawdown if filled else None)
+    if detail:
+        summary["executions"] = [asdict(t) for t in filled]
+    return summary
 
 
-def audit(report, market):
+def market_window(report, market):
     rows = report["rows"]
     end = report["date"]
     first = min(r["release"] for r in rows)
@@ -104,7 +108,13 @@ def audit(report, market):
         if any(not all(math.isfinite(x) and x > 0 for x in (b.o, b.h, b.l, b.c, b.volume))
                or not b.l <= min(b.c, b.o) <= max(b.c, b.o) <= b.h for b in bars):
             raise ValueError("株式の日足が不正です")
-    result = dict(date=end, reviewed_report=digest(report), last_session=days[-1],
+    return data, days
+
+
+def audit(report, market):
+    data, days = market_window(report, market)
+    rows = report["rows"]
+    result = dict(date=report["date"], reviewed_report=digest(report), last_session=days[-1],
                   stability={str(h): stability(rows, h) for h in events.HORIZONS}, accounts={})
     for order in ("low_first", "high_first"):
         base = account_check(data, rows, days, False, order)
@@ -114,7 +124,7 @@ def audit(report, market):
     return result
 
 
-def run(out, root):
+def replay(out, root):
     report = events.run(out, root)
     data, status = load_store(root, value_scale=1000)
     if status.errors or status.refetch:
@@ -126,6 +136,11 @@ def run(out, root):
     check = events.score(batch, data)
     if check != {k: v for k, v in report.items() if k != "fingerprint"}:
         raise ValueError("元の比較と再計算が一致しません")
+    return report, data
+
+
+def run(out, root):
+    report, data = replay(out, root)
     result = audit(report, data)
     save_once(out / "audit", result["date"], result, indent=2)
     return result
