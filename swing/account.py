@@ -9,7 +9,7 @@
 - 統括AIの「買い推奨」を記録の順に見て、持っている数（買い待ちを含む）が max_positions 未満のときだけ受ける。
   1日に新しく受けるのは max_new_per_day 件まで（引き継ぎ書の提案「1日1件まで」、未決）。
 - 買い・売りは paper.simulate_ifd（翌日だけ有効な指値、トレイリングの損切り）。株数は注文票の株数、
-  現金が足りなければ100株単位で減らす。手数料0円（楽天ゼロコース想定、未確認）、税は引かない。
+  注文時の指値で余力を予約し、不足時は100株単位で減らす。手数料0円（楽天ゼロコース想定、未確認）、税は引かない。
 - 口座の価値は毎日の終値で数える。最大下落は、それまでの一番高い価値からの下がり幅。
 """
 
@@ -76,14 +76,14 @@ def simulate_account(by_code: dict[str, list[Bar]], records: list[DayRecord], sp
     acct = Account(sp.capital_yen)
     cash = sp.capital_yen
     open_: list[Trade] = []  # 買い待ち・持っている
-    for d in days:
+    for j, d in enumerate(days):
         # 売り・買いを、その日の分だけ反映する
         for t in list(open_):
             r = t.result
             if r.filled and r.fill_date == d:
                 cash -= r.fill_price * t.shares
-            if not r.filled and _next_day(by_code[t.code], pos[t.code], t.signal_date) in (d, None):
-                open_.remove(t)  # 買えなかった
+            if not r.filled:
+                open_.remove(t)  # 翌営業日だけ有効
             elif r.filled and r.reason != "open" and r.exit_date == d:
                 cash += r.exit_price * t.shares
                 open_.remove(t)
@@ -100,11 +100,13 @@ def simulate_account(by_code: dict[str, list[Bar]], records: list[DayRecord], sp
         rec = recs.get(d)
         if rec is None:
             continue
+        available = cash
         new = 0
         for p in rec.picks:
             if p.category != "buy":
                 continue
-            if None in (p.limit, p.stop, p.trail_width, p.shares) or not p.shares:
+            if (None in (p.limit, p.stop, p.trail_width) or not 0 < p.stop < p.limit
+                    or not p.trail_width > 0 or not isinstance(p.shares, int) or p.shares <= 0):
                 acct.skipped.append((d, p.code, "注文票の値がない"))
                 continue
             if len(open_) >= max_positions:
@@ -117,24 +119,24 @@ def simulate_account(by_code: dict[str, list[Bar]], records: list[DayRecord], sp
             if i is None:
                 acct.skipped.append((d, p.code, "日足がない"))
                 continue
-            r = simulate_ifd(by_code[p.code], i, p.limit, p.stop, p.trail_width, order)
-            reserved = sum(t.result.fill_price * t.shares for t in open_ if t.result.filled and t.result.fill_date > d)
-            n = p.shares
-            if r.filled:
-                n = min(n, int((cash - reserved) // r.fill_price) // sp.lot * sp.lot)
-                if n <= 0:
-                    acct.skipped.append((d, p.code, "現金が足りない"))
-                    continue
+            # 採否・株数は注文時点で確定。翌日約定しない分も同じ日に再利用しない。
+            n = min(p.shares, int(available // p.limit)) // sp.lot * sp.lot
+            if n <= 0:
+                acct.skipped.append((d, p.code, "現金が足りない"))
+                continue
+            available -= p.limit * n
+            series = by_code[p.code]
+            if j + 1 == len(days):
+                r = IfdResult(p.code, False, reason="pending")
+            elif i + 1 >= len(series) or series[i + 1].date != days[j + 1]:
+                r = IfdResult(p.code, False, reason="missing_session")
+            else:
+                r = simulate_ifd(series, i, p.limit, p.stop, p.trail_width, order)
             t = Trade(p.code, d, n, r)
             acct.trades.append(t)
             open_.append(t)
             new += 1
     return acct
-
-
-def _next_day(series: list[Bar], idx: dict[str, int], d: str) -> str | None:
-    k = idx.get(d)
-    return series[k + 1].date if k is not None and k + 1 < len(series) else None
 
 
 def _last_before(series: list[Bar], d: str) -> Bar:
@@ -165,6 +167,7 @@ class RedFlags:
     n_ai: int
     n_rule: int
     drawdown: float
+    incomplete: list[str] = field(default_factory=list)
 
     @property
     def flags(self) -> list[str]:
@@ -178,14 +181,33 @@ class RedFlags:
         return out
 
 
-def red_flags(by_code: dict[str, list[Bar]], records: list[DayRecord], acct: Account, h: int = 20) -> RedFlags:
+def red_flags(by_code: dict[str, list[Bar]], records: list[DayRecord], acct: Account, h: int = 20,
+              *, expected_days: list[str] | None = None) -> RedFlags:
     bench = by_code[BENCHMARK_CODE]
     have = {r.date for r in records}
-    if have:
-        days = [b.date for b in bench if min(have) <= b.date <= max(have)]
-    else:
-        days = []
+    # 期待する営業日は記録の存在と独立したカレンダーから指定する。
+    calendar = {b.date for b in bench}
+    days = sorted(set(expected_days)) if expected_days is not None else []
+    if expected_days is None and have:
+        days = sorted(d for d in calendar if min(have) <= d <= max(have))
     errs = [f"{r.date}: {e}" for r in records for e in r.validate()]
+    if len(records) != len(have):
+        errs.append("同じ営業日の記録が重複")
+    if have - set(days):
+        errs.append("評価期間外の記録")
+    incomplete = []
+    if expected_days is None:
+        incomplete.append("評価予定の営業日が未指定")
+    if set(days) - calendar:
+        incomplete.append("基準ETFの日足が不足")
+    if not records:
+        incomplete.append("記録なし")
+    if not any(t.result.filled for t in acct.trades):
+        incomplete.append("約定なし")
+    if any(t.result.reason == "missing_session" for t in acct.trades) or any(
+        reason == "日足がない" for _, _, reason in acct.skipped
+    ):
+        incomplete.append("注文対象の日足が不足")
     pos = {c: {b.date: k for k, b in enumerate(s)} for c, s in by_code.items()}
     ai, rule = [], []
     for rec in records:
@@ -201,7 +223,10 @@ def red_flags(by_code: dict[str, list[Bar]], records: list[DayRecord], acct: Acc
             if c.sent_to_ai and c.code in recd:
                 ai.append(ex)
     mean = lambda v: sum(v) / len(v) if v else None  # noqa: E731
-    return RedFlags([d for d in days if d not in have], errs, mean(ai), mean(rule), len(ai), len(rule), acct.max_drawdown)
+    if not ai or not rule:
+        incomplete.append("推薦と比較対象の成績がそろわない")
+    return RedFlags([d for d in days if d not in have], errs, mean(ai), mean(rule), len(ai), len(rule),
+                    acct.max_drawdown, incomplete)
 
 
 def render(acct: Account, rf: RedFlags) -> str:
@@ -220,8 +245,13 @@ def render(acct: Account, rf: RedFlags) -> str:
         f"- ② AI推薦全体 {pct(rf.ai_mean)}（{rf.n_ai}件） / AIなしのルール {pct(rf.rule_mean)}（{rf.n_rule}件）"
         "（ETFとの差、20営業日に届かない分は途中まで）",
         f"- ③ 最大下落 −{rf.drawdown * 100:.2f}%（線は−10%）",
-        "- 結果：" + ("赤信号 " + "、".join(rf.flags) if rf.flags else "赤信号なし"),
     ]
+    if rf.flags:
+        lines.append("- 結果：赤信号 " + "、".join(rf.flags))
+    elif not rf.incomplete:
+        lines.append("- 結果：赤信号なし（稼働点検のみ）")
+    if rf.incomplete:
+        lines.append("- データ不足で判定保留：" + "、".join(rf.incomplete))
     if rf.ai_mean is None:
-        lines.append("- ※ AI推薦が1件もないので、②は判定できない")
+        lines.append("- ※ 評価可能なAI推薦がないので、②は判定できない")
     return "\n".join(lines)

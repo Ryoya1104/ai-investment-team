@@ -28,6 +28,49 @@ class AccountTest(unittest.TestCase):
     def setUp(self):
         self.etf = series(BENCHMARK_CODE, [100] * 10)
 
+    def test_budget_fixed_at_limit_before_next_price(self):
+        for price in (990, 1000, 1100):
+            with self.subTest(price=price):
+                by = {BENCHMARK_CODE: self.etf, "A": series("A", [1001] * 10),
+                      "B": series("B", [1000, 1000] + [price] * 8)}
+                records = [buy_record(0, "A", 1001, 981, 50, 200), buy_record(1, "B", 1000, 950, 50, 100)]
+                a = simulate_account(by, records)
+                self.assertEqual([t.code for t in a.trades], ["A"])
+                self.assertEqual(a.skipped[0][2], "現金が足りない")
+
+    def test_two_orders_reserve_limit_even_when_first_will_not_fill(self):
+        for price in (950, 1100):
+            by = {BENCHMARK_CODE: self.etf, "A": series("A", [1000] + [price] * 9),
+                  "B": series("B", [1000] * 10)}
+            rec = buy_record(0, "A", 1000, 980, 50, 200)
+            rec.picks.append(Pick("B", "buy", 1050, 1000, 50, 100))
+            a = simulate_account(by, [rec], max_new_per_day=2)
+            self.assertEqual([t.code for t in a.trades], ["A"])
+
+    def test_missing_next_session_never_fills_later(self):
+        by = {BENCHMARK_CODE: self.etf, "A": series("A", [1000] * 10)}
+        del by["A"][1]
+        recs = [buy_record(0, "A", 1000, 950, 50, 100)]
+        a = simulate_account(by, recs)
+        self.assertFalse(a.trades[0].result.filled)
+        self.assertIn("データ不足", render(a, red_flags(by, recs, a)))
+
+    def test_no_records_or_no_recommendations_do_not_pass(self):
+        by = {BENCHMARK_CODE: self.etf}
+        for records in ([], [DayRecord(day(k)) for k in range(10)]):
+            a = simulate_account(by, records)
+            report = render(a, red_flags(by, records, a))
+            self.assertIn("データ不足", report)
+            self.assertNotIn("赤信号なし", report)
+
+    def test_expected_sessions_include_both_ends(self):
+        by = {BENCHMARK_CODE: self.etf}
+        records = [DayRecord(day(k)) for k in range(1, 9)]
+        a = simulate_account(by, records)
+        rf = red_flags(by, records, a, expected_days=[day(k) for k in range(10)])
+        self.assertEqual(rf.missing_days, [day(0), day(9)])
+        self.assertIn("結果：赤信号 ", render(a, rf))
+
     def test_stop_loss_reduces_account_and_counts_drawdown(self):
         # 1日目に1000円で買い、3日目に安値が損切り940を割る → 6,000円の損
         a = series("11110", [1000, 1000, 990, 990, 930, 930, 930, 930, 930, 930], lows={3: 900})
