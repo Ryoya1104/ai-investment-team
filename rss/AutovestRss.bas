@@ -9,7 +9,7 @@
 '   SetupSheets    … 最初に1回。「設定」「作業」シートを作る
 '   TestThree      … 実機確認用。3銘柄だけ取り、作業シートに結果を残す（送信しない）
 '   Backfill       … 最初に1回。全銘柄の過去の日足をまとめて取る（途中で止めても続きから再開）
-'   DailyRun       … 毎日 15:30 以降に1回。全銘柄の当日分を取り、CSV にして GitHub に送る
+'   DailyRun       … 毎日 15:30 以降に1回。全銘柄の当日分を取り、CSV にして端末に保存する
 '
 ' 【未確認】RSS 関数の書き方・項目名・出力の形は、楽天の資料を直接読めていない。
 ' 違っていたら、コードではなく「設定」シートの値を直す。
@@ -31,8 +31,8 @@ Public Sub SetupSheets()
     ws.Name = CFG_SHEET
     Dim r As Long: r = 1
     ws.Range("A1:C1").Value = Array("項目", "値", "説明")
-    AddRow ws, r, "データフォルダ", "C:\autovest-data", "GitHub の非公開リポジトリを置いたフォルダ"
-    AddRow ws, r, "GitHubに送る", "はい", "「いいえ」にすると CSV を作るだけで送らない"
+    AddRow ws, r, "データフォルダ", "C:\autovest-data", "日足のローカル保存先"
+    AddRow ws, r, "GitHubに送る", "いいえ", "ローカルで利用。外部保存の条件を確認するまでは変更しない"
     AddRow ws, r, "一度に取る銘柄数", "200", "RssMarket を一度に並べる銘柄数（仮）。上限に当たるなら減らす"
     AddRow ws, r, "待つ秒数の上限", "60", "1回分の RSS の値がそろうのを待つ最大の秒数（仮）"
     AddRow ws, r, "まとめ取りの本数", "150", "Backfill で1銘柄あたり取る日足の本数（仮。75日線＋余裕）"
@@ -121,12 +121,8 @@ Public Sub DailyRun()
     If Weekday(Date, vbMonday) > 5 Then
         MsgBox "今日は土日なので取りません。", vbInformation: Exit Sub
     End If
-    If Time < TimeSerial(9, 0, 0) Then
-        ' 朝に押すと、前の営業日の値が今日の日付で記録されてしまうため止める
-        MsgBox "9時より前は取りません。前の営業日の分は、後でまとめ取りで補います。", vbInformation: Exit Sub
-    End If
     If Time < TimeSerial(15, 30, 0) Then
-        If MsgBox("まだ 15:30 前で、取引中の値になります。続けますか？", vbYesNo + vbQuestion) = vbNo Then Exit Sub
+        MsgBox "引け前は保存しません。", vbInformation: Exit Sub
     End If
     CheckDataDir
     If SendEnabled() Then GitOrFail "pull --rebase --autostash --quiet", "GitHub から最新を受け取れませんでした"
@@ -152,6 +148,7 @@ Public Sub DailyRun()
 
     Dim csv As String
     csv = FetchMarket(codes, today, ok, True)
+    If ok < (UBound(codes) + 1) * 0.9 Then Err.Raise vbObjectError + 10, , "当日の有効行が9割未満です。保存せず停止しました。"
     EnsureFolder DataDir() & "\daily"
     WriteUtf8 DataDir() & "\daily\" & today & ".csv", csv
 
@@ -208,15 +205,16 @@ Private Function FetchMarket(ByVal codes As Variant, ByVal dayStr As String, ByR
     Dim ws As Worksheet: Set ws = ThisWorkbook.Worksheets(WORK_SHEET)
     Dim fields As Variant
     fields = Array(Cfg("項目_始値"), Cfg("項目_高値"), Cfg("項目_安値"), Cfg("項目_終値"), _
-                   Cfg("項目_出来高"), Cfg("項目_売買代金"), Cfg("項目_前日終値"))
+                   Cfg("項目_出来高"), Cfg("項目_売買代金"), Cfg("項目_前日終値"), "現在日付")
     Dim tmpl As String: tmpl = Cfg("市況の式")
     Dim suffix As String: suffix = Cfg("銘柄コードの後ろ")
     Dim per As Long: per = CLng(Cfg("一度に取る銘柄数"))
+    If per < 1 Or per > 500 Then Err.Raise vbObjectError + 11, , "市況の同時取得数は1～500にしてください"
     Dim maxSec As Double: maxSec = CDbl(Cfg("待つ秒数の上限"))
     Dim n As Long: n = UBound(codes) + 1
     Dim out As String, i As Long, j As Long, k As Long, m As Long
     Dim f() As Variant, v As Variant, rng As Range, ln As String
-    out = "date,code,open,high,low,close,volume,value,prev_close" & vbLf
+    out = "date,code,open,high,low,close,volume,value,prev_close,source_date" & vbLf
     ok = 0
     For i = 0 To n - 1 Step per
         m = WorksheetFunction.Min(per, n - i)
@@ -234,11 +232,18 @@ Private Function FetchMarket(ByVal codes As Variant, ByVal dayStr As String, ByR
         v = rng.Value2
         For j = 1 To m
             ln = dayStr & "," & codes(i + j - 1)
-            For k = 1 To UBound(fields) + 1
-                ln = ln & "," & NumText(v(j, k))
-            Next k
-            If NumText(v(j, 1)) <> "" And NumText(v(j, 2)) <> "" And NumText(v(j, 3)) <> "" _
-               And NumText(v(j, 4)) <> "" Then ok = ok + 1
+            Dim sourceDay As String
+            sourceDay = DateText(v(j, UBound(fields) + 1))
+            If sourceDay = dayStr Then
+                For k = 1 To UBound(fields)
+                    ln = ln & "," & NumText(v(j, k))
+                Next k
+                If NumText(v(j, 1)) <> "" And NumText(v(j, 2)) <> "" And NumText(v(j, 3)) <> "" _
+                   And NumText(v(j, 4)) <> "" Then ok = ok + 1
+            Else
+                ln = ln & String$(UBound(fields), ",")
+            End If
+            ln = ln & "," & sourceDay
             out = out & ln & vbLf
         Next j
     Next i
@@ -457,16 +462,21 @@ End Sub
 Private Function LoadCodes() As Variant
     Dim lines As Variant, i As Long, n As Long, a() As String
     lines = ReadLines(DataDir() & "\meta\codes.csv")
-    ReDim a(0 To UBound(lines) - 1)
+    ReDim a(0 To UBound(lines))
     For i = 1 To UBound(lines)
         a(n) = Split(lines(i), ",")(0): n = n + 1
     Next i
+    a(n) = "1306"  ' 比較用ETF。国内普通株のマスターには含めない
     LoadCodes = a
 End Function
 
 ' ---------- ファイルと git ----------
 
 Private Sub CheckDataDir()
+    If Not SendEnabled() Then
+        EnsureFolder DataDir()
+        Exit Sub
+    End If
     If Dir(DataDir() & "\.git", vbDirectory) = "" Then
         Err.Raise vbObjectError + 4, , "データフォルダ（" & DataDir() & "）に GitHub のリポジトリがありません。手順書の「4」を確認してください"
     End If
