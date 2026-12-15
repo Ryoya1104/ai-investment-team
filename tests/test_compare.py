@@ -1,5 +1,6 @@
 import unittest
 
+from swing import dividends
 from swing.account import Account, Trade
 from swing.compare import Costs
 from swing.paper import IfdResult
@@ -112,3 +113,44 @@ class CompareTest(unittest.TestCase):
         del market[BENCHMARK_CODE][-2]
         with self.assertRaises(ValueError):
             compare(market, days[0], days[-1])
+
+    def test_ex_date_entitlement_and_reinvestment_excluded(self):
+        acct = Account(10000, [(d, 10000) for d in "abcd"])
+        acct.trades = [Trade("11110", "a", 100, IfdResult("11110", True, "b", 10, "c", 9, "stop"))]
+        payments = {"11110": {"b": 10, "c": 2, "d": 3}}
+        self.assertEqual(dividends.credit(acct, payments).equity,
+                         [("a", 10000), ("b", 10000), ("c", 10200), ("d", 10200)])
+        self.assertEqual(acct.last, 10000)
+        with self.assertRaises(ValueError):
+            dividends.credit(acct, {})
+
+    def test_benchmark_and_stock_both_include_income(self):
+        days, market = fixture(1200)
+        rows = {BENCHMARK_CODE: [{"ex_date": days[0], "yen": 15}, {"ex_date": days[2], "yen": 12}],
+                "11110": [{"ex_date": days[2], "yen": 3}]}
+        data = dict(start=days[0], end=days[-1], source="fixture", payments=rows)
+        before = compare(market, days[0], days[-1])
+        result = compare(market, days[0], days[-1], distributions=data)
+        self.assertIn("1306の騰落率 +1.00%", result)
+        self.assertIn("配当・分配金込み", result)
+        shares = portfolios(market, days)[FIXED][0].picks[0].shares
+        self.assertIn(f"+{shares * 3:,}円", result)
+        self.assertEqual(before, compare(market, days[0], days[-1]))
+        with self.assertRaises(ValueError):
+            compare(market, days[0], days[-1], distributions=dict(data, payments={BENCHMARK_CODE: []}))
+        market[BENCHMARK_CODE][-1] = replace(market[BENCHMARK_CODE][-1], factor=0.5)
+        with self.assertRaises(ValueError):
+            compare(market, days[0], days[-1], distributions=data)
+
+    def test_dividend_data_rejected_when_ambiguous(self):
+        days, _ = fixture(1200)
+        event = {"ex_date": days[1], "yen": 1}
+        for rows in ([event, event], [dict(event, ex_date="2020-01-01")],
+                     [dict(event, yen=float("nan"))], [dict(event, yen=True)], None):
+            data = dict(start=days[0], end=days[-1], source="fixture", payments={BENCHMARK_CODE: rows})
+            with self.assertRaises(ValueError):
+                dividends.validate(data, days)
+        with self.assertRaises(ValueError):
+            dividends.validate(dict(data, payments={"11110": []}), days)
+        with self.assertRaises(ValueError):
+            dividends.validate(dict(data, start="2020-01-01", payments={BENCHMARK_CODE: []}), days)
