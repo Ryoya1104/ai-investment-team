@@ -136,14 +136,12 @@ def compare(data, days, selected, paths=PATHS):
                 samples_digest=digest([samples, shifts]))
 
 
-def experiment(report, market, values, changes, paths=PATHS):
+def selections(report, values, changes):
     keys = {(r["code"], r["release"]) for r in report["rows"]}
     if len(keys) != len(report["rows"]) or keys != values.keys() or keys != changes.keys():
         raise ValueError("親会社帰属利益・予想と決算の対象が異なります")
     if COSTS.slippage_bps != report["bps"] or COSTS.fee_yen or COSTS.ai_yen:
         raise ValueError("売買費用が既存の試算と異なります")
-    data, days = audit.market_window(report, market)
-    stamp = digest(fingerprints(data, days[-1]))
     groups = {name: [] for name in ("growth", "positive", "text", "upward")}
     for row in report["rows"]:
         key = row["code"], row["release"]
@@ -155,13 +153,20 @@ def experiment(report, market, values, changes, paths=PATHS):
                 groups["text"].append(row)
         if changes[key] == "up":
             groups["upward"].append(row)
+    return groups
+
+
+def experiment(report, market, values, changes, paths=PATHS):
+    groups = selections(report, values, changes)
+    data, days = audit.market_window(report, market)
+    stamp = digest(fingerprints(data, days[-1]))
     return dict(date=report["date"], through=days[-1], stage="retrospective", model_calls=0,
                 data=stamp, report=digest(report), paths=paths, seed=SEED, path_method="sha256-code-day-v1",
                 costs=asdict(COSTS), sizing=asdict(SizingParams()), window=WINDOW,
                 arms={k: compare(data, days, v, paths) for k, v in groups.items()})
 
 
-def run(out, root):
+def verified_inputs(out, root):
     locked = revision.original(out)
     day = locked["date"]
     report, market = audit.replay(out, root)
@@ -178,8 +183,14 @@ def run(out, root):
             {k: v for k, v in forecast.items() if k != "checksum"}) != forecast["checksum"]:
         raise ValueError("固定した通期予想の照合結果が変わりました")
     changes = revision.classify(locked, forecast["forecasts"])
-    result = dict(experiment(report, market, values, changes), income=digest(income), forecasts=forecast["checksum"])
-    save_once(out / "window_review", day, result, indent=2)
+    sources = dict(income=digest(income), forecasts=forecast["checksum"])
+    return locked, report, market, values, changes, sources
+
+
+def run(out, root):
+    _, report, market, values, changes, sources = verified_inputs(out, root)
+    result = dict(experiment(report, market, values, changes), **sources)
+    save_once(out / "window_review", result["date"], result, indent=2)
     return result
 
 
