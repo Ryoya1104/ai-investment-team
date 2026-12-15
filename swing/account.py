@@ -63,7 +63,8 @@ class Account:
 
 
 def simulate_account(by_code: dict[str, list[Bar]], records: list[DayRecord], sp: SizingParams = SizingParams(),
-                     max_positions: int = 2, max_new_per_day: int = 1, order: IntradayOrder = "low_first") -> Account:
+                     max_positions: int = 2, max_new_per_day: int = 1, order: IntradayOrder = "low_first",
+                     *, single_per_code: bool = False) -> Account:
     bench = by_code.get(BENCHMARK_CODE)
     if not bench:
         raise ValueError(f"日付の基準にするETF（{BENCHMARK_CODE}）の日足がない")
@@ -108,6 +109,9 @@ def simulate_account(by_code: dict[str, list[Bar]], records: list[DayRecord], sp
             if (None in (p.limit, p.stop, p.trail_width) or not 0 < p.stop < p.limit
                     or not p.trail_width > 0 or not isinstance(p.shares, int) or p.shares <= 0):
                 acct.skipped.append((d, p.code, "注文票の値がない"))
+                continue
+            if single_per_code and any(t.code == p.code for t in open_):
+                acct.skipped.append((d, p.code, "同じ銘柄を保有中"))
                 continue
             if len(open_) >= max_positions:
                 acct.skipped.append((d, p.code, "持てる数の上限"))

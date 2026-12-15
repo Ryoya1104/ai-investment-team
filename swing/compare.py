@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 
 from pathlib import Path
 
-from . import dividends
+from . import dividends, loss_study as study
 from .chart_units import restore
 from .account import simulate_account
 from .backtest import BENCHMARK_CODE
@@ -165,18 +165,19 @@ def explain(name, account, costs, n):
             f"損益分岐の片道価格ずれ {margin}")
 
 
-def checked_account(data, recs, order, days, available, payments):
-    acct = simulate_account(data, recs, order=order)
+def checked_account(data, recs, order, days, available, payments, *, single=False):
+    acct = simulate_account(data, recs, order=order, single_per_code=single)
     if any(t.result.reason == "missing_session" for t in acct.trades):
         raise ValueError("注文の翌営業日のデータ不足")
     validate_prices(acct, days, available)
     return dividends.credit(acct, payments) if payments is not None else acct
 
 
-def mixed_paths(data, groups, days, available, costs, payments, paths):
+def mixed_paths(data, groups, days, available, costs, payments, paths, *, single=(), parents=None):
     codes = sorted(k for k, dates in available.items() if dates and k != BENCHMARK_CODE)
     indices = {day: i for i, day in enumerate(days)}
     samples = {name: [] for name in groups}
+    draws = {name: [] for name in groups}
     for trial in range(paths):
         rng = random.Random(1215000 + trial)
         flags = {code: bytes(rng.getrandbits(1) for _ in days) for code in codes}
@@ -185,20 +186,28 @@ def mixed_paths(data, groups, days, available, costs, payments, paths):
             return "high_first" if flags[code][indices[day]] else "low_first"
 
         for name, recs in groups.items():
-            acct = checked_account(data, recs, order, days, available, payments)
+            acct = checked_account(data, recs, order, days, available, payments, single=name in single)
             if any(t.result.filled for t in acct.trades):
                 adj = costs.net_account(acct, ai=name == AI)
                 samples[name].append(adj.last - acct.start_yen)
+                draws[name].append(adj.max_drawdown)
     lines = [f"\n高安の順序を変えた{paths}試行（赤字件数は将来の確率を示さない）"]
     for name, values in samples.items():
         if len(values) != paths:
             lines.append(f"- {name}　評価保留（約定なし{paths - len(values)}件）")
         else:
             lines.append(f"- {name}　控除後中央値{median(values):+,.0f}円、赤字{sum(v < 0 for v in values)}/{paths}")
+            if parents:
+                lines[-1] += f"、最大下落率の中央値{median(draws[name]):.2%}"
+                if name in parents:
+                    base = samples[parents[name]]
+                    delta = median(v - b for v, b in zip(values, base)) if len(base) == paths else None
+                    lines[-1] += f"、同一試行の損益差の中央値{delta:+,.0f}円" if delta is not None else "、差額保留"
     return lines
 
 
-def compare(market, start, end, records=None, costs=Costs(), distributions=None, *, order="low_first", paths=0):
+def compare(market, start, end, records=None, costs=Costs(), distributions=None, *, order="low_first", paths=0,
+            loss_study=False):
     if type(paths) is not int or paths < 0:
         raise ValueError("追加試行数は0以上の整数で指定してください")
     if order not in ("low_first", "high_first"):
@@ -218,6 +227,9 @@ def compare(market, start, end, records=None, costs=Costs(), distributions=None,
         raise ValueError("1306の価格が不正です")
     benchmark = bench[-1].ac / bench[0].ac - 1
     groups = portfolios(data, days, records)
+    single, parents = set(), {}
+    if loss_study:
+        groups, single, parents = study.variants(groups, data[BENCHMARK_CODE], (FIXED, WIDTH))
     results = {}
     payments = None
     basis = "配当なし"
@@ -234,11 +246,13 @@ def compare(market, start, end, records=None, costs=Costs(), distributions=None,
     details = [f"\n日中の仮定 {assumption}。現行の共通条件（銘柄・日別、ETF除外）",
                screen_counts(data, start, end), ""]
     for name, recs in groups.items():
-        acct = checked_account(data, recs, order, days, available, payments)
+        acct = checked_account(data, recs, order, days, available, payments, single=name in single)
         n = sum(len(r.picks) for r in recs)
         filled = sum(t.result.filled for t in acct.trades)
         done = sum(t.pnl is not None and t.result.reason != "split" for t in acct.trades)
         details.append(explain(name, acct, costs, n))
+        if loss_study and filled:
+            details.append("  - " + study.breakdown(acct, costs, payments, ai=name == AI).describe())
         adjusted = costs.net_account(acct, ai=name == AI)
         expense = acct.last - adjusted.last
         gross = acct.last - acct.start_yen
@@ -256,7 +270,8 @@ def compare(market, start, end, records=None, costs=Costs(), distributions=None,
                  if AI in results and SHOWN in results else "評価保留")
         lines.append(f"\nAI推薦の控除後差額 {delta}（同じ提示分の対照比）")
     if paths:
-        details.extend(mixed_paths(data, groups, days, available, costs, payments, paths))
+        details.extend(mixed_paths(data, groups, days, available, costs, payments, paths,
+                                   single=single, parents=parents))
     return "\n".join(lines + details)
 
 
@@ -272,6 +287,7 @@ def main(argv=None):
     ap.add_argument("--chart-splits", type=Path, help="分割調整済みRSSチャート専用の分割明細")
     ap.add_argument("--dividends", help="対象期間の確定配当・分配金のJSON")
     ap.add_argument("--order", choices=("low_first", "high_first"), default="low_first")
+    ap.add_argument("--loss-study", action="store_true", help="損益分解と研究用の防止策を追加")
     ap.add_argument("--paths", type=int, default=0, help="高安の順序を変える追加試行数")
     ap.add_argument("--fee-yen", type=float, default=0)
     ap.add_argument("--slippage-bps", type=float, default=0)
@@ -294,6 +310,8 @@ def main(argv=None):
     if not bench:
         ap.error("基準ETF 1306 がありません")
     start, end = args.start or bench[0].date, args.end or bench[-1].date
+    if args.demo and args.loss_study and not args.start and len(bench) >= 25:
+        start = bench[24].date
     records = None if not args.records else [r for r in load_records(args.records) if start <= r.date <= end]
     try:
         if args.chart_splits is not None:
@@ -303,7 +321,7 @@ def main(argv=None):
             print("分割明細から当時の価格を復元。出来高は当時の単位と仮定。")
         payouts = dividends.load_payments(args.dividends) if args.dividends else None
         print(compare(market, start, end, records, Costs(args.fee_yen, args.slippage_bps, args.ai_yen),
-                      payouts, order=args.order, paths=args.paths))
+                      payouts, order=args.order, paths=args.paths, loss_study=args.loss_study))
     except (ValueError, OSError) as exc:
         ap.error(str(exc))
 
