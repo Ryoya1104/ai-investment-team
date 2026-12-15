@@ -1,7 +1,8 @@
 import json
+import os
 import unittest
 from contextlib import redirect_stdout
-from datetime import timedelta
+from datetime import timedelta, timezone
 from io import StringIO
 from unittest.mock import patch
 
@@ -12,6 +13,10 @@ from trial_schedule import job
 
 class ReliabilityTest(unittest.TestCase):
     def setUp(self):
+        if os.name == "nt":
+            beep = patch("winsound.MessageBeep")
+            beep.start()
+            self.addCleanup(beep.stop)
         self.audit = fixture.TrialAuditTest()
         self.audit.setUp()
         self.addCleanup(self.audit.doCleanups)
@@ -51,6 +56,69 @@ class ReliabilityTest(unittest.TestCase):
         audit.collect(audit.retry)
         self.assertEqual(self.summary(audit.retry)["counts"], {"late_success": 1})
 
+    def test_recovery_after_work_and_late_same_day_success(self):
+        audit = self.audit
+        current, following = audit.f.days[85:87]
+        before = self.summary(audit.first.replace(hour=15, minute=59))["recovery"]
+        self.assertEqual(before, dict(state="waiting", missing=[current],
+                                      next_slot_jst=current + "T16:30+09:00"))
+        with patch("trial_feed.fetch", side_effect=OSError("offline")):
+            for when in (audit.first, audit.retry):
+                with self.assertRaises(OSError):
+                    job(*audit.args, when, False)
+        now = audit.retry.replace(hour=22, minute=15)
+        self.assertEqual(self.summary(now.astimezone(timezone.utc))["recovery"],
+                         dict(state="available", missing=[current],
+                              next_slot_jst=following + "T16:30+09:00"))
+        audit.collect(now)
+        report = self.summary(now)
+        self.assertEqual(report["counts"], {"retry_success": 1})
+        self.assertEqual(report["recovery"], dict(state="not_needed", missing=[], next_slot_jst=None))
+
+    def test_recovery_skips_weekend_and_waits_for_the_next_close(self):
+        f = self.audit.f
+        i = next(i for i in range(85, 100) if f.at(i).weekday() == 4)
+        friday = f.at(i)
+        at_close = self.summary(friday)["recovery"]
+        self.assertEqual(at_close["state"], "available")
+        self.assertEqual(at_close["next_slot_jst"], f.days[i] + "T16:30+09:00")
+        after_first = self.summary(friday.replace(hour=17))["recovery"]
+        self.assertEqual(after_first["next_slot_jst"], f.days[i] + "T20:30+09:00")
+        for when in (friday + timedelta(days=1), f.at(i + 1).replace(hour=8)):
+            result = self.summary(when)["recovery"]
+            self.assertEqual(result, dict(state="waiting", missing=f.days[85:i + 1],
+                                          next_slot_jst=f.days[i + 1] + "T16:30+09:00"))
+
+    def test_recovery_backfill_keeps_the_day_that_failed_twice(self):
+        audit = self.audit
+        with patch("trial_feed.fetch", side_effect=OSError("offline")):
+            for when in (audit.first, audit.retry):
+                with self.assertRaises(OSError):
+                    job(*audit.args, when, False)
+        following = audit.f.at(86).replace(minute=30)
+        self.assertEqual(self.summary(following)["recovery"]["missing"], audit.f.days[85:87])
+        audit.collect(following, 86)
+        report = self.summary(following)
+        self.assertEqual(report["counts"], {"unconfirmed": 1, "first_success": 1})
+        self.assertEqual(report["recovery"]["state"], "not_needed")
+        self.assertEqual(report["status"], "review")
+
+    def test_recovery_running_invalid_and_last_possible_day(self):
+        audit = self.audit
+        end = audit.f.end.replace(hour=23, minute=58)
+        report = self.summary(end)["recovery"]
+        self.assertEqual(report["state"], "available")
+        self.assertIsNone(report["next_slot_jst"])
+        self.assertEqual(self.summary(end + timedelta(minutes=1))["recovery"]["state"], "ended")
+        self.assertEqual(self.summary(end + timedelta(days=1))["recovery"]["state"], "ended")
+        folder = self.root / "logs"
+        folder.mkdir()
+        log = folder / end.strftime("%Y-%m-%d_%H%M%S_%f.json")
+        log.write_text(json.dumps(dict(started=end.isoformat(), completed=False)), encoding="utf-8")
+        self.assertEqual(self.summary(end)["recovery"]["state"], "running")
+        log.write_text("{", encoding="utf-8")
+        self.assertEqual(self.summary(end)["recovery"]["state"], "review")
+
     def test_all_sessions_have_first_attempt_evidence(self):
         audit = self.audit
         with patch("swing.forward.compare", return_value="fixture report"):
@@ -68,6 +136,7 @@ class ReliabilityTest(unittest.TestCase):
         first = min((self.root / "logs").glob("*.json"))
         first.write_text("{", encoding="utf-8")
         self.assertEqual(self.summary(audit.retry)["counts"], {"invalid": 1})
+        self.assertEqual(self.summary(audit.f.at(86))["recovery"]["state"], "review")
 
     def test_later_failure_and_missing_session(self):
         audit = self.audit

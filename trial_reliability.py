@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from swing.dividends import unique
@@ -60,6 +60,29 @@ def daily(root, day, now, expected, saved, complete_possible):
     return dict(date=day, status=status, attempt=last, saved=saved)
 
 
+def recovery(days, current, counts, now):
+    """登録時の標準時刻で、未保存の日足を補える機会だけを示す。"""
+    today = now.date().isoformat()
+    missing = current["missing"]
+    result = dict(missing=missing, next_slot_jst=None)
+    if counts["invalid"] or current["status"] in {"invalid", "unscored", "unconfirmed"}:
+        return dict(result, state="review")
+    if current["status"] == "checking":
+        return dict(result, state="running")
+    if not missing:
+        return dict(result, state="not_needed")
+    # タスクは平日に限り、取得は登録した営業日に限る。現在進行中の枠は予告しない。
+    targets = [day for day in days if day >= today and date.fromisoformat(day).weekday() < 5]
+    result["next_slot_jst"] = next((
+        f"{day}T{slot}+09:00" for day in targets for slot in ("16:30", "20:30")
+        if day > today or now.time() < time.fromisoformat(slot)
+    ), None)
+    if today in targets and now.time() >= time(16) and (
+            today != days[-1] or now.time() < time(23, 59)):
+        return dict(result, state="available")
+    return dict(result, state="waiting" if result["next_slot_jst"] else "ended")
+
+
 def summarize(root, plan_sha, calendar_sha, now):
     now = now.astimezone(JST)
     current = inspect(root, plan_sha, calendar_sha, now)
@@ -77,7 +100,8 @@ def summarize(root, plan_sha, calendar_sha, now):
     counts = Counter(r["status"] for r in rows)
     issues = current["status"] in ISSUES or bool(counts.keys() & {"invalid", "unconfirmed", "missing"})
     return dict(status="review" if issues else "ok", latest=current["status"],
-                saved=current["saved"], counts=dict(counts), days=rows)
+                saved=current["saved"], counts=dict(counts), days=rows,
+                recovery=recovery(days, current, counts, now))
 
 
 def main(argv=None):
