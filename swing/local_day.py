@@ -5,6 +5,8 @@ import argparse
 import csv
 import json
 import math
+import time
+import uuid
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -84,26 +86,80 @@ def save(root, result):
     return path
 
 
+def run_local(root, scale, wait_minutes=0, *, clock=lambda: datetime.now(JST), pause=time.sleep):
+    """待機は当日のみ。状態の差し替えは書き込み終了後に行う。"""
+    start = clock().astimezone(JST)
+    day = start.date().isoformat()
+    deadline = start + timedelta(minutes=wait_minutes)
+    path = root / "daily" / f"{day}.csv"
+    status = root / "status" / f"{day}.json"
+    status.parent.mkdir(parents=True, exist_ok=True)
+
+    def mark(state, **extra):
+        data = dict(date=day, state=state, updated=clock().astimezone(JST).isoformat(), **extra)
+        tmp = status.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(status)
+
+    try:
+        if scale not in (1, 1000) or not 0 <= wait_minutes <= 1440:
+            raise ValueError("売買代金の単位または待機時間が不正です")
+        if start.weekday() >= 5 or (start.hour, start.minute) < (15, 30):
+            raise ValueError("平日の引け後だけ実行できます")
+        mark("waiting")
+        while not path.is_file():
+            now = clock().astimezone(JST)
+            if now.date() != start.date() or now >= deadline:
+                break
+            pause(min(5, (deadline - now).total_seconds()))
+        if not path.is_file():
+            mark("missing")
+            return None
+        mark("checking")
+        # マクロが書き込み途中の間は読み込まない。
+        snapshot = path.stat()
+        if wait_minutes:
+            pause(1)
+        now = clock().astimezone(JST)
+        if now.date() != start.date():
+            raise ValueError("日付が変わりました")
+        result = prepare(*inspect_day(root, now, scale))
+        after = path.stat()
+        if (snapshot.st_size, snapshot.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            raise ValueError("CSVが更新中です。完了後に再実行してください")
+        saved = save(root, result)
+        n = len(result["record"]["candidates"])
+        mark("ready" if n else "no_candidates", candidates=n, tasks=len(result["tasks"]),
+             usable=result["usable"], expected=result["expected"])
+        return saved, result
+    except (OSError, ValueError, TypeError, csv.Error) as exc:
+        mark("blocked", reason=str(exc))
+        raise
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     src = parser.add_mutually_exclusive_group(required=True)
     src.add_argument("--root", type=Path)
     src.add_argument("--demo", action="store_true")
     parser.add_argument("--value-scale", type=int, choices=(1, 1000))
+    parser.add_argument("--wait-minutes", type=int, default=0)
     args = parser.parse_args(argv)
     if args.demo:
         market = make_market(seed=5)
         day, expected = market[BENCHMARK_CODE][-1].date, len(market)
         print("架空データで動作確認")
+        result = prepare(market, day, expected)
     else:
         try:
-            market, day, expected = inspect_day(args.root, datetime.now(JST), args.value_scale)
+            output = run_local(args.root, args.value_scale, args.wait_minutes)
+            if output is None:
+                parser.error("当日分のCSVが届きませんでした")
+            path, result = output
+            print(path)
         except (OSError, ValueError, TypeError, csv.Error) as exc:
             parser.error(f"資料作成を停止：{exc}")
-    result = prepare(market, day, expected)
-    if not args.demo:
-        print(save(args.root, result))
-    print(f"{day} 日足 {len(market)}/{expected} 件（ETF含む）、候補 {len(result['record']['candidates'])} 件、"
+    print(f"{result['date']} 日足 {result['usable']}/{result['expected']} 件（ETF含む）、候補 {len(result['record']['candidates'])} 件、"
           f"分析用資料 {len(result['tasks'])} 件。外部送信・注文なし")
 
 
