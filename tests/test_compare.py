@@ -83,3 +83,32 @@ class CompareTest(unittest.TestCase):
         days, market = fixture(1200)
         with self.assertRaises(ValueError):
             compare(market, days[0], days[-1], costs=Costs(ai_yen=100))
+
+    def test_net_curve_charges_on_each_execution_day(self):
+        acct = Account(10000, [("a", 10000), ("b", 10500), ("c", 10000)])
+        acct.trades.append(Trade("A", "a", 10, IfdResult("A", True, "b", 100, "c", 90, "stop")))
+        costs = Costs(fee_yen=10, slippage_bps=100, ai_yen=50)
+        net = costs.net_account(acct, ai=True)
+        self.assertEqual(net.equity, [("a", 9950), ("b", 10430), ("c", 9911)])
+        self.assertAlmostEqual(net.max_drawdown, 1 - 9911 / 10430)
+        self.assertEqual(acct.last - net.last, costs.estimate(acct, ai=True))
+        self.assertEqual(Costs().net_account(acct).equity, acct.equity)
+        self.assertEqual(acct.last, 10000)
+
+    def test_ai_pair_delta_and_no_fill(self):
+        days, market = fixture(1200)
+        recs = [DayRecord(d) for d in days]
+        recs[0].candidates.append(Candidate("11110", ["trend"]))
+        for verdict, expected in [("recommend", "-123円"), ("not_recommend", "評価保留")]:
+            recs[0].verdicts = [Verdict("11110", "trend", verdict)]
+            result = compare(market, days[0], days[-1], recs, Costs(ai_yen=123))
+            self.assertIn("AI推薦の控除後差額 " + expected, result)
+            self.assertIn("1306との差", result)
+
+    def test_missing_data_during_position_or_benchmark(self):
+        days, market = fixture(1200)
+        with self.assertRaises(ValueError):
+            compare(dict(market, **{"11110": market["11110"][:-1]}), days[0], days[-1])
+        del market[BENCHMARK_CODE][-2]
+        with self.assertRaises(ValueError):
+            compare(market, days[0], days[-1])
