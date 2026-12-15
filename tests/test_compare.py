@@ -154,3 +154,23 @@ class CompareTest(unittest.TestCase):
             dividends.validate(dict(data, payments={"11110": []}), days)
         with self.assertRaises(ValueError):
             dividends.validate(dict(data, start="2020-01-01", payments={BENCHMARK_CODE: []}), days)
+
+    def test_break_even_counts_fees_ai_and_turnover(self):
+        a = Account(100000, [("a", 100100)])
+        costs = Costs(fee_yen=10, ai_yen=30)
+        self.assertIsNone(costs.break_even(a))
+        a.trades = [Trade("A", "a", 100, IfdResult("A", True, "a", 100, "b", 101, "stop"))]
+        self.assertAlmostEqual(costs.break_even(a), 80 / 2.01)
+        self.assertAlmostEqual(costs.break_even(a, ai=True), 50 / 2.01)
+        self.assertLess(Costs(fee_yen=51).break_even(a), 0)
+        a.trades[0].result = IfdResult("A", True, "a", 100, "b", 101, "split")
+        self.assertIsNone(costs.break_even(a))
+
+    def test_screen_explanation_uses_only_period_and_excludes_etf(self):
+        days, market = fixture(1500)
+        result = compare(market, days[0], days[-1], order="high_first")
+        self.assertIn("100株で損失の上限を超える 3件", result)
+        self.assertIn("高値先", result)
+        self.assertIn("候補1件 → 見送り0件、未約定0件、未判定0件、分割除外0件、約定1件", result)
+        with self.assertRaises(ValueError):
+            compare(market, days[0], days[-1], order="other")

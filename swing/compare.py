@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import math
+from collections import Counter
 from dataclasses import dataclass, replace
 
 from . import dividends
@@ -103,6 +104,15 @@ class Costs:
     def estimate(self, account, *, ai=False):
         return sum(v for _, v in self.executions(account)) + (self.ai_yen if ai else 0)
 
+    def break_even(self, account, *, ai=False):
+        if any(t.result.filled and t.result.reason == "split" for t in account.trades):
+            return None
+        per_bp = Costs(slippage_bps=1).estimate(account)
+        if not per_bp:
+            return None
+        fixed = replace(self, slippage_bps=0).estimate(account, ai=ai)
+        return (account.last - account.start_yen - fixed) / per_bp
+
     def net_account(self, account, *, ai=False):
         daily = dict.fromkeys((d for d, _ in account.equity), 0.0)
         for day, cost in self.executions(account):
@@ -127,7 +137,32 @@ def validate_prices(account, days, available):
             raise ValueError("保有期間の日足が不足しています")
 
 
-def compare(market, start, end, records=None, costs=Costs(), distributions=None):
+def screen_counts(data, start, end):
+    params = ScreenParams()
+    counts = Counter(common_exclusion(series, i, params) or "通過"
+                     for code, series in data.items() if code != BENCHMARK_CODE
+                     for i, bar in enumerate(series) if start <= bar.date <= end)
+    return "、".join(f"{reason} {n}件" for reason, n in counts.most_common()) or "株式の日足なし"
+
+
+def explain(name, account, costs, n):
+    reasons = Counter(t.result.reason for t in account.trades if not t.result.filled)
+    fills = Counter(t.code for t in account.trades if t.result.filled)
+    skipped = len(account.skipped)
+    count = sum(fills.values())
+    if n != skipped + sum(reasons.values()) + count or set(reasons) - {"not_filled", "pending", "split"}:
+        raise ValueError("候補件数と注文の内訳を照合できません")
+    point = costs.break_even(account, ai=name == AI)
+    margin = "評価保留" if point is None else ("0bpでも赤字" if point < 0 else f"{point:.3f}bp")
+    concentration = f"（{len(fills)}銘柄、最多{max(fills.values())}件）" if fills else ""
+    return (f"- {name}　候補{n}件 → 見送り{skipped}件、未約定{reasons['not_filled']}件、"
+            f"未判定{reasons['pending']}件、分割除外{reasons['split']}件、約定{count}件{concentration}。"
+            f"損益分岐の片道価格ずれ {margin}")
+
+
+def compare(market, start, end, records=None, costs=Costs(), distributions=None, *, order="low_first"):
+    if order not in ("low_first", "high_first"):
+        raise ValueError("日中の高安の順序が不正です")
     if costs.ai_yen and records is None:
         raise ValueError("AI費の指定には比較用のAI記録が必要です")
     bench = [b for b in market.get(BENCHMARK_CODE, []) if start <= b.date <= end]
@@ -155,8 +190,11 @@ def compare(market, start, end, records=None, costs=Costs(), distributions=None)
              f"片道手数料 {costs.fee_yen:g}円、価格ずれ {costs.slippage_bps:g}bp、期間の追加AI費 {costs.ai_yen:g}円",
              "| 模擬口座 | 候補 | 約定 | 決済 | 控除前 | 試算費用 | 控除後 | 控除後の最大下落 | 1306との差 (pt) |",
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    assumption = "安値先" if order == "low_first" else "高値先"
+    details = [f"\n日中の仮定 {assumption}。現行の共通条件（銘柄・日別、ETF除外）",
+               screen_counts(data, start, end), ""]
     for name, recs in groups.items():
-        acct = simulate_account(data, recs)
+        acct = simulate_account(data, recs, order=order)
         if any(t.result.reason == "missing_session" for t in acct.trades):
             raise ValueError("注文の翌営業日のデータ不足")
         validate_prices(acct, days, available)
@@ -165,6 +203,7 @@ def compare(market, start, end, records=None, costs=Costs(), distributions=None)
         done = sum(t.pnl is not None and t.result.reason != "split" for t in acct.trades)
         if payments is not None:
             acct = dividends.credit(acct, payments)
+        details.append(explain(name, acct, costs, n))
         adjusted = costs.net_account(acct, ai=name == AI)
         expense = acct.last - adjusted.last
         gross = acct.last - acct.start_yen
@@ -181,7 +220,7 @@ def compare(market, start, end, records=None, costs=Costs(), distributions=None)
         delta = (f"{results[AI] - results[SHOWN]:+,.0f}円"
                  if AI in results and SHOWN in results else "評価保留")
         lines.append(f"\nAI推薦の控除後差額 {delta}（同じ提示分の対照比）")
-    return "\n".join(lines)
+    return "\n".join(lines + details)
 
 
 def main(argv=None):
@@ -194,6 +233,7 @@ def main(argv=None):
     ap.add_argument("--records")
     ap.add_argument("--value-scale", type=int, choices=(1, 1000))
     ap.add_argument("--dividends", help="対象期間の確定配当・分配金のJSON")
+    ap.add_argument("--order", choices=("low_first", "high_first"), default="low_first")
     ap.add_argument("--fee-yen", type=float, default=0)
     ap.add_argument("--slippage-bps", type=float, default=0)
     ap.add_argument("--ai-yen", type=float, default=0)
@@ -218,7 +258,8 @@ def main(argv=None):
     records = None if not args.records else [r for r in load_records(args.records) if start <= r.date <= end]
     try:
         payouts = dividends.load_payments(args.dividends) if args.dividends else None
-        print(compare(market, start, end, records, Costs(args.fee_yen, args.slippage_bps, args.ai_yen), payouts))
+        print(compare(market, start, end, records, Costs(args.fee_yen, args.slippage_bps, args.ai_yen),
+                      payouts, order=args.order))
     except (ValueError, OSError) as exc:
         ap.error(str(exc))
 
