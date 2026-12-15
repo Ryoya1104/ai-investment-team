@@ -43,3 +43,16 @@ python earnings_control.py --out local-data/earnings --root local-data/study --i
 入力は固定済みの inputs 内の fingerprint と、同じ全件の events を持つJSON。各要素には元と同じ code、release、source と、同じ決算短信の親会社所有者帰属の当期累計損益（百万円単位の整数 parent_million）を入れる。連結全体の純利益と区別する。決算原本との照合は入力時に行う。
 
 完了条件は資料の取り違え・重複・欠落を拒否し、元の数値条件を通った枠で累計損益が正のものだけを残し、5日・20日の平均と模擬口座を同じ条件で再現できること。0以下は現金。文章併用からこの条件を引いた差を表示する。約定ゼロの口座差は保留し、同額でも約定内容の違いを確認する。結果と追加入力は端末内の control に別保存する。既存の判定や60営業日の登録条件は変更しない。
+
+## 通期の営業利益予想の上方修正を別の入口として試す
+
+目的は実績の増収・営業増益条件で拾えない銘柄も含めて、通期予想の引き上げに効果があったかを調べること。固定した決算の全件に当日と直前の会社予想を対応付け、同じ銘柄・同じ期末の連結営業利益を百万円単位で比較する。金額の増減で分類し、赤字縮小と黒字転換も上方修正として区別せず数える。調整後利益、EBITDA、定性的な目標は比較不能とし、据え置き扱いにしない。
+
+```sh
+python forecast_revision.py lock --out local-data/earnings --input forecasts.json
+python forecast_revision.py score --out local-data/earnings --root local-data/study
+```
+
+追加JSONの最上位は元の決算入力の fingerprint と events。各行の code、release、source を同じ決算に合わせ、参照箇所 section、対象の fiscal_end、指標 metric、金額 million を記す。operating_profit の場合は同じ6項目と金額を持つ直前資料を previous に入れる。adjusted_profit、ebitda、qualitative、unverified は million と previous を null にし、理由を section に残す。通常の12か月決算で各期が月末に終わる場合のみ対応する。公表日と資料の真正性、途中の別途開示の有無は原本で確認する。
+
+完了条件は、後日情報・同日で順序不明の前回資料・比較指標や対象期の不一致・重複・欠落を拒否し、再実行で元の記録と一致すること。比較可能な開示だけを共通分母として、実績条件、上方修正、両条件の共通部分を別々に試す。5・20営業日の均等配分は見送り枠を現金で残す。模擬口座では各条件の約定・最大下落・費用控除後の損益を照合する。比較可能な資料がない場合と、約定がない場合は該当する評価を保留する。
