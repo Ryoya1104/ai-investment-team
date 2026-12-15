@@ -5,6 +5,7 @@ import argparse
 import csv
 import json
 import math
+import os
 import time
 import uuid
 from dataclasses import asdict
@@ -73,16 +74,28 @@ def prepare(market, day, expected):
                       for t in plan.tasks]}
 
 
+def _publish(tmp, path):
+    # Windowsのrenameは既存ファイルがあれば失敗する。POSIXではlinkで上書きを防ぐ。
+    if os.name == "nt":
+        tmp.rename(path)
+    else:
+        os.link(tmp, path)
+
+
 def save(root, result):
     path = root / "research" / (result["date"] + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
     body = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)
+    tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
     try:
-        with path.open("x", encoding="utf-8") as out:
-            out.write(body)
-    except FileExistsError:
-        if path.read_text(encoding="utf-8") != body:
-            raise ValueError("同日の結果が異なります。既存の記録を保持します")
+        tmp.write_text(body, encoding="utf-8")
+        try:
+            _publish(tmp, path)
+        except FileExistsError:
+            if path.read_text(encoding="utf-8") != body:
+                raise ValueError("同日の結果が異なります。既存の記録を保持します")
+    finally:
+        tmp.unlink(missing_ok=True)
     return path
 
 
@@ -107,26 +120,50 @@ def run_local(root, scale, wait_minutes=0, *, clock=lambda: datetime.now(JST), p
         if start.weekday() >= 5 or (start.hour, start.minute) < (15, 30):
             raise ValueError("平日の引け後だけ実行できます")
         mark("waiting")
-        while not path.is_file():
+        failed_version = None
+        last_error = None
+        while True:
             now = clock().astimezone(JST)
-            if now.date() != start.date() or now >= deadline:
-                break
-            pause(min(5, (deadline - now).total_seconds()))
-        if not path.is_file():
-            mark("missing")
-            return None
-        mark("checking")
-        # マクロが書き込み途中の間は読み込まない。
-        snapshot = path.stat()
-        if wait_minutes:
-            pause(1)
-        now = clock().astimezone(JST)
-        if now.date() != start.date():
+            if now.date() != start.date():
+                raise ValueError("日付が変わりました")
+            remaining = (deadline - now).total_seconds()
+            if not path.is_file():
+                if remaining <= 0:
+                    mark("missing")
+                    return None
+                failed_version = None
+            else:
+                try:
+                    stat = path.stat()
+                    version = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+                    if version != failed_version:
+                        mark("checking")
+                        if remaining > 0:
+                            pause(min(1, remaining))
+                        now = clock().astimezone(JST)
+                        if now.date() != start.date():
+                            raise ValueError("日付が変わりました")
+                        inputs = inspect_day(root, now, scale)
+                        after = path.stat()
+                        if version == (after.st_ino, after.st_size, after.st_mtime_ns):
+                            break
+                        last_error = ValueError("CSVが更新中です。完了後に再実行してください")
+                except OSError as exc:
+                    last_error = exc
+                    failed_version = None
+                except (ValueError, TypeError, csv.Error) as exc:
+                    if now.date() != start.date():
+                        raise
+                    last_error = exc
+                    failed_version = version
+                remaining = (deadline - clock().astimezone(JST)).total_seconds()
+                if remaining <= 0:
+                    raise last_error
+                mark("waiting", reason=str(last_error))
+            pause(min(5, remaining))
+        result = prepare(*inputs)
+        if clock().astimezone(JST).date() != start.date():
             raise ValueError("日付が変わりました")
-        result = prepare(*inspect_day(root, now, scale))
-        after = path.stat()
-        if (snapshot.st_size, snapshot.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
-            raise ValueError("CSVが更新中です。完了後に再実行してください")
         saved = save(root, result)
         n = len(result["record"]["candidates"])
         mark("ready" if n else "no_candidates", candidates=n, tasks=len(result["tasks"]),
