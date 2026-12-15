@@ -5,6 +5,7 @@ from unittest.mock import patch
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from swing.daily_watch import inspect as watch
 from swing.local_day import JST, inspect_day, prepare, run_local, save
 from swing.synthetic import business_dates
 
@@ -77,6 +78,9 @@ class LocalDayTest(unittest.TestCase):
                 self.write(self.rows)
         path, _ = run_local(self.root, 1, 1, clock=lambda: self.now, pause=advance)
         self.assertEqual(self.status(), "ready")
+        calendar = self.root / "calendar.json"
+        calendar.write_text(json.dumps([{"Date": self.day, "HolDiv": "1"}]))
+        self.assertEqual(watch(self.root, calendar, self.now, self.now.time()), "ready")
         self.assertEqual(path, run_local(self.root, 1, clock=lambda: self.now)[0])
         self.assertEqual(len(list(path.parent.glob("*.json"))), 1)
 
