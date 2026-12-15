@@ -1,9 +1,10 @@
+import json
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from swing.local_day import JST, inspect_day, prepare, save
+from swing.local_day import JST, inspect_day, prepare, run_local, save
 from swing.synthetic import business_dates
 
 
@@ -54,3 +55,36 @@ class LocalDayTest(unittest.TestCase):
             self.write(rows)
             with self.assertRaises(ValueError):
                 inspect_day(self.root, self.now, 1)
+
+    def status(self):
+        path = self.root / "status" / (self.day + ".json")
+        return json.loads(path.read_text(encoding="utf-8"))["state"]
+
+    def test_late_arrival_and_safe_repeat(self):
+        self.csv.unlink()
+        def advance(seconds):
+            self.now += timedelta(seconds=seconds)
+            if not self.csv.exists():
+                self.assertEqual(self.status(), "waiting")
+                self.write(self.rows)
+        path, _ = run_local(self.root, 1, 1, clock=lambda: self.now, pause=advance)
+        self.assertEqual(self.status(), "ready")
+        self.assertEqual(path, run_local(self.root, 1, clock=lambda: self.now)[0])
+        self.assertEqual(len(list(path.parent.glob("*.json"))), 1)
+
+    def test_timeout_or_invalid_is_not_a_quiet_day(self):
+        self.csv.unlink()
+        def advance(seconds):
+            self.now += timedelta(seconds=seconds)
+        self.assertIsNone(run_local(self.root, 1, 1, clock=lambda: self.now, pause=advance))
+        self.assertEqual(self.status(), "missing")
+        self.write(self.rows[:-1])
+        with self.assertRaises(ValueError):
+            run_local(self.root, 1, clock=lambda: self.now)
+        self.assertEqual(self.status(), "blocked")
+        self.assertFalse((self.root / "research").exists())
+
+    def test_zero_candidates_is_normal(self):
+        self.write([r.replace("1006,200000", "1000,200000") for r in self.rows])
+        run_local(self.root, 1, clock=lambda: self.now)
+        self.assertEqual(self.status(), "no_candidates")
