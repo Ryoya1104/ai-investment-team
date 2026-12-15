@@ -13,11 +13,13 @@ from swing.synthetic import make_market
 
 
 class IntakeTest(unittest.TestCase):
+    seed = 9
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.series = make_market(n_codes=2, n_days=145, seed=9)
+        self.series = make_market(n_codes=2, n_days=145, seed=self.seed)
         self.base = {k: v[:85] for k, v in self.series.items()}
         self.days = [b.date for b in next(iter(self.series.values()))]
         self.start, self.end = self.at(84), self.at(144)
