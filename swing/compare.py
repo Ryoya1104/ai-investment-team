@@ -1,0 +1,132 @@
+"""独立した模擬口座の比較。実注文・API呼び出しなし。"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import replace
+
+from .account import simulate_account
+from .backtest import BENCHMARK_CODE
+from .lead import exit_values
+from .order_slip import make_slip
+from .paper import DayRecord, Pick, load_records
+from .rss import load_store
+from .screen import ScreenParams, common_exclusion, screen_day
+from .sizing import SizingParams
+from .synthetic import make_market
+
+FIXED = "現行の予備判定＋注文票"
+WIDTH = "注文票の値幅で判定"
+TREND = "トレンド単独"
+BREAK = "高値突破単独"
+SHOWN = "AI提示分の対照"
+AI = "同じ提示分の専門AI推薦"
+
+
+def portfolios(market, days, records=None, sp=SizingParams()):
+    """各口座の候補を当日までの値だけで作る。AI用の日次記録は変更しない。"""
+    if not days or sorted(set(days)) != days:
+        raise ValueError("比較する営業日を昇順で指定してください")
+    fixed = ScreenParams(capital_yen=sp.capital_yen, lot=sp.lot, risk_fraction=sp.risk_fraction)
+    wide = replace(fixed, screen_stop_pct=None)
+    names = [FIXED, WIDTH, TREND, BREAK]
+    shown, recommended = {}, {}
+    if records is not None:
+        if sorted(r.date for r in records) != days or any(r.validate() for r in records):
+            raise ValueError("AI記録が対象営業日と一致しないか、不正です")
+        for r in records:
+            shown[r.date] = {c.code for c in r.candidates if c.sent_to_ai}
+            if {v.code for v in r.verdicts if v.counted} != shown[r.date]:
+                raise ValueError("提示した候補の判定が不足しています")
+            recommended[r.date] = r.recommended_codes()
+        names += [SHOWN, AI]
+    result = {name: {d: DayRecord(d) for d in days} for name in names}
+    for code in sorted(market):
+        if code == BENCHMARK_CODE:
+            continue
+        series = market[code]
+        prev = set()
+        for i, b in enumerate(series):
+            if b.date > days[-1]:
+                break
+            if b.date < days[0] and i + 1 < len(series) and series[i + 1].date < days[0]:
+                continue
+            views = set(screen_day(series, i, wide))
+            eligible = set()
+            slip = None
+            if views:
+                if common_exclusion(series, i, fixed) is None:
+                    eligible.add(FIXED)
+                exits = exit_values(series, i)
+                slip = make_slip(code, "", b.c, *exits, sp.capital_yen, sp) if exits else None
+                if slip:
+                    eligible.add(WIDTH)
+                    if "trend" in views:
+                        eligible.add(TREND)
+                    if "breakout" in views:
+                        eligible.add(BREAK)
+            fresh, prev = eligible - prev, eligible
+            if not views or not slip or b.date not in result[WIDTH]:
+                continue
+            if WIDTH in fresh and code in shown.get(b.date, ()):
+                fresh.add(SHOWN)
+                if code in recommended[b.date]:
+                    fresh.add(AI)
+            for name in fresh:
+                result[name][b.date].picks.append(
+                    Pick(code, "buy", slip.limit, slip.stop, slip.trail_width, slip.shares))
+    return {name: list(daily.values()) for name, daily in result.items()}
+
+
+def compare(market, start, end, records=None):
+    bench = [b for b in market.get(BENCHMARK_CODE, []) if start <= b.date <= end]
+    if len(bench) < 2 or bench[0].date != start or bench[-1].date != end:
+        raise ValueError("比較期間の両端を含む1306の日足が必要です")
+    days = [b.date for b in bench]
+    data = {c: [b for b in bars if b.date <= end] for c, bars in market.items()}
+    groups = portfolios(data, days, records)
+    heading = f"{start} 〜 {end}　1306の騰落率 {bench[-1].ac / bench[0].ac - 1:+.2%}"
+    lines = [heading, "研究用・費用税引前、配当なし。未決済は終値評価。",
+             "| 模擬口座 | 候補 | 約定 | 決済 | 口座損益 | 最大下落 |",
+             "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    for name, recs in groups.items():
+        acct = simulate_account(data, recs)
+        if any(t.result.reason == "missing_session" for t in acct.trades):
+            raise ValueError("注文の翌営業日のデータ不足")
+        n = sum(len(r.picks) for r in recs)
+        filled = sum(t.result.filled for t in acct.trades)
+        done = sum(t.pnl is not None for t in acct.trades)
+        pnl = f"{acct.last - acct.start_yen:+,.0f}円" if filled else "評価保留"
+        lines.append(f"| {name} | {n} | {filled} | {done} | {pnl} | {acct.max_drawdown:.2%} |")
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("--demo", action="store_true")
+    source.add_argument("--rss")
+    ap.add_argument("--from", dest="start")
+    ap.add_argument("--to", dest="end")
+    ap.add_argument("--records")
+    args = ap.parse_args(argv)
+    if args.demo:
+        if args.records:
+            ap.error("架空データに実記録は付けられません")
+        market = make_market()
+        print("架空データの動作確認")
+    else:
+        if not args.start or not args.end:
+            ap.error("実データは比較期間を明示してください")
+        market, rep = load_store(args.rss)
+        if rep.errors or rep.refetch:
+            ap.error("RSSデータの点検・再取得が必要です")
+    bench = market.get(BENCHMARK_CODE)
+    if not bench:
+        ap.error("基準ETF 1306 がありません")
+    start, end = args.start or bench[0].date, args.end or bench[-1].date
+    records = None if not args.records else [r for r in load_records(args.records) if start <= r.date <= end]
+    print(compare(market, start, end, records))
+
+
+if __name__ == "__main__":
+    main()
