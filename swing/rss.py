@@ -95,7 +95,7 @@ def load_store(root: str | Path, value_scale: float = 1.0, split_tolerance: floa
                min_codes: int = 100) -> tuple[dict[str, list[Bar]], StoreReport]:
     """データ用リポジトリを読み、銘柄ごとの日付順の日足（調整後の値段つき）と点検結果を返す。
 
-    value_scale: 売買代金の単位の補正（RSSの単位が千円なら1000）。単位は実機で確認する【未確認】。
+    value_scale: 売買代金の単位の補正（RSSの単位が千円なら1000）。東証3銘柄で千円を確認。円換算済みなら1。
     min_codes: 1日分の銘柄数がこれより少ない日は、取得の失敗とみなして使わない（研究用の仮の値）。
     """
     root = Path(root)

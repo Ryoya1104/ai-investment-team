@@ -43,6 +43,13 @@ class LocalDayTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             save(self.root, dict(result, expected=102))
 
+    def test_rss_thousand_yen_converted_once(self):
+        self.write([r.replace(",200000000,", ",200000,") for r in self.rows])
+        market, _, _ = inspect_day(self.root, self.now, 1000)
+        self.assertEqual(market["20000"][-1].value, 200_000_000)
+        with self.assertRaisesRegex(ValueError, "売買代金の単位"):
+            inspect_day(self.root, self.now, 1)
+
     def test_block_before_close_and_wrong_units(self):
         for now, scale in ((self.now.replace(hour=15, minute=29), 1), (self.now, 1000)):
             with self.assertRaises(ValueError):
