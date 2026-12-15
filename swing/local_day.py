@@ -5,7 +5,6 @@ import argparse
 import csv
 import json
 import math
-import os
 import time
 import uuid
 from dataclasses import asdict
@@ -14,6 +13,7 @@ from pathlib import Path
 
 from .backtest import BENCHMARK_CODE
 from .daily import plan_day
+from .record_store import save_once
 from .rss import DAILY_COLUMNS, _read_csv, load_store, to5
 from .screen import ScreenParams
 from .synthetic import make_market
@@ -74,29 +74,8 @@ def prepare(market, day, expected):
                       for t in plan.tasks]}
 
 
-def _publish(tmp, path):
-    # Windowsのrenameは既存ファイルがあれば失敗する。POSIXではlinkで上書きを防ぐ。
-    if os.name == "nt":
-        tmp.rename(path)
-    else:
-        os.link(tmp, path)
-
-
 def save(root, result):
-    path = root / "research" / (result["date"] + ".json")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    body = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)
-    tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
-    try:
-        tmp.write_text(body, encoding="utf-8")
-        try:
-            _publish(tmp, path)
-        except FileExistsError:
-            if path.read_text(encoding="utf-8") != body:
-                raise ValueError("同日の結果が異なります。既存の記録を保持します")
-    finally:
-        tmp.unlink(missing_ok=True)
-    return path
+    return save_once(root / "research", result["date"], result, indent=2)
 
 
 def run_local(root, scale, wait_minutes=0, *, clock=lambda: datetime.now(JST), pause=time.sleep):
