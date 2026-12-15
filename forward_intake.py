@@ -65,9 +65,8 @@ def load_trial(root, calendar, now):
     return plan, market, days, due
 
 
-def intake(root, calendar, now, chart=None):
-    plan, market, days, due = load_trial(root, calendar, now)
-    symbols = set(market)
+def stored_sessions(root, plan, days, due, symbols):
+    """点検と取り込みで同じ日付・銘柄・試験の照合を使う。書き込みはしない。"""
     key = digest([json.loads(plan.read_text(encoding="utf-8")), days])
     existing = {}
     for path in sorted((root / "sessions").glob("*.json")):
@@ -78,6 +77,19 @@ def intake(root, calendar, now, chart=None):
                 or payload["checksum"] != digest([path.stem, key, row])):
             raise ValueError("保存済みの日足または試験条件に差異があります")
         existing[path.stem] = row
+    return key, existing
+
+
+def append_sessions(market, days, existing):
+    for d in days:
+        for code, (o, h, l, c, v) in existing[d].items():
+            market[code].append(Bar(d, code, o, h, l, c, v, c * v, o, h, l, c, v))
+
+
+def intake(root, calendar, now, chart=None):
+    plan, market, days, due = load_trial(root, calendar, now)
+    symbols = set(market)
+    key, existing = stored_sessions(root, plan, days, due, symbols)
     if chart is not None:
         local = now.astimezone(JST)
         if not due or local.time() < time(15, 30):
@@ -102,9 +114,7 @@ def intake(root, calendar, now, chart=None):
     missing = [d for d in due if d not in existing]
     state = dict(expected=len(due), saved=len(existing), missing=missing, end=days[-1], scored=False)
     if len(existing) == len(days):
-        for d in days:
-            for code, (o, h, l, c, v) in existing[d].items():
-                market[code].append(Bar(d, code, o, h, l, c, v, c * v, o, h, l, c, v))
+        append_sessions(market, days, existing)
         run("score", root, market, now, calendar)
         state["scored"] = True
     return state
