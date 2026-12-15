@@ -87,6 +87,16 @@ class PaperRecordTest(unittest.TestCase):
 
 
 class SimulateIfdTest(unittest.TestCase):
+    def test_low_first_close_hits_raised_stop(self):
+        s = bars([(990, 1000, 980, 1000), (1000, 1100, 990, 1050), (900, 910, 890, 900)])
+        trade = simulate_ifd(s, 0, 1000, 950, 50)
+        self.assertEqual((trade.reason, trade.exit_date, trade.exit_price), ("stop", s[1].date, 1050))
+
+    def test_open_raises_stop_before_low_without_using_future_high(self):
+        s = bars([(990, 1000, 980, 1000), (1000, 1010, 990, 1000), (1100, 1150, 1040, 1140)])
+        trade = simulate_ifd(s, 0, 1000, 950, 50)
+        self.assertEqual((trade.reason, trade.exit_date, trade.exit_price), ("stop", s[2].date, 1050))
+
     def test_not_filled_when_low_above_limit(self):
         s = bars([(1000, 1010, 990, 1000), (1020, 1030, 1010, 1025)])
         self.assertFalse(simulate_ifd(s, 0, 1000, 950, 50).filled)

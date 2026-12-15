@@ -27,6 +27,7 @@ from . import indicators as ind
 from .backtest import BENCHMARK_CODE, Summary, bench_return
 from .bars import Bar
 from .entry import hold_return
+from .exits import trail_day
 from .record_store import save_once
 
 VERDICTS = ("recommend", "not_recommend", "insufficient")
@@ -179,7 +180,6 @@ def simulate_ifd(series: list[Bar], signal_i: int, limit: float, stop: float, wi
     fill = min(b.o, limit)
     filled_intraday = b.o > limit
     cur = stop
-    high = fill
     for k in range(e, len(series)):
         d = series[k]
         if k > e and d.factor != 1:
@@ -191,17 +191,13 @@ def simulate_ifd(series: list[Bar], signal_i: int, limit: float, stop: float, wi
             return IfdResult(code, True, b.date, fill, d.date, fill, "gap")
         if k > e and d.o <= cur:
             return IfdResult(code, True, b.date, fill, d.date, d.o, "gap")
-        day_high = d.c if (k == e and filled_intraday) else d.h
-        if order == "low_first" or (k == e and filled_intraday):
-            if d.l <= cur:
-                return IfdResult(code, True, b.date, fill, d.date, cur, "stop")
-            high = max(high, day_high)
-            cur = max(cur, high - width)
+        if k == e and filled_intraday:
+            # 約定前の始値と高値は使わない。指値から安値、終値の順で評価する。
+            cur, hit = trail_day(cur, width, fill, max(fill, d.c), d.l, d.c, "low_first")
         else:
-            high = max(high, day_high)
-            cur = max(cur, high - width)
-            if d.l <= cur:
-                return IfdResult(code, True, b.date, fill, d.date, cur, "stop")
+            cur, hit = trail_day(cur, width, d.o, d.h, d.l, d.c, order)
+        if hit:
+            return IfdResult(code, True, b.date, fill, d.date, cur, "stop")
     last = series[-1]
     return IfdResult(code, True, b.date, fill, last.date, last.c, "open")
 

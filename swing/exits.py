@@ -6,7 +6,7 @@
 つまり損切りの値段は max(S0, 最高値 − W) で、上がっても下がらない。
 
 日足では高値と安値のどちらが先か分からないので、2通りの順番で計算する。
-- "low_first"：その日の安値を前日までの損切りと比べてから、高値で損切りを上げる。
+- "low_first"：始値、安値、高値、終値の順に損切りを判定する。
 - "high_first"：先に高値で損切りを上げてから、安値と比べる。
 """
 
@@ -62,6 +62,21 @@ class Trade:
         return (self.exit - self.entry) / risk if risk > 0 else 0.0
 
 
+def trail_day(stop: float, width: float, opening: float, high: float, low: float,
+              close: float, order: str) -> tuple[float, bool]:
+    """寄り付きの窓開け判定後。到達した損切り水準と、決済の有無を返す。"""
+    stop = max(stop, opening - width)
+    if order == "low_first":
+        if low <= stop:
+            return stop, True
+        stop = max(stop, high - width)
+        return stop, close <= stop
+    if order == "high_first":
+        stop = max(stop, high - width)
+        return stop, low <= stop
+    raise ValueError(order)
+
+
 def simulate_trailing(
     series: list[Bar],
     signal_i: int,
@@ -94,7 +109,6 @@ def simulate_trailing(
         return _trade(series, signal_i, e, e, entry, entry_bar.ao * (1 - slippage), "gap", s0)
     width = entry * trail_pct
     stop = s0
-    max_high = entry
     for k in range(e, len(series)):
         b = series[k]
         prev_c = series[k - 1].ac if k > 0 else b.ac
@@ -103,18 +117,9 @@ def simulate_trailing(
             # 1) 始値：前日までの損切りより下で始まったら、始値で売れる
             if k > e and b.ao <= stop:
                 return _trade(series, signal_i, e, k, entry, b.ao * (1 - slippage), "gap", s0)
-            if order == "low_first":
-                # 2) 安値を前日までの損切りと比べ、3) 売れなければ高値で損切りを上げる
-                if b.al <= stop:
-                    return _trade(series, signal_i, e, k, entry, stop * (1 - slippage), "stop", s0)
-                max_high = max(max_high, b.ah)
-                stop = max(stop, max_high - width)
-            else:
-                # 2) 先に高値で損切りを上げ、3) そのあと安値と比べる
-                max_high = max(max_high, b.ah)
-                stop = max(stop, max_high - width)
-                if b.al <= stop:
-                    return _trade(series, signal_i, e, k, entry, stop * (1 - slippage), "stop", s0)
+            stop, hit = trail_day(stop, width, entry if k == e else b.ao, b.ah, b.al, b.ac, order)
+            if hit:
+                return _trade(series, signal_i, e, k, entry, stop * (1 - slippage), "stop", s0)
         if max_days is not None and k - e + 1 >= max_days and not locked_down:
             return _trade(series, signal_i, e, k, entry, b.ac * (1 - slippage), "time", s0)
     last = len(series) - 1
