@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import weekly_ai_cost
 import weekly_forward
 import weekly_hypotheses
 from swing.backtest import BENCHMARK_CODE
@@ -122,6 +123,11 @@ class WeeklyForwardTests(unittest.TestCase):
         self.assertEqual(obj["lock_sha"], self.args.lock_sha)
         self.assertEqual(obj["weekly"]["accounts"]["base"], obj["peers"]["accounts"]["base"])
         self.assertIn(result["primary"], {"no_fills", "identical_fills", "compared"})
+        cost = weekly_ai_cost.analyze(obj, 50, self.args.lock_sha)
+        self.assertEqual(cost["mechanical"]["status"], result["primary"])
+        for wrong in (None, "0"*64):
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                weekly_ai_cost.analyze(obj, 50, wrong)
         path.write_text("{}", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "既存"):
             self.invoke("score", self.f.end)
