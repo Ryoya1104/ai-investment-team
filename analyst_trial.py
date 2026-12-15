@@ -20,12 +20,14 @@ from swing.record_store import save_once
 
 AS_OF = "2026-03-10T16:30:00+09:00"
 DAY = AS_OF[:10]
-VARIANTS = ("original", "references", "extra")
+VARIANTS = ("original", "references", "extra", "news-events")
 
 
 def cases(variant="original"):
     if variant not in VARIANTS:
         raise ValueError("不明な試験方式です")
+    if variant == "news-events":
+        return {key: pair for key, pair in cases("references").items() if pair[0].ai == "news"}
     items = {}
     for key, role, values, expected, _ in examples.CASES:
         initial = key in ("T1", "B2", "F1")
@@ -140,7 +142,7 @@ def run(out, model, settings, runner, *, repeat=1, limit=None, variant="original
     return check(out)
 
 
-def evaluate(task, text, *, references=False):
+def evaluate(task, text, *, references=False, news_events=False):
     try:
         # llama-completion がJSONの直後に付ける表示用の終了マーカーだけを除く。
         body = text.strip().removesuffix("[end of text]").rstrip()
@@ -149,10 +151,12 @@ def evaluate(task, text, *, references=False):
         answer = json.loads(body, object_pairs_hook=unique)
         if not isinstance(answer, dict):
             raise ValueError
-        if references:
+        if references or news_events:
             answer = evidence_keys.expand(task, answer)
         errors = (news.validate(task, answer) if task.ai == "news"
                   else check_answer(answer, task.materials, task.ai))
+        if news_events and not errors:
+            errors = evidence_keys.check_event(task, answer["exit_hint"])
         if task.ai != "news" and not errors and answer.get("exit_hint"):
             cites = answer["exit_hint"].get("evidence")
             valid = [asdict(m) for m in task.materials]
@@ -194,7 +198,8 @@ def check(out, *, regrade=False):
             row.update(status="wrong_model")
             continue
         task, expected = tasks[key]
-        verdict, errors = evaluate(task, response["text"], references=variant != "original")
+        verdict, errors = evaluate(task, response["text"], references=variant != "original",
+                                   news_events=variant == "news-events")
         row.update(status="invalid" if errors else "valid", verdict=verdict, expected=expected,
                    matched=not errors and expected == verdict, errors=errors)
     current = protocol(plan["model"], plan["settings"], plan["repeat"], variant=variant)["version"]

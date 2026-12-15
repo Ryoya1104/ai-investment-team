@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import analyst_trial as trial
-from evidence_keys import comparisons, expand, index
+from evidence_keys import NEWS_EVENTS, comparisons, expand, index
 from local_analyst import schema
 from tests.test_news_analyst import answer
 
@@ -79,3 +79,48 @@ class ReferenceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     trial.run(out, "test", "settings", runner, limit=1, variant=variant)
             self.assertEqual(runner.call_count, 1)
+
+    def test_news_controls_only_change_the_exit_shape(self):
+        sample = trial.cases("news-events")
+        original = trial.cases("references")
+        self.assertEqual(set(sample), {"N1", "N2", "N3"})
+        for key, pair in sample.items():
+            self.assertEqual(pair, original[key])
+            fields = index(pair[0])
+            before, after = schema(fields), schema(fields, news_events=True)
+            before["properties"].pop("exit_hint")
+            hint = after["properties"].pop("exit_hint")["properties"]
+            self.assertEqual(before, after)
+            self.assertEqual(hint["price"], {"type": "null"})
+            self.assertEqual(hint["type"], {"enum": ["event"]})
+            self.assertEqual(hint["condition"]["enum"], list(NEWS_EVENTS))
+            self.assertEqual(hint["evidence"]["minItems"], 1)
+            self.assertEqual(hint["evidence"]["items"]["enum"], ["N1.fact", "N1.risk"])
+        with self.assertRaises(ValueError):
+            schema(index(original["B2"][0]), news_events=True)
+
+    def test_news_ignoring_schema_is_rejected_and_prior_mode_is_unchanged(self):
+        task, _ = trial.cases("news-events")["N3"]
+        obj = reference_answer(task)
+        hint = obj["exit_hint"]
+        for condition in NEWS_EVENTS:
+            hint["condition"] = condition
+            self.assertEqual(trial.evaluate(task, json.dumps(obj), news_events=True), ("recommend", []))
+        for change in (dict(type="price"), dict(price=1000), dict(condition="株価が1000円になったとき"),
+                       dict(evidence=[]), dict(evidence=["N1.published"]), dict(evidence=["N2.fact"]),
+                       dict(other="1000円")):
+            bad = dict(obj, exit_hint=dict(hint, **change))
+            self.assertTrue(trial.evaluate(task, json.dumps(bad), news_events=True)[1])
+        optional = dict(obj, exit_hint=None, verdict="not_recommend")
+        self.assertTrue(trial.evaluate(task, json.dumps(optional), news_events=True)[1])
+        self.assertEqual(trial.evaluate(task, json.dumps(optional), references=True), ("not_recommend", []))
+
+    def test_untrusted_runner_cannot_skip_the_event_check(self):
+        obj = reference_answer(trial.cases("news-events")["N3"][0])
+        response = dict(model="test", text=json.dumps(obj), tokens=1, ms=1)
+        runner = Mock(return_value=response)
+        with tempfile.TemporaryDirectory() as folder:
+            result = trial.run(Path(folder), "test", "v1", runner, variant="news-events")
+            self.assertEqual((result["started"], result["valid"]), (3, 0))
+            self.assertIn("見直し条件", result["rows"][2]["errors"][0])
+            self.assertEqual(trial.check(Path(folder), regrade=True), result)
