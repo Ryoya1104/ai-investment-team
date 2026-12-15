@@ -7,6 +7,29 @@ from decimal import Decimal
 
 from swing.analyst import GUIDELINES, REQUIRED, VIEWPOINT_NAMES
 
+NEWS_EVENTS = (
+    "会社が開示を訂正または撤回したとき",
+    "会社が業績への影響を公表したとき",
+    "会社が通期業績予想を変更したとき",
+    "引用した懸念が現実になったとき",
+)
+
+
+def event_sources(fields):
+    return [key for key, item in fields.items() if item.field in ("fact", "risk")]
+
+
+def check_event(task, hint):
+    if (task.ai != "news" or not isinstance(hint, dict)
+            or set(hint) != {"type", "condition", "price", "evidence"}
+            or hint["type"] != "event" or hint["condition"] not in NEWS_EVENTS or hint["price"] is not None):
+        return ["開示の見直し条件を選んでください"]
+    fields = index(task)
+    allowed = [asdict(fields[key]) for key in event_sources(fields)]
+    if not hint["evidence"] or any(c not in allowed for c in hint["evidence"]):
+        return ["見直し条件には開示の事実または懸念を引用してください"]
+    return []
+
 
 def index(task):
     result = {}

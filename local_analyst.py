@@ -20,7 +20,7 @@ OPTIONS = ["--offline", "--no-conversation", "--no-display-prompt", "--no-escape
            "-n", "1200", "--seed", "20260310", "--temp", "0"]
 
 
-def schema(keys=None):
+def schema(keys=None, *, news_events=False):
     def obj(**fields):
         return dict(type="object", properties=fields, required=list(fields), additionalProperties=False)
 
@@ -31,14 +31,22 @@ def schema(keys=None):
     days = dict(type="integer", minimum=0)
     item = obj(material_id=string, field=string, value=string) if keys is None else dict(enum=list(keys))
     citations = array(item)
+    if news_events:
+        sources = evidence_keys.event_sources(keys or {})
+        if not sources:
+            raise ValueError("見直し条件の根拠となる開示がありません")
+        hint = obj(type=dict(enum=["event"]), condition=dict(enum=list(evidence_keys.NEWS_EVENTS)),
+                   price=dict(type="null"), evidence=dict(array(dict(enum=sources)), minItems=1))
+    else:
+        hint = obj(type=dict(enum=["price", "indicator", "event"]), condition=string,
+                   price=dict(type=["number", "null"]), evidence=citations)
     return obj(
         verdict=dict(enum=["recommend", "not_recommend", "insufficient"]),
         summary=string,
         evidence=citations,
         entry_timing=obj(ok_now=dict(type="boolean"), evidence=citations),
         expected_move=obj(direction=dict(enum=["up", "down", "flat"]), min_days=days, max_days=days),
-        exit_hint=obj(type=dict(enum=["price", "indicator", "event"]), condition=string,
-                      price=dict(type=["number", "null"]), evidence=citations),
+        exit_hint=hint,
         risks=array(obj(text=string, evidence=citations)), missing=array(string),
         confidence=dict(enum=["high", "mid", "low"]),
     )
@@ -85,7 +93,8 @@ def run(engine, weights, out, limit, *, variant="original"):
     if not engine.is_file() or not weights.is_file() or weights.suffix.lower() != ".gguf":
         raise ValueError("実行ファイルとローカルのGGUFが必要です")
     model = weights.name + "@" + sha(weights)
-    shapes = {t.prompt: schema(evidence_keys.index(t) if variant != "original" else None)
+    shapes = {t.prompt: schema(evidence_keys.index(t) if variant != "original" else None,
+                               news_events=variant == "news-events")
               for t, _ in analyst_trial.cases(variant).values()}
     settings = dict(engine=sha(engine), adapter=digest(Path(__file__).read_text(encoding="utf-8")),
                     options=OPTIONS, schema=digest(shapes))
