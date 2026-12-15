@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -90,6 +91,55 @@ class LocalDayTest(unittest.TestCase):
             run_local(self.root, 1, clock=lambda: self.now)
         self.assertEqual(self.status(), "blocked")
         self.assertFalse((self.root / "research").exists())
+
+    def test_incomplete_csv_recovers_during_wait(self):
+        self.write(self.rows[:1])
+        start = self.now
+
+        finished = False
+
+        def finish(seconds):
+            nonlocal finished
+            self.now += timedelta(seconds=seconds)
+            if self.now >= start + timedelta(seconds=4) and not finished:
+                self.write(self.rows)
+                finished = True
+
+        run_local(self.root, 1, 1, clock=lambda: self.now, pause=finish)
+        self.assertEqual(self.status(), "ready")
+        self.assertLessEqual(self.now, start + timedelta(minutes=1))
+
+    def test_invalid_csv_stops_at_deadline(self):
+        self.write(self.rows[:1])
+        start = self.now
+
+        def tick(seconds):
+            self.now += timedelta(seconds=seconds)
+
+        with self.assertRaises(ValueError):
+            run_local(self.root, 1, 1, clock=lambda: self.now, pause=tick)
+        self.assertEqual(self.now, start + timedelta(minutes=1))
+        self.assertEqual(self.status(), "blocked")
+        self.assertFalse((self.root / "research").exists())
+
+    def test_transient_read_failure_recovers(self):
+        inputs = inspect_day(self.root, self.now, 1)
+
+        def tick(seconds):
+            self.now += timedelta(seconds=seconds)
+
+        with patch("swing.local_day.inspect_day", side_effect=[PermissionError("busy"), inputs]):
+            run_local(self.root, 1, 1, clock=lambda: self.now, pause=tick)
+        self.assertEqual(self.status(), "ready")
+
+    def test_interrupted_write_can_restart(self):
+        result = prepare(*inspect_day(self.root, self.now, 1))
+        with patch("swing.local_day._publish", side_effect=OSError("interrupted")):
+            with self.assertRaises(OSError):
+                save(self.root, result)
+        self.assertEqual(list((self.root / "research").iterdir()), [])
+        path = save(self.root, result)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["date"], self.day)
 
     def test_zero_candidates_is_normal(self):
         self.write([r.replace("1006,200000", "1000,200000") for r in self.rows])
