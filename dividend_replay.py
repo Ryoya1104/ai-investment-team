@@ -57,6 +57,48 @@ def verified(cash, days, symbols):
     return payments
 
 
+def benchmark_income(bench, payments, cash):
+    """期間初日の終値で1口を取得。分配金はその時点の口数で受け取り、再投資しない。"""
+    if len(bench) < 2:
+        raise ValueError("ETFの比較には2営業日以上が必要です")
+    actual = {b.date: b.factor for b in bench[1:] if b.factor != 1}
+    splits = {}
+    if not isinstance(cash.get("benchmark_splits", []), list):
+        raise ValueError("ETFの分割資料は一覧が必要です")
+    for row in cash.get("benchmark_splits", []):
+        ex_date, ratio = row["ex_date"], row["ratio"]
+        if (ex_date not in actual or ex_date in splits or type(ratio) is not int or ratio < 2
+                or not source_url(row.get("source"))
+                or not math.isclose(1 / ratio, actual[ex_date], rel_tol=1e-12)):
+            raise ValueError("ETFの分割日・分割比率・出典が日足と対応していません")
+        splits[ex_date] = ratio
+    if splits.keys() != actual.keys():
+        raise ValueError("ETFの分割資料が不足しています")
+    if not splits:
+        return dividends.benchmark_return(bench, payments), None
+    for row in cash["payments"][BENCHMARK_CODE]:
+        amount, units = row.get("amount"), row.get("units")
+        if (not source_url(row.get("source")) or type(units) is not int or units < 1
+                or type(amount) not in (float, int) or not math.isfinite(amount) or amount <= 0
+                or not math.isclose(amount / units, row["yen"], rel_tol=1e-12)):
+            raise ValueError("ETFの当時の分配金額と口数を照合してください")
+    per_unit = payments[BENCHMARK_CODE]
+    if splits.keys() & per_unit.keys():
+        raise ValueError("同日のETF分割と分配金には対応していません")
+    holding, income = 1, []
+    for bar in bench[1:]:
+        holding *= splits.get(bar.date, 1)
+        if bar.date in per_unit:
+            income.append(dict(ex_date=bar.date, units=holding, per_unit=per_unit[bar.date],
+                               cash=holding * per_unit[bar.date]))
+    price = holding * bench[-1].c / bench[0].c
+    if not math.isclose(price, bench[-1].ac / bench[0].ac, rel_tol=1e-12):
+        raise ValueError("ETFの分割後の口数と調整済み価格が一致しません")
+    total = sum(row["cash"] for row in income)
+    return price - 1 + total / bench[0].c, dict(final_units=holding, price_return=price - 1,
+                                              income=total, payments=income)
+
+
 def paired_account(account, payments):
     """権利落ち日の評価から配当を加算し、注文を再生成しない。"""
     corrected = dividends.credit(account, payments)
@@ -127,11 +169,13 @@ def experiment(market, start, end, *, cash, paths=PATHS):
     data, days, stamp = prepare(market, start, end)
     payments = verified(cash, days, set(data))
     records = market_gate(data[BENCHMARK_CODE], portfolios(data, days)[WIDTH])
-    benchmark = dividends.benchmark_return([b for b in data[BENCHMARK_CODE] if b.date >= start], payments)
+    bench = [b for b in data[BENCHMARK_CODE] if b.date >= start]
+    benchmark, evidence = benchmark_income(bench, payments, cash)
     return dict(date=end, start=start, stage="retrospective", data=stamp, seed=SEED, paths=paths,
                 path_method="sha256-code-day-v1", costs=asdict(COSTS), model_calls=0,
                 payouts=digest(cash), confirmed_as_of=cash["as_of"], checked=sorted(payments),
-                benchmark=benchmark, **simulate(data, days, records, payments, paths))
+                benchmark=benchmark, **({"benchmark_units": evidence} if evidence else {}),
+                **simulate(data, days, records, payments, paths))
 
 
 def main(argv=None):
@@ -145,6 +189,7 @@ def main(argv=None):
     result = execute(partial(experiment, cash=cash), parser, args)
     print("税引前・再投資なし", result["start"], result["date"], "約定", len(result["held"]),
           "銘柄、受取あり", len(result["received"]), "銘柄")
+    print(f'比較ETFの分配金込み騰落率 {result["benchmark"]:+.2%}')
     base = result["base"]
     for name, label in (("price", "価格のみ"), ("total", "配当込み")):
         value = "保留" if base["status"] != "complete" else f'{base[name]["profit"]:+,.0f}円'
