@@ -27,6 +27,7 @@ from . import indicators as ind
 from .backtest import BENCHMARK_CODE, Summary, bench_return
 from .bars import Bar
 from .entry import hold_return
+from .record_store import save_once
 
 VERDICTS = ("recommend", "not_recommend", "insufficient")
 AIS = ("trend", "breakout", "fundamental", "news")
@@ -77,7 +78,11 @@ class DayRecord:
         for code in sorted({c for c in codes if codes.count(c) > 1}):
             errs.append(f"候補が重複している：{code}")
         shown = {c.code for c in self.candidates if c.sent_to_ai}
+        roles = set()
         for v in self.verdicts:
+            if (v.code, v.ai) in roles:
+                errs.append(f"同じ銘柄と役の判定が重複しています：{v.code} {v.ai}")
+            roles.add((v.code, v.ai))
             if v.verdict not in VERDICTS:
                 errs.append(f"判定の値が不正：{v.code} {v.ai} {v.verdict}")
             if v.ai not in AIS:
@@ -87,7 +92,11 @@ class DayRecord:
             elif v.code not in shown:
                 errs.append(f"AIに見せていない銘柄の判定：{v.code} {v.ai}")
         rec = self.recommended_codes()
+        picked = set()
         for p in self.picks:
+            if p.code in picked:
+                errs.append(f"同じ銘柄の提案が重複しています：{p.code}")
+            picked.add(p.code)
             if p.category not in CATEGORIES:
                 errs.append(f"区分の値が不正：{p.code} {p.category}")
             if p.code not in rec:
@@ -104,10 +113,7 @@ def save_record(rec: DayRecord, folder: str | Path) -> Path:
     errs = rec.validate()
     if errs:
         raise ValueError("; ".join(errs))
-    f = Path(folder) / f"{rec.date}.json"
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(asdict(rec), ensure_ascii=False, indent=1), encoding="utf-8")
-    return f
+    return save_once(Path(folder), rec.date, asdict(rec), indent=1)
 
 
 def load_records(folder: str | Path) -> list[DayRecord]:

@@ -25,6 +25,33 @@ class PaperRecordTest(unittest.TestCase):
             back = load_records(d)
         self.assertEqual(back[0], rec)
 
+    def test_first_verdict_preserved_on_rerun(self):
+        rec = DayRecord("2026-01-05", [Candidate("33330", ["trend"])],
+                        [Verdict("33330", "trend", "not_recommend")])
+        with tempfile.TemporaryDirectory() as folder:
+            first = save_record(rec, folder)
+            self.assertEqual(first, save_record(rec, folder))
+            rec.verdicts[0].verdict = "recommend"
+            with self.assertRaisesRegex(ValueError, "既存"):
+                save_record(rec, folder)
+            self.assertEqual(load_records(folder)[0].verdicts[0].verdict, "not_recommend")
+
+    def test_ambiguous_or_duplicate_decisions(self):
+        rec = DayRecord("2026-01-05", [Candidate("33330", ["trend"])],
+                        [Verdict("33330", "trend", "recommend"), Verdict("33330", "breakout", "insufficient")])
+        self.assertEqual(rec.validate(), [])
+        rec.verdicts.append(Verdict("33330", "trend", "not_recommend"))
+        self.assertTrue(rec.validate())
+        rec.verdicts.pop()
+        rec.picks = [Pick("33330", "watch"), Pick("33330", "skip")]
+        self.assertTrue(rec.validate())
+
+    def test_noncanonical_or_invalid_day_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for day in ("2026-02-30", "20260105", "other"):
+                with self.assertRaises(ValueError):
+                    save_record(DayRecord(day), folder)
+
     def test_validate_blocks_pick_without_recommendation(self):
         rec = DayRecord("2026-01-05", [Candidate("33330", ["trend"])],
                         [Verdict("33330", "trend", "not_recommend")], [Pick("33330", "buy")])

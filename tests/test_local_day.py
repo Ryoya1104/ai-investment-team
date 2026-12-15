@@ -138,7 +138,7 @@ class LocalDayTest(unittest.TestCase):
 
     def test_interrupted_write_can_restart(self):
         result = prepare(*inspect_day(self.root, self.now, 1))
-        with patch("swing.local_day._publish", side_effect=OSError("interrupted")):
+        with patch("swing.record_store._publish", side_effect=OSError("interrupted")):
             with self.assertRaises(OSError):
                 save(self.root, result)
         self.assertEqual(list((self.root / "research").iterdir()), [])
