@@ -7,9 +7,11 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 import evidence_keys
+import model_calls
 import news_analyst as news
 import trial_judgment as examples
 from earnings_study import read
+from model_calls import jobs, response_for
 from swing import analyst
 from swing.analyst import build_prompt, check_answer
 from swing.daily import AiTask
@@ -67,7 +69,7 @@ def protocol(model, settings, repeat=1, *, variant="original"):
         raise ValueError("試行数は正の整数で指定してください")
     tasks = {k: dict(task=asdict(t), expected=expected, prompt_hash=digest(t.prompt))
              for k, (t, expected) in cases(variant).items()}
-    sources = [Path(p) for p in (__file__, news.__file__, analyst.__file__)]
+    sources = [Path(p) for p in (__file__, news.__file__, analyst.__file__, model_calls.__file__)]
     result = dict(date=DAY, as_of=AS_OF, model=model, settings=settings, repeat=repeat, tasks=tasks,
                   stage="synthetic")
     if variant != "original":
@@ -93,16 +95,6 @@ def load_plan(out, *, regrade=False):
     return plan
 
 
-def jobs(out, plan):
-    fingerprint = digest(plan)
-    for index in range(plan["repeat"]):
-        for key, task in plan["tasks"].items():
-            label = f"{key}-{index + 1}"
-            folder = out / "responses" / label
-            identity = dict(date=DAY, job=label, plan=fingerprint, prompt=task["prompt_hash"])
-            yield key, folder, identity
-
-
 def run(out, model, settings, runner, *, repeat=1, limit=None, variant="original"):
     """runner(model, prompt) は外部で用意。各呼び出しの直前に排他的に試行を確保する。"""
     if limit is not None and (type(limit) is not int or limit < 1):
@@ -111,34 +103,7 @@ def run(out, model, settings, runner, *, repeat=1, limit=None, variant="original
     plan = load_plan(out)
     if any(row["status"] == "wrong_model" for row in check(out)["rows"]):
         raise ValueError("記録のモデルが事前設定と違います")
-    started = 0
-    for key, folder, identity in jobs(out, plan):
-        if limit is not None and started >= limit:
-            break
-        if (folder / (DAY + ".json")).exists():
-            continue
-        folder.mkdir(parents=True, exist_ok=True)
-        try:
-            with (folder / "started").open("x", encoding="ascii") as stream:
-                stream.write(digest(identity))
-        except FileExistsError:
-            continue
-        started += 1
-        try:
-            response = runner(model, plan["tasks"][key]["task"]["prompt"])
-            if (not isinstance(response, dict) or set(response) != {"model", "text", "tokens", "ms"}
-                    or not isinstance(response["text"], str) or not isinstance(response["model"], str)
-                    or any(type(response[k]) is not int or response[k] < 0 for k in ("tokens", "ms"))):
-                raise ValueError("モデル実行結果の形式が不正です")
-            record = dict(identity, response=response)
-        except Exception as exc:
-            # 例外本文には実行元の個人情報が混ざり得るため、種類だけを残す。
-            record = dict(identity, error=type(exc).__name__)
-            save_once(folder, DAY, dict(record, checksum=digest(record)), indent=2)
-            raise
-        save_once(folder, DAY, dict(record, checksum=digest(record)), indent=2)
-        if response["model"] != plan["model"]:
-            raise ValueError("応答したモデルが事前設定と違います")
+    model_calls.collect(out, plan, runner, limit)
     return check(out)
 
 
@@ -174,24 +139,11 @@ def check(out, *, regrade=False):
     rows = []
     tokens = elapsed = 0
     for key, folder, identity in jobs(out, plan):
-        marker = folder / "started"
-        path = folder / (DAY + ".json")
-        row = dict(job=identity["job"], status="pending", matched=False)
+        status, response = response_for(folder, identity)
+        row = dict(job=identity["job"], status=status, matched=False)
         rows.append(row)
-        if not marker.exists() and not path.exists():
+        if response is None:
             continue
-        if not marker.exists() or marker.read_text(encoding="ascii") != digest(identity):
-            raise ValueError("試行開始の記録が一致しません")
-        if not path.exists():
-            row.update(status="interrupted")
-            continue
-        record = read(path)
-        if record.pop("checksum") != digest(record) or any(record[k] != v for k, v in identity.items()):
-            raise ValueError("試行の記録または回答が変わりました")
-        if "error" in record:
-            row.update(status="failed")
-            continue
-        response = record["response"]
         elapsed += response["ms"]
         tokens += response["tokens"]
         if response["model"] != plan["model"]:

@@ -88,22 +88,26 @@ def infer(engine, weights, model, prompt, shape):
         return dict(model=model, text=result.stdout.strip(), tokens=token_count(result.stderr), ms=elapsed)
 
 
-def run(engine, weights, out, limit, *, variant="original"):
+def setup(engine, weights, shapes):
     engine, weights = engine.resolve(strict=True), weights.resolve(strict=True)
     if not engine.is_file() or not weights.is_file() or weights.suffix.lower() != ".gguf":
         raise ValueError("実行ファイルとローカルのGGUFが必要です")
     model = weights.name + "@" + sha(weights)
-    shapes = {t.prompt: schema(evidence_keys.index(t) if variant != "original" else None,
-                               news_events=variant == "news-events")
-              for t, _ in analyst_trial.cases(variant).values()}
     settings = dict(engine=sha(engine), adapter=digest(Path(__file__).read_text(encoding="utf-8")),
                     options=OPTIONS, schema=digest(shapes))
 
     def runner(name, prompt):
         return infer(engine, weights, name, prompt, shapes[prompt])
 
-    return analyst_trial.run(out, model, json.dumps(settings, sort_keys=True), runner, limit=limit,
-                             variant=variant)
+    return model, json.dumps(settings, sort_keys=True), runner
+
+
+def run(engine, weights, out, limit, *, variant="original"):
+    shapes = {t.prompt: schema(evidence_keys.index(t) if variant != "original" else None,
+                               news_events=variant == "news-events")
+              for t, _ in analyst_trial.cases(variant).values()}
+    model, settings, runner = setup(engine, weights, shapes)
+    return analyst_trial.run(out, model, settings, runner, limit=limit, variant=variant)
 
 
 def main(argv=None):
