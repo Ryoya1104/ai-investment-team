@@ -8,7 +8,10 @@ from statistics import median
 from collections import Counter
 from dataclasses import dataclass, replace
 
+from pathlib import Path
+
 from . import dividends
+from .chart_units import restore
 from .account import simulate_account
 from .backtest import BENCHMARK_CODE
 from .lead import exit_values
@@ -266,6 +269,7 @@ def main(argv=None):
     ap.add_argument("--to", dest="end")
     ap.add_argument("--records")
     ap.add_argument("--value-scale", type=int, choices=(1, 1000))
+    ap.add_argument("--chart-splits", type=Path, help="分割調整済みRSSチャート専用の分割明細")
     ap.add_argument("--dividends", help="対象期間の確定配当・分配金のJSON")
     ap.add_argument("--order", choices=("low_first", "high_first"), default="low_first")
     ap.add_argument("--paths", type=int, default=0, help="高安の順序を変える追加試行数")
@@ -292,6 +296,11 @@ def main(argv=None):
     start, end = args.start or bench[0].date, args.end or bench[-1].date
     records = None if not args.records else [r for r in load_records(args.records) if start <= r.date <= end]
     try:
+        if args.chart_splits is not None:
+            if args.demo or any((Path(args.rss) / "daily").glob("*.csv")):
+                ap.error("分割の復元は過去チャートだけのRSSフォルダで指定してください")
+            market = restore(market, args.chart_splits)
+            print("分割明細から当時の価格を復元。出来高は当時の単位と仮定。")
         payouts = dividends.load_payments(args.dividends) if args.dividends else None
         print(compare(market, start, end, records, Costs(args.fee_yen, args.slippage_bps, args.ai_yen),
                       payouts, order=args.order, paths=args.paths))
