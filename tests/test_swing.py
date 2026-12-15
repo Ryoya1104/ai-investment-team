@@ -87,6 +87,16 @@ class TestScreen(unittest.TestCase):
 
 
 class TestExits(unittest.TestCase):
+    def test_low_first_close_hits_raised_stop(self):
+        s = path([(990, 1000, 980, 1000), (1000, 1100, 990, 1050), (900, 910, 890, 900)])
+        trade = simulate_trailing(s, 0, StopRule("pct", 0.05), 0.05, slippage=0)
+        self.assertEqual((trade.reason, trade.exit_date, trade.exit), ("stop", s[1].date, 1050))
+
+    def test_open_raises_stop_before_low_without_using_future_high(self):
+        s = path([(990, 1000, 980, 1000), (1000, 1010, 990, 1000), (1100, 1150, 1040, 1140)])
+        trade = simulate_trailing(s, 0, StopRule("pct", 0.05), 0.05, slippage=0)
+        self.assertEqual((trade.reason, trade.exit_date, trade.exit), ("stop", s[2].date, 1050))
+
     def test_stop_hit_at_initial_stop(self):
         # 判断日、買う日（始値1000）、翌日に950を割る
         s = path([(990, 1000, 980, 1000), (1000, 1000, 990, 1000), (995, 998, 940, 945)])
