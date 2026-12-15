@@ -101,3 +101,32 @@ python forecast_revision.py score --out local-data/earnings --root local-data/st
 追加JSONの最上位は元の決算入力の fingerprint と events。各行の code、release、source を同じ決算に合わせ、参照箇所 section、対象の fiscal_end、指標 metric、金額 million を記す。operating_profit の場合は同じ6項目と金額を持つ直前資料を previous に入れる。adjusted_profit、ebitda、qualitative、unverified は million と previous を null にし、理由を section に残す。通常の12か月決算で各期が月末に終わる場合のみ対応する。公表日と資料の真正性、途中の別途開示の有無は原本で確認する。
 
 完了条件は、後日情報・同日で順序不明の前回資料・比較指標や対象期の不一致・重複・欠落を拒否し、再実行で元の記録と一致すること。比較可能な開示だけを共通分母として、実績条件、上方修正、両条件の共通部分を別々に試す。5・20営業日の均等配分は見送り枠を現金で残す。模擬口座では各条件の約定・最大下落・費用控除後の損益を照合する。比較可能な資料がない場合と、約定がない場合は該当する評価を保留する。
+
+## 決算を価格候補に追加する条件を新しい期間の前に固定する
+
+事後比較では、数値を通過した決算が多くても、保有状況により追加の約定が少なかった。次の期間の最初の寄り付き前に対象の全社、各社の対象期末と累計月数、価格履歴、日程、比較方法を固定する。決算発表の時点で使えたはずの初回公表値で機械的に再現し、価格候補だけの口座に、相場条件と増収・営業黒字・営業増益・最終黒字の条件を通った決算候補を加えたときの差を調べる。
+
+主指標は同じ日中経路での価格損益の差の中央値。追加約定の有無と最大下落率の差も確認する。完了条件は、既存試験の記録に書き込まず、全日の日足と元の採点記録、対象全社の根拠がそろうまで採点しないこと。各社の初回公表値、比較不能、期間外発表を区別する。条件の後付け、会社の取り落とし、後日訂正値への差し替えを避けるため、資料の種類・時点と原本の指紋を点検する。当時の実際の入手や発注の検証は別に必要。
+
+入力する scope.json は5桁コードをキーにした JSON。1306以外の全社について、対象の初回短信の累計期末と月数を指定する。12月末で9か月の会社の例は `{"11110":{"period_end":"2026-12-31","months":9}}`。全社を決算指標の比較可否が分かる前に登録する。
+
+```sh
+python earnings_forward.py lock --trial TRIAL --plan-sha PLAN --calendar-sha CAL --history HISTORY --scope scope.json --out STUDY
+python earnings_forward.py check --trial TRIAL --plan-sha PLAN --calendar-sha CAL --history HISTORY --scope scope.json --out STUDY --lock-sha LOCK
+python earnings_forward.py score --trial TRIAL --plan-sha PLAN --calendar-sha CAL --history HISTORY --scope scope.json --out STUDY --lock-sha LOCK --releases initial.json --source initial-1111.pdf
+```
+
+TRIAL は本試験、PLAN と CAL は登録時の計画とカレンダーの SHA-256、HISTORY は分割を確認した研究用の過去日足。STUDY は両者の外にある独立した保存先。LOCK は初回の lock が返す SHA-256。登録時の Python、研究コードと入力を保管する。check は決算資料を必要とせず、日足、候補、注文票を読み取り専用で照合し、途中損益を計算しない。
+
+採点時は initial.json と、全社それぞれの初回の開示原本を `--source` で指定する。次は1社の架空例。金額は連結の百万円単位で、当期累計と同じ開示に記載された前年同期の売上と営業利益、当期の親会社帰属利益。調整後の利益などを読み替えない。比較できなければ metric は incomparable、reason に根拠を記す。
+
+```json
+[{"code":"11110","period_end":"2026-12-31","months":9,"version":"initial",
+  "published":"2027-02-08T15:30:00+09:00","source":"https://example.org/report",
+  "section":"連結業績、前年同期を含む","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "metric":"operating_profit","sales":20000,"prior_sales":18000,"op":1400,"prior_op":1000,"parent_million":650}]
+```
+
+日本時間の公表日が試験の営業日で、翌営業日も試験内にある場合だけ当日終値で発表翌日用の指値を試す。公表が期間外、休場日または最終日の場合は no_entry_day に数える。未発表・原本不明の会社は勝手に除外せず、根拠がそろうまで採点を保留する。提出した記録とファイルが対応していても、初回であること、公開時刻、数値の転記、訂正の影響や公表後の取得遅延は別途原本で確認する。
+
+価格候補を先に処理。決算候補だけで同日に重なるときはコード順。対照は値幅と相場条件を通った価格候補のみ。最終黒字を要件に含めない場合は副比較とする。両者とも価格のみ、値滑り片道0.05%、手数料・AI費・税・配当なし。日中の高安順序を日付と銘柄でそろえた500経路で比較する。比較可能な決算なし、無約定の経路あり、追加約定ゼロはそれぞれ no_comparable、no_fills、no_added_fills として保留する。本試験や週次研究と期間を共有しており、独立の期間が増えたとは扱わない。
