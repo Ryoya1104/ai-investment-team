@@ -124,7 +124,7 @@ def simulate(data, days, records, paths):
     return dict(accounts=summarize(samples), first_path_changes=trace, samples_digest=digest(samples))
 
 
-def summarize(samples):
+def summarize(samples, compare=paired):
     summary = {}
     for name, rows in samples.items():
         filled = all(r["fills"] for r in rows)
@@ -136,7 +136,7 @@ def summarize(samples):
                              losses=sum(p < 0 for p in profits) if filled else None,
                              drawdown=median(r["drawdown"] for r in rows) if filled else None)
         if name != "base":
-            summary[name]["comparison"] = paired(samples["base"], rows)
+            summary[name]["comparison"] = compare(samples["base"], rows)
     return summary
 
 
