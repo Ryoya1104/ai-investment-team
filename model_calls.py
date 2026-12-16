@@ -26,7 +26,9 @@ def response_for(folder, identity):
     if not path.exists():
         return "interrupted", None
     record = read(path)
-    if record.pop("checksum") != digest(record) or any(record[k] != v for k, v in identity.items()):
+    if (not isinstance(record, dict) or record.pop("checksum", None) != digest(record)
+            or any(k not in record or record[k] != v for k, v in identity.items())
+            or ("response" in record) == ("error" in record)):
         raise ValueError("試行の記録または回答が変わりました")
     if "error" in record:
         return "failed", None

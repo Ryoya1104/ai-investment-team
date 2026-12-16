@@ -11,7 +11,7 @@ import team_session as trial
 from tests.test_team_exchange import Script
 
 
-class PeerTest(unittest.TestCase):
+class PeerFixture:
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -30,6 +30,8 @@ class PeerTest(unittest.TestCase):
         return dict(text=text, ms=3, reported_model=None, input_tokens=5, output_tokens=2,
                     cached_input_tokens=0)
 
+
+class PeerTest(PeerFixture, unittest.TestCase):
     def test_question_identity_independence_and_replay(self):
         initial = deepcopy(self.base)
         calls = []
