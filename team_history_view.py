@@ -241,8 +241,9 @@ def rationale(case, view):
     return esc(view["評価"]) + "<small>" + esc(detail) + "</small>"
 
 
-def opinions_by_name(report, rows):
-    cases = ex.public_cases(rows, include_flat=True)
+def opinions_by_name(report, rows, cases=None):
+    if cases is None:
+        cases = ex.public_cases(rows, include_flat=True)
     analysis = report["test"]
     first, contrasts = [], []
     for k, row in rows.items():
@@ -288,7 +289,7 @@ def exchange(report, rows):
             + "</details>")
 
 
-def day_trial(key, record, rows, followup="", *, title=None):
+def day_trial(key, record, rows, followup="", *, title=None, cases=None):
     name = esc(title) if title else VARIANTS[key]
     if record["state"] != "complete":
         reason = "候補なし" if record["state"] == "no_candidates" else "回答に不足があり、比較を保留"
@@ -299,7 +300,7 @@ def day_trial(key, record, rows, followup="", *, title=None):
     auto = [esc(rows[k]["name"]) for k in record.get("automatic", [])]
     memo = "<p>逆張りを機械保留　" + "、".join(auto) + "</p>" if auto else ""
     return (f"<details><summary>{name}の見方・強気の根拠・議論の記録</summary>{memo}"
-            + opinions_by_name(record, rows) + exchange(record, rows) + flags + followup + "</details>")
+            + opinions_by_name(record, rows, cases) + exchange(record, rows) + flags + followup + "</details>")
 
 
 def day_card(day, source, runs, reports, claims=None):
