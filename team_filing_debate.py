@@ -229,18 +229,23 @@ def prepare(path, out, peer, sources, folder):
     return plan, alt, data, keys, paper
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def arguments(argv, doc, limit):
+    parser = argparse.ArgumentParser(description=doc)
     for arg in ("input", "sources", "review", "out"):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--peer-model", required=True)
     parser.add_argument("--model")
     parser.add_argument("--codex", type=Path)
-    parser.add_argument("--limit", type=int, required=True, choices=range(LIMIT+1))
+    parser.add_argument("--limit", type=int, required=True, choices=range(limit+1))
     parser.add_argument("--preview", action="store_true")
     args = parser.parse_args(argv)
     if args.limit and (args.preview or not (args.model and args.codex)):
         parser.error("上限が正の場合はCLI・モデルを指定し、プレビューを外してください")
+    return args
+
+
+def main(argv=None):
+    args = arguments(argv, __doc__, LIMIT)
     out = team_inputs.private_folder(args.out)
     folder = team_inputs.private_folder(args.review)
     plan, peer, data, keys, paper = prepare(args.input, out, args.peer_model, args.sources, folder)
