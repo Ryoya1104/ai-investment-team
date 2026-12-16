@@ -88,6 +88,12 @@ def prices(role, series, materials):
     fields = factory(series, len(series) - 1)
     if not fields or [asdict(m) for m in fields] != materials:
         raise ValueError("日足から再現した比較資料と異なります")
+    return price_signs(role, fields)
+
+
+def price_signs(role, fields):
+    if role not in ("trend", "breakout") or not fields:
+        raise ValueError("比較できる日足の担当がありません")
     f = {m.field: m.value for m in fields}
     if role == "trend":
         return trend_signs(f)

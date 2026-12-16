@@ -9,6 +9,7 @@ import team_exchange as ex
 import team_controls_view
 import team_forward
 import team_hypotheses
+import team_issue_path
 import team_prices
 
 
@@ -78,7 +79,7 @@ def hypotheses(base, rows, observations):
     業績の確認は別途必要です。これは議論を見直すための条件で、売買指示ではありません。</small>"""
 
 
-def section(registration, timeline, rows, now, observations=None, controls=None):
+def section(registration, timeline, rows, now, observations=None, controls=None, issues=None, paths=None):
     base = registration["initial"]
     frozen = team_forward.stamp(registration["frozen_at"])
     first = registration["scheduled"][0]
@@ -106,18 +107,21 @@ def section(registration, timeline, rows, now, observations=None, controls=None)
     配当・分配金、手数料、値滑りを含まず、実現損益は計算していません。
     この欄の株価は当初の議論には渡していません。記載した確認時刻の記録です。</small>
     {hypotheses(base, rows, observations) if observations is not None else ""}
+    {team_issue_path.block(issues, rows, paths) if issues else ""}
     {team_controls_view.block(registration, controls, timeline, rows) if controls else ""}</section>"""
 
 
-def build(root, ledger, source, plan, result, now, *, controls=None):
-    observations = {}
+def build(root, ledger, source, plan, result, now, *, controls=None, issues=None):
+    observations, paths = {}, {}
 
     def collect(reg, horizon, market):
         observations[horizon] = team_hypotheses.inspect(reg, horizon, market)
+        if issues:
+            paths[horizon] = team_issue_path.inspect(reg, horizon, market, issues)
 
     reg, timeline = team_prices.evaluate(root, ledger, source["date"], lambda: now, observe=collect)
     verify(reg, source, plan, result)
     claims = {k: row["強気"] for k, row in result["comparison"]["rows"].items()}
     if claims != {k: row["claim"] for k, row in reg["initial"]["rows"].items()}:
         raise ValueError("事前に固定した強気の主張が一致しません")
-    return section(reg, timeline, source["report"]["rows"], now, observations, controls)
+    return section(reg, timeline, source["report"]["rows"], now, observations, controls, issues, paths)
