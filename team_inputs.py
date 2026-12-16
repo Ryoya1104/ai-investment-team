@@ -31,7 +31,9 @@ def freeze(root, out, budget, day):
     data = light_team_check.inspect(root, run, day, budget=budget)
     if datetime.fromisoformat(data["cutoff"]) > datetime.now(JST):
         raise ValueError("照合時点が未来です")
-    record = dict(date=day, stage="light_research", version=1, budget=asdict(budget),
+    existing = folder / "inputs" / f"{day}.json"
+    version = load(existing)["version"] if existing.exists() else 2
+    record = dict(date=day, stage="light_research", version=version, budget=asdict(budget),
                   report=data, run_sha256=digest(run))
     return save_once(folder / "inputs", day, dict(record, checksum=digest(record)), indent=2)
 
@@ -39,7 +41,8 @@ def freeze(root, out, budget, day):
 def load(path):
     data = read(path)
     checksum = data.pop("checksum")
-    if (checksum != digest(data) or data["stage"] != "light_research" or data["version"] != 1
+    if (checksum != digest(data) or data["stage"] != "light_research"
+            or type(data["version"]) is not int or data["version"] not in (1, 2)
             or data["date"] != data["report"]["day"] or path.stem != data["date"]):
         raise ValueError("照合済み資料の内容または日付が異なります")
     Budget(**data["budget"])

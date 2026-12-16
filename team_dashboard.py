@@ -195,6 +195,13 @@ def extension_summary(extra, rows):
     初回の優先と各社の評価は変更していません。</small></section>"""
 
 
+def volume_note(case):
+    if "T5" not in case["signs"] or case.get("include_flat"):
+        return ""
+    return ('<div class="notice"><b>出来高の説明を訂正</b>　当時の資料で「下落日」と表した比較先には、'
+            '前日と終値が変わらなかった日も含まれます。元の対話の文面は当時のままです。</div>')
+
+
 def company(label, record, case, row, details, repeated, extra, comparison=None):
     title = esc(record["name"])
     caution = exclusion(case, row)
@@ -210,6 +217,7 @@ def company(label, record, case, row, details, repeated, extra, comparison=None)
       <p><strong>機械確認</strong>{ex.SCREENS[case["gate"]]}　／　決算発表　{esc(record["schedule"])}</p>
       <p><strong>リスク担当</strong>{row["リスク"]["確認"]}　／　{attention}</p>
       <p><strong>優先の扱い</strong>{'対象外　' + caution if caution else '研究上の優先対象に含めて比較'}</p>
+      {volume_note(case)}
       {note_box(details)}
       {extension_section(label, case, extra)}
       {comparison_view.company(label, case, row, extra[0], comparison) if comparison else ""}
