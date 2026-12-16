@@ -37,7 +37,7 @@ class EarningsViewTest(unittest.TestCase):
         self.addCleanup(inputs.stop)
         item = dict(name="架空会社<script>", code=CODE, selected=True, viewpoints=["trend"])
         study = dict(date=DAY, created=START.isoformat(), candidates=[item], tasks=[], cap=5,
-                     labels={"A": CODE}, stage="comparison_only", audit_sha256="audit")
+                     labels={"S01": CODE}, stage="comparison_only", audit_sha256="audit")
         save_once(self.root / "study", DAY, dict(study, checksum=digest(study)), indent=2)
 
     def job(self):
@@ -52,6 +52,7 @@ class EarningsViewTest(unittest.TestCase):
         event = run["events"][-1]
         self.assertEqual((event["status"], event["linked"], event["matched"]), ("checked", 1, 1))
         self.assertEqual(run["status"], "history_shortfall")
+        self.assertEqual(event["packet"]["counts"]["fundamental"], 1)
         self.at += timedelta(seconds=1)
         self.job()
         self.assertEqual(self.api._get.call_count, 2)
@@ -59,9 +60,14 @@ class EarningsViewTest(unittest.TestCase):
             path = light_review.publish(self.root)
             text = path.read_text(encoding="utf8")
             for term in ("候補に該当するのは0社", "連結範囲の重要な変更", "黒字転換", "前年同期比 +66.67%",
+                         "比較資料 1件", "業績担当の保留 0件", "対象と数値が一致",
                          "公表 2026-02-02", "開示番号 &lt;tag&gt;", "架空会社&lt;script&gt;"):
                 self.assertIn(term, text)
             self.assertNotIn("<script>", text)
+            max((self.root / "packets").rglob("*.json")).write_bytes(b"{}")
+            text = light_review.publish(self.root).read_text(encoding="utf8")
+            self.assertIn("比較は保留", text)
+            self.assertIn("黒字転換", text)
             next((self.root / "fins-history").rglob("*.json")).write_bytes(b"{}")
             text = light_review.publish(self.root).read_text(encoding="utf8")
             self.assertIn("決算の表示を保留", text)

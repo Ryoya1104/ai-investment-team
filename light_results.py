@@ -10,7 +10,11 @@ STATEMENT = re.compile(
     r"(FY|[123]Q|OtherPeriod)FinancialStatements_(Consolidated|NonConsolidated)_"
     r"(JP|IFRS|US|JMIS|Foreign)"
 )
-FLAGS = ("MatChgSub", "SigChgInC", "ChgByASRev", "ChgNoASRev", "ChgAcEst", "RetroRst")
+FLAGS = {
+    "MatChgSub": "重要な子会社の異動", "SigChgInC": "連結範囲の重要な変更",
+    "ChgByASRev": "基準改正に伴う会計方針変更", "ChgNoASRev": "その他の会計方針変更",
+    "ChgAcEst": "会計上の見積もりの変更", "RetroRst": "遡及修正",
+}
 AMOUNTS = ("Sales", "OP", "NP")
 DATES = ("CurFYSt", "CurFYEn", "CurPerSt", "CurPerEn")
 

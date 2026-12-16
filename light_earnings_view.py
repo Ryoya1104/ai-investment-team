@@ -8,7 +8,9 @@ from html import escape
 import light_changes
 import light_finance
 import light_links
+import light_packet
 from light_fins import local
+from light_results import FLAGS
 from swing.fundamentals import PERIOD_JA
 
 CSS = """
@@ -40,11 +42,6 @@ REASONS = {
     "no_period": "事業年度と累計期間が一致する前年同期の開示なし",
     "restated": "遡及修正あり", "basis_changed": "連結・単体または会計基準が異なる",
     "ambiguous": "前年同期に同時刻の開示が複数", "invalid_prior": "前年の期間・数値の確認が必要",
-}
-CHANGES = {
-    "MatChgSub": "重要な子会社の異動", "SigChgInC": "連結範囲の重要な変更",
-    "ChgByASRev": "基準改正に伴う会計方針変更", "ChgNoASRev": "その他の会計方針変更",
-    "ChgAcEst": "会計上の見積もりの変更", "RetroRst": "遡及修正",
 }
 LABELS = {"Sales": "売上高", "OP": "営業利益", "NP": "純利益"}
 
@@ -179,7 +176,7 @@ def card(candidate, entry, info):
     if not prior:
         warnings.append("前年比は保留　" + REASONS[entry["comparison"]])
     if row["flags"]:
-        warnings.append("当期の開示に記載　" + "、".join(CHANGES[k] for k in row["flags"]))
+        warnings.append("当期の開示に記載　" + "、".join(FLAGS[k] for k in row["flags"]))
     if entry["subsequent"]:
         extra = "、".join(f'{escape(r["DiscDate"])} {title(r)}' for r in entry["subsequent"])
         warnings.append(f"直近決算と同時刻以降の別の開示　{extra}")
@@ -220,6 +217,37 @@ def changes(root, data, study):
     <br>市場全体の当日開示　{day}{summary}</div>"""
 
 
+def preparation(root, event, study):
+    if "packet" not in event:
+        return '<p class="source">この回の共通入力は未確認です。</p>'
+    try:
+        data = light_packet.read(root, study["date"], event["reviewed"],
+                                 event["sha256"], event["packet"]["sha256"])
+        counts = light_packet.counts(data)
+        targets = data["inputs"]["candidates"]
+        if counts != event["packet"]["counts"] or len(targets) != event["packet"]["targets"]:
+            raise ValueError("担当の件数が異なります")
+        held = []
+        names = {c["code"]: c["name"] for c in study["candidates"]}
+        reasons = dict(REASONS, **STATUS, day_unconfirmed="日付別の開示が未確認",
+                       growth_unavailable="売上高と営業利益の両方の前年同期比を計算できない")
+        for label, parts in targets.items():
+            task = parts["fundamental"]
+            if task["status"] == "held":
+                code = study["labels"][label]
+                held.append(f'<li>{escape(names[code] or code)}　{reasons[task["reason"]]}</li>')
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError, IndexError):
+        return '<p class="note">共通入力と参照元を照合できませんでした。比較は保留です。</p>'
+    reasons_html = '<p>業績担当の保留理由</p><ul>' + "".join(held) + '</ul>' if held else ""
+    return f"""<details><summary>比較資料 {sum(counts.values())}件　業績担当の保留 {len(held)}件</summary>
+    <p>資料対象 {len(targets)}社　トレンド {counts["trend"]}件、高値突破 {counts["breakout"]}件、
+    業績 {counts["fundamental"]}件。ニュースの収集は未実施です。</p>
+    {reasons_html}
+    <p class="source">プログラム・AI単独・複数担当で、対象と数値が一致することを確認しました。
+    AIの評価や運用成績の比較はまだ行っていません。入力の識別子 {data["inputs_sha256"][:12]}</p>
+    </details>"""
+
+
 def render(root, run, study, event):
     if not study["candidates"]:
         return ""
@@ -252,6 +280,7 @@ def render(root, run, study, event):
     <b>直近決算 {count} / {len(entries)}社　｜　前年同期が一致 {matched}社</b>
     <p>{day}<br><small>照合 {reviewed:%Y-%m-%d %H:%M:%S}　日足での抽出後に確認した参考情報です。</small></p>
     {changes(root, data, study)}
+    {preparation(root, event, study)}
     {cards}
     <small>出典はJ-Quantsの決算サマリー。前年同期比は開示履歴から計算し、当期短信の前年値と異なる場合があります。
     前年が0以下のときは増減率を出しません。金額は表示用に丸めています。
