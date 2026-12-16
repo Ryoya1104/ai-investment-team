@@ -64,7 +64,7 @@ class Account:
 
 def simulate_account(by_code: dict[str, list[Bar]], records: list[DayRecord], sp: SizingParams = SizingParams(),
                      max_positions: int = 2, max_new_per_day: int = 1, order: IntradayOrder = "low_first",
-                     *, single_per_code: bool = False) -> Account:
+                     *, single_per_code: bool = False, after_fill=None) -> Account:
     bench = by_code.get(BENCHMARK_CODE)
     if not bench:
         raise ValueError(f"日付の基準にするETF（{BENCHMARK_CODE}）の日足がない")
@@ -136,6 +136,13 @@ def simulate_account(by_code: dict[str, list[Bar]], records: list[DayRecord], sp
                 r = IfdResult(p.code, False, reason="missing_session")
             else:
                 r = simulate_ifd(series, i, p.limit, p.stop, p.trail_width, order)
+                if r.filled and after_fill is not None:
+                    # 研究用。約定や株数は変えず、決済の差だけを翌日以降の余力に反映する。
+                    revised = after_fill(series, i, p, r, order)
+                    if (not revised.filled or (revised.code, revised.fill_date, revised.fill_price)
+                            != (r.code, r.fill_date, r.fill_price)):
+                        raise ValueError("決済の比較で買い約定が変わりました")
+                    r = revised
             t = Trade(p.code, d, n, r)
             acct.trades.append(t)
             open_.append(t)
