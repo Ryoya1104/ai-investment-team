@@ -9,7 +9,9 @@ from pathlib import Path
 
 import light_team_check
 from light_windows import root_dir
+import team_comparison_view as comparison_view
 import team_cross
+from team_elements import evidence, priority_text, table, tag
 import team_exchange as ex
 import team_note_probe
 from team_inputs import load, private_folder
@@ -17,31 +19,10 @@ import team_notes
 import team_repeat
 import team_session
 from swing.forward import JST, digest
-from team_signals import GAPS, ITEMS, describe
+from team_signals import GAPS, ITEMS
 
 ROLES = light_team_check.ROLES
 SKIP = ex.SKIP
-
-
-def table(head, rows):
-    columns = "".join(f"<th>{label}</th>" for label in head)
-    lines = []
-    for row in rows:
-        cells = "".join(f'<td data-label="{h}">{v}</td>' for h, v in zip(head, row, strict=True))
-        lines.append("<tr>" + cells + "</tr>")
-    return f'<table class="stack"><thead><tr>{columns}</tr></thead><tbody>{"".join(lines)}</tbody></table>'
-
-
-def tag(text, style=""):
-    return f'<span class="tag {style}">{esc(text)}</span>'
-
-
-def evidence(case, key):
-    if not key or key == SKIP:
-        return "留保"
-    if key == "F5":
-        return "決算を比較する際の注意事項あり"
-    return esc(describe(key, case["signs"][key]))
 
 
 def risk_reason(case, row, details):
@@ -54,12 +35,6 @@ def risk_reason(case, row, details):
     if selected == "F5":
         return "決算の比較に注意（" + "・".join(team_notes.FLAGS[k] for k in details["notes"]) + "）"
     return ITEMS[selected][1] + "の再確認" if risk["確認"] == "要確認" else ITEMS[selected][1]
-
-
-def priority_text(choice, rows):
-    if choice == SKIP:
-        return "優先なし"
-    return f'<a href="#{choice}">{esc(rows[choice]["name"])}</a>'
 
 
 def exclusion(case, row):
@@ -218,7 +193,7 @@ def extension_summary(extra, rows):
     初回の優先と各社の評価は変更していません。</small></section>"""
 
 
-def company(label, record, case, row, details, repeated, extra):
+def company(label, record, case, row, details, repeated, extra, comparison=None):
     title = esc(record["name"])
     caution = exclusion(case, row)
     attention = risk_reason(case, row, details)
@@ -235,6 +210,7 @@ def company(label, record, case, row, details, repeated, extra):
       <p><strong>優先の扱い</strong>{'対象外　' + caution if caution else '研究上の優先対象に含めて比較'}</p>
       {note_box(details)}
       {extension_section(label, case, extra)}
+      {comparison_view.company(label, case, row, extra[0], comparison) if comparison else ""}
       <details><summary>5担当の根拠と資料の不足</summary>{experts}
       <p class="muted">トレンド・高値突破・逆張りは同じ日足、業績と開示は同じ決算群です。逆張りは研究用です。</p></details>
       {consistency(repeated, label)}
@@ -249,7 +225,7 @@ def metrics(stats):
     return table(["方法", "対象", "6回すべて一致", "同じ順序でも変化", "順序別の最多が違う", "最多同数"], rows)
 
 
-def methodology(usage, plan, repeated, budget, key, extra):
+def methodology(usage, plan, repeated, budget, key, extra, comparison=None):
     logs = usage + (repeated["logs"] if repeated else [])
     counts = f"反証の再試行{len(logs)-len(usage)}回"
     if extra:
@@ -257,6 +233,13 @@ def methodology(usage, plan, repeated, budget, key, extra):
         logs += notes["logs"] + cross["logs"]
         counts += f'、注記{len(notes["logs"])}回、追加の議論{len(cross["logs"])}回'
     model = esc(plan["model"])
+    if comparison:
+        peer = comparison["peer"]["logs"]
+        dialogue = comparison["dialogue"]["logs"]
+        second_count = len(peer) + sum(log["actor"] == "peer" for log in dialogue)
+        logs += peer + dialogue
+        model = f'A　{model}（{len(logs)-second_count}回） ／ B　{esc(comparison["model"])}（{second_count}回）'
+        counts += f'、別モデルとの比較{len(peer)}回、対話{len(dialogue)}回'
     service = esc(plan["settings"]["cli"])
     elapsed = sum(log["ms"] for log in logs) / 1000
     count = len(logs)
@@ -283,7 +266,7 @@ def methodology(usage, plan, repeated, budget, key, extra):
     <dt>資料の指紋</dt><dd>{esc(key[:16])}</dd></dl></details></section>"""
 
 
-def render(source, cases, plan, result, details, repeated=None, extra=None):
+def render(source, cases, plan, result, details, repeated=None, extra=None, comparison=None):
     report = source["report"]
     data, usage = result["comparison"], result["logs"]
     rows, summary = report["rows"], data["rows"]
@@ -299,9 +282,10 @@ def render(source, cases, plan, result, details, repeated=None, extra=None):
         risk = row["リスク"]["確認"]
         overview.append([first, row["単独"]["評価"], row["統括"]["評価"], ex.SCREENS[case["gate"]],
                          tag(risk, "hold" if risk == "要確認" else ""), risk_reason(case, row, ref)])
-        companies.append(company(label, origin, case, row, ref, repeated, extra))
+        companies.append(company(label, origin, case, row, ref, repeated, extra, comparison))
     grid = table(["会社・証券コード", "単独", "統括", "仮条件", "リスク", "確認点"], overview)
     caution = ("日足の連続率が基準未満のため、通常の候補作成は停止中です。" if report["stopped"] else "")
+    model_link = '<a href="#models">2モデルの比較</a>' if comparison else ""
     css = Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
     heading = "今回は優先候補なし" if lead == SKIP else "優先して検証する候補"
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
@@ -310,7 +294,7 @@ def render(source, cases, plan, result, details, repeated=None, extra=None):
     <title>AI投資チームの検証記録｜{esc(report["day"])}</title><style>{css}</style></head>
     <body><main id="top"><header><div class="brand"><i class="mark"></i>AUTOVEST</div>
     <small>AI投資チーム　／　個人用の研究記録</small></header>
-    <nav><a href="#list">会社別の比較</a><a href="#debate">議論を読む</a><a href="#method">検証方法</a></nav>
+    <nav><a href="#list">会社別の比較</a><a href="#debate">議論を読む</a>{model_link}<a href="#method">検証方法</a></nav>
     <section class="hero"><div class="kicker">対象日 {esc(report["day"])}　｜　資料の照合 {cutoff:%m/%d %H:%M}（日本時間）</div>
     <h1>{heading}</h1><p><b>単独　{priority_text(single, rows)}　→　チーム　{priority_text(lead, rows)}</b></p>
     <p>{reason(data, cases, details)}</p>
@@ -322,13 +306,16 @@ def render(source, cases, plan, result, details, repeated=None, extra=None):
     <p class="muted">社名を選ぶと議論を読めます。「追跡」は観察を続ける評価です。優先候補は仮条件とリスクの確認を経て決めます。</p>
     {grid}<small>決算関連開示は直近7暦日。確認できなかった資料を悪材料として数えていません。</small></section>
     {extension_summary(extra, rows)}
+    {comparison_view.summary(comparison, plan, rows)}
     <div id="debate">{"".join(companies)}</div>
-    {methodology(usage, plan, repeated, source["budget"], report["source"], extra)}
+    {methodology(usage, plan, repeated, source["budget"], report["source"], extra, comparison)}
     <footer><span>資料　J-Quants 日足・決算サマリー・決算発表予定</span><a href="#top">先頭に戻る</a></footer>
     </main></body></html>"""
 
 
-def build(root, path, folder, repeat, *, extended=False):
+def build(root, path, folder, repeat, *, extended=False, peer_model=None):
+    if peer_model is not None and not extended:
+        raise ValueError("モデル間の対話には追加点検が必要です")
     source = load(path)
     info, cases = team_session.source(path)
     if digest(source) != info["source_sha256"]:
@@ -343,7 +330,7 @@ def build(root, path, folder, repeat, *, extended=False):
         if repeated["state"] != "complete":
             raise ValueError("繰り返し検査が未完了です")
     details = team_notes.restore(root, source["report"])
-    extra = None
+    extra = comparison = None
     if extended:
         flags = {k: v["notes"] for k, v in details.items()}
         data = team_note_probe.extract(cases, flags)
@@ -352,7 +339,9 @@ def build(root, path, folder, repeat, *, extended=False):
         if any(r["state"] not in ("complete", "not_applicable") for r in (notes, cross)):
             raise ValueError("追加点検が未完了です")
         extra = cross, notes
-    return render(source, cases, plan, result, details, repeated, extra)
+        if peer_model is not None:
+            comparison = comparison_view.replay(folder, plan, cases, result, flags, peer_model)
+    return render(source, cases, plan, result, details, repeated, extra, comparison)
 
 
 def main(argv=None):
@@ -361,12 +350,14 @@ def main(argv=None):
     parser.add_argument("--folder", type=Path, required=True)
     parser.add_argument("--repeat", action="store_true")
     parser.add_argument("--extended", action="store_true")
+    parser.add_argument("--peer-model", help="比較先の指定モデル名。--extended が必要")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     private_folder(args.out.parent)
     if args.out.suffix.lower() != ".html":
         parser.error("新しいHTMLファイルを指定してください")
-    html = build(root_dir(), args.input, args.folder, args.repeat, extended=args.extended)
+    html = build(root_dir(), args.input, args.folder, args.repeat, extended=args.extended,
+                 peer_model=args.peer_model)
     with args.out.open("x", encoding="utf-8") as stream:
         stream.write(html)
     print("研究用の確認画面を保存しました。AIの新規呼び出し 0回")
