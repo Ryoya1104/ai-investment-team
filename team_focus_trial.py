@@ -90,11 +90,11 @@ def relation(topic, answer):
     return "main" if choice == answer["重視する懸念"] else "other"
 
 
-def analyze(topics, turns):
+def analyze(topics, turns, *, modes=MODES):
     rows = {}
     for k, topic in topics.items():
         checks = rows[k] = {}
-        for mode in MODES:
+        for mode in modes:
             batch = turns[mode]
             values = {f: {a: [batch[a][order][k][f] for order in ORDERS] for a in ACTORS} for f in FIELDS}
             metrics = {}
@@ -189,21 +189,21 @@ def inputs(args):
     return location / "choice" / source["date"], packets, settings, source
 
 
-def conduct(root, packets, settings, limit=0, runner=None, through=None, progress=None):
-    if (type(limit) is not int or not 0 <= limit <= LIMIT*len(packets)
+def run(root, packets, settings, limit, runner, through, progress, *, name, instructions, per_day, experiment):
+    if (type(limit) is not int or not 0 <= limit <= per_day*len(packets)
             or limit and not runner or through and through not in packets):
         raise ValueError("日付、実行元または依頼上限が不正です")
     results, fresh = {}, 0
     for day, (spec, data) in sorted(packets.items()):
-        if (spec["date"] != day or spec["subjects"] != digest(data) or spec["instructions"] != digest(EXTRA)
+        if (spec["date"] != day or spec["subjects"] != digest(data) or spec["instructions"] != digest(instructions)
                 or spec["models"] != list(team_history.MODELS)):
             raise ValueError("同じ候補・当初資料・モデルの組で再検査できません")
         if data:
-            if fresh == limit and limit and not (root / day / "focus" / "protocol" / (day+".json")).exists():
+            if fresh == limit and limit and not (root / day / name / "protocol" / (day+".json")).exists():
                 break
-            plans = [dict(date=day, settings=settings, kind="focus", model=k) for k in team_history.MODELS]
-            result, count = team_extension.paired(root / day, *plans, "focus", spec, lambda call: study(data, call),
-                                                  limit-fresh, runner)
+            plans = [dict(date=day, settings=settings, kind=name, model=k) for k in team_history.MODELS]
+            result, count = team_extension.paired(root / day, *plans, name, spec,
+                                                  lambda call: experiment(data, call), limit-fresh, runner)
         else:
             result, count = dict(state="not_applicable", rows={}, initial=spec["initial"]), 0
         fresh += count
@@ -215,11 +215,16 @@ def conduct(root, packets, settings, limit=0, runner=None, through=None, progres
     return results, fresh
 
 
-def aggregate(results, overlap):
+def conduct(root, packets, settings, limit=0, runner=None, through=None, progress=None):
+    return run(root, packets, settings, limit, runner, through, progress, name="focus",
+               instructions=EXTRA, per_day=LIMIT, experiment=study)
+
+
+def aggregate(results, overlap, *, score=summary):
     if any(v["state"] not in ("complete", "not_applicable") for v in results.values()):
         raise ValueError("回答の保留は比較結果にできません")
-    return {scope: summary([row for d, r in results.items() if scope == "full" or d not in overlap
-                           for row in r["rows"].values()]) for scope in ("full", "new_dates")}
+    return {scope: score([row for d, r in results.items() if scope == "full" or d not in overlap
+                         for row in r["rows"].values()]) for scope in ("full", "new_dates")}
 
 
 def options(parser):
@@ -240,8 +245,8 @@ def check(args, parser):
         parser.error("月初は集計日と、決算追加時は保存先と履歴取得日を指定してください")
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def execute(argv, description, load, perform, per_day, score):
+    parser = argparse.ArgumentParser(description=description)
     options(parser)
     parser.add_argument("--through", type=date.fromisoformat)
     parser.add_argument("--limit", type=int, required=True)
@@ -251,10 +256,10 @@ def main(argv=None):
     check(args, parser)
     if args.limit and (not args.codex or args.inspect) or args.inspect and args.through:
         parser.error("新規依頼は公式CLIで実行し、事前確認は上限0で行ってください")
-    root, packets, settings, source = inputs(args)
+    root, packets, settings, source = load(args)
     if args.inspect:
         active = [len(d["topics"]) for s, d in packets.values() if d]
-        print("元の依頼と照合", len(active), "日", sum(active), "社、追加依頼の予定", len(active)*LIMIT)
+        print("元の依頼と照合", len(active), "日", sum(active), "社、追加依頼の予定", len(active)*per_day)
         return 0
     runner = None
     if args.limit:
@@ -270,16 +275,21 @@ def main(argv=None):
     def show(day, result, count):
         print(day, result["state"], result.get("stopped_at", ""), "新規", count, flush=True)
     end = args.through.isoformat() if args.through else None
-    results, count = conduct(root, packets, settings, args.limit, runner, end, show)
+    results, count = perform(root, packets, settings, args.limit, runner, end, show)
     print("今回の新規", count)
     if (end or max(packets)) not in results or any(v["state"] == "held" for v in results.values()):
         return 1
     if len(results) == len(packets):
-        for scope, report in aggregate(results, source["overlap"]).items():
+        for scope, report in aggregate(results, source["overlap"], score=score).items():
             print(scope, report["companies"], "件")
             for k, row in report["conditions"].items():
-                print(k, row["fields"]["次の確認"], row["choices"])
+                extra = row["choices"] if "choices" in row else row["changes"].get("重視する懸念", "比較元")
+                print(k, row["fields"]["次の確認"], extra)
     return 0
+
+
+def main(argv=None):
+    return execute(argv, __doc__, inputs, conduct, LIMIT, summary)
 
 
 if __name__ == "__main__":

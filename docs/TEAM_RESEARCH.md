@@ -583,3 +583,15 @@ python team_designation_view.py --input $inputFile --archive $jpx --folder $chec
 ```
 
 指定履歴を照合・保存してから実行します。月初と過去の補助検査では、元の価格集計を先に確定します。各社の5営業日目までの騰落率、単独と統括が追跡していたかを表示します。当初と同じ群で元の集計に一致することを確認し、該当会社が1社でもあった候補日を日ごと全群から外した場合も示します。4群の同日比較では決算を加えた試験も確定させます。実測は事前登録した時点の判断に限定します。追加の推論はありません。
+
+### 記録のためだけに懸念を選んでいないか
+
+```powershell
+python team_focus_optional.py --input $inputFile --folder $out --limit 0 --inspect
+python team_focus_optional.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --limit 0 --inspect
+python team_focus_optional.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --archive $archive --snapshot $snapshot --limit 0 --inspect
+```
+
+確認先の比較について同じ期間の全対象で初回・同文・記録を明示した条件まで完了した後、同じ引数を使います。上記は事前検査です。実施するときは `--inspect` を外し、当初の実行ファイルを `--codex` に、1日4依頼以内の今回の合計件数を `--limit` に指定します。既存の3条件は保存済みの記録を照合して再利用します。再生は `--limit 0` です。
+
+「重視する懸念」を選ばなくても全ての懸念が残ると明記します。初回と同文反復で留保した場合と、同じ懸念を挙げた場合を区別します。どちらも変化が大きいと質問の言い回しに反応している可能性があります。対象を絞って検査した事後の比較で、留保や一致を常に望ましいとはみなしません。
