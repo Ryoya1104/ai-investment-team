@@ -67,7 +67,7 @@ def table(headers, rows):
     return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
-def candidate_table(study):
+def candidate_table(study, shortcuts=None):
     fields = {(t["code"], t["ai"]): {m["field"]: m["value"] for m in t["materials"]}
               for t in study["tasks"]}
     rows = []
@@ -78,7 +78,12 @@ def candidate_table(study):
         reason = "・".join({"trend": "トレンド", "breakout": "高値突破"}[s] for s in item["viewpoints"])
         def value(source, key, unit):
             return escape(source[key]) + unit if key in source else "—"
-        rows.append([f'<b>{escape(item["name"] or code)}</b><small>{escape(code)}</small>',
+        name = escape(item["name"] or code)
+        company = f'<b>{name}</b><small>{escape(code)}</small>'
+        if shortcuts and code in shortcuts:
+            company = (f'<a href="#filing-{escape(code)}">{name}</a><small>{escape(code)}</small>'
+                       f'<small>{escape(shortcuts[code])}</small>')
+        rows.append([company,
                      reason, value(trend or breakout, "close", "円"),
                      value(trend, "dev_sma_short_pct", "%"), value(breakout, "breakout_pct", "%"),
                      value(breakout, "volume_ratio", "倍"),
@@ -107,13 +112,15 @@ def research(root, run, day):
         warning = (f"<aside>通常の候補作成は停止中です。比較ETFを含む150営業日の連続率は"
                    f"{complete / expected:.1%}で、基準の90%を下回りました。</aside>")
     created = datetime.fromisoformat(study["created"])
+    earnings, shortcuts = light_earnings_view.render(root, run, study, events.get("links"))
+    guide = '<p><small>会社名を押すとその候補の決算と発表予定に移動します。</small></p>' if shortcuts else ""
     return f"""<dl>{cards}</dl>{warning}
-    <h2>比較研究で条件に合った銘柄</h2>
+    <h2 id="candidates" tabindex="-1">比較研究で条件に合った銘柄</h2>
     <section><small>作成 {created:%Y年%m月%d日 %H時%M分}　｜　研究用の仮条件・コード順</small>
-    {candidate_table(study)}
+    {guide}{candidate_table(study, shortcuts)}
     <p><small>60日高値比は当日を除く過去60日の高値との差。出来高比は直近20日の平均との比較。
     資料対象は最大{study['cap']}社。未作成の数値は「—」と表示します。</small></p></section>
-    {light_earnings_view.render(root, run, study, events.get("links"))}
+    {earnings}
     <h2>除外した理由</h2><section>
     <p>除外した{audit['excluded']}社のうち、約定がない日を含むのは{len(audit['no_trade'])}社、
     当時の上場一覧にない日を含むのは{len(audit['outside_roster'])}社です。重複は{audit['overlap']}社です。</p>
