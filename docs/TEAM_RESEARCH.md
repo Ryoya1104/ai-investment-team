@@ -459,3 +459,12 @@ python team_lead_review.py --as-of $asOf --folder $past --horizon 5 --limit 0 --
 統括向けの報告を保存した後に使います。各条件で同じ資料を使い、観測のみ、当初の議論の追加、さらに検査済みの資料の記号を表示、議論の追加と同じ質問を再試行、の4条件を各モデルで検査します。通常順と逆順を含め1日最大16回です。匿名の比較文に以前の主張、当時の弱気の評価、強気の応答の要点を添えます。資料の対応を示す条件でも判断の正解や採点は渡しません。
 
 `--inspect` を外し `--limit` に新規依頼上限、`--codex` に初回と同じ公式CLIを指定して実行します。上限0で既存の試験を再生します。比較方向の不一致と次に調べる材料の理由の不一致を別々に集計します。仮説への支持が変わること自体や、別の懸念を重く見ること自体を誤答にはしません。
+
+### 統括の意見差と確認しておく事項
+
+```powershell
+python team_lead_review_view.py --input $inputFile --folder $out --horizon 0 --out (Join-Path $out "first-review.html")
+python team_lead_review_view.py --as-of $asOf --folder $past --horizon 5 --out (Join-Path $past "later-review.html")
+```
+
+統括の比較を完了した期間でのみ使います。最初の表で担当や順序の違いを確認し、会社名から未確認の開示、当初の指摘、別の指標での応答と全条件の判定をたどれます。意見差は資料番号を添えた場合について示します。全条件での比較対象の読み違いと、選択理由が当該の比較と矛盾した場合は、担当と該当箇所を表示します。
