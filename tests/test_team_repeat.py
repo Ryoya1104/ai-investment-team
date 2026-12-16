@@ -66,3 +66,47 @@ class RepeatedTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             rep.sample(self.out, self.plan, self.cases, 8, self.runner)
         self.assertEqual(self.calls, ["single"])
+
+    def test_all_hypotheses_deferred_only_asks_peer_for_independent_view(self):
+        import json
+        import team_comparison_view
+        import team_cross
+        import team_dashboard
+        import team_dialogue
+        import team_evidence
+        import team_peer
+        import team_quality_view
+        import team_synthesis
+
+        self.script = Script(dict(bull=lambda rows: json.dumps({k: dict(強気=ex.SKIP) for k in rows})))
+        first, n = trial.evaluate(self.out, self.plan, self.cases, 14, self.runner, probe=True)
+        self.assertEqual(first["state"], "complete")
+        self.assertFalse({"bear", "bear_reversed", "flat", "flat_reversed", "reply"} & set(self.calls))
+        repeated, added = rep.sample(self.out, self.plan, self.cases, 8, self.runner)
+        self.assertEqual((repeated["state"], added), ("not_applicable", 0))
+        self.assertEqual(rep.sample(self.out, self.plan, self.cases), (repeated, 0))
+        self.assertFalse(repeated["logs"])
+        base = self.out, self.plan, self.cases, first, {}
+        cross, fresh = team_cross.evaluate(*base, 5, self.runner)
+        self.assertEqual((cross["state"], fresh), ("not_applicable", 0))
+        peer, fresh = team_peer.evaluate(*base, "other", 6, self.runner)
+        self.assertEqual((peer["state"], fresh, self.calls[n:]), ("complete", 1, ["single"]))
+        for module in (team_dialogue, team_evidence, team_synthesis):
+            data, fresh = module.evaluate(*base, "other", 8, self.runner)
+            self.assertEqual((data["state"], fresh), ("not_applicable", 0))
+        comparison = team_comparison_view.replay(*base, "other")
+        audit = team_quality_view.replay(*base, "other")
+        self.assertIn("比較できる論点がありません", team_quality_view.summary(audit, {}))
+        self.assertEqual(self.calls[n:], ["single"])
+        plan = dict(self.plan, settings={"cli": "test"})
+        budget = dict(capital=20000, positions=1, risk_pct=1, earnings_days=1)
+        page = team_dashboard.methodology(first["logs"], plan, repeated, budget, "input", None,
+                                          comparison, audit)
+        self.assertIn("反証と順序の検査は対象外", page)
+        self.assertIn("反証の再試行0回", page)
+        self.assertNotIn("順序検査を含む", page)
+        self.assertNotIn("比較しました", page)
+        self.assertNotIn("6回すべて一致", page)
+        self.assertIn("別モデルとの比較1回、対話0回", page)
+        self.assertIn("事実確認0回、統括の対照0回", page)
+        self.assertFalse(any("trial" in name for name in self.calls))

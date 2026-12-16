@@ -267,10 +267,16 @@ def methodology(usage, plan, repeated, budget, key, extra, comparison=None, audi
     stamp = datetime.fromisoformat(logs[0]["started"]).astimezone(JST)
     model_notice = ("全依頼で応答モデル名を照合済み。" if all(log["reported_model"] for log in logs)
                     else "応答モデル名を返さない依頼があり、記録は指定したモデル名です。")
-    probe = metrics(repeated["stats"]) if repeated else ""
+    skipped = not any(log.get("name") == "bear" for log in usage)
+    if skipped:
+        description = "強気が全社で留保したため、反証と順序の検査は対象外です。"
+    else:
+        description = ("強気の意見を固定し、弱気が日足と決算を別々に調べる場合と、一括で調べる場合を比較しました。"
+                       "根拠の候補の順序だけを逆にした試験を含みます。再検査では統括の結論を変更していません。")
+    probe = metrics(repeated["stats"]) if repeated and not skipped else ""
+    note = "" if skipped else "（順序検査を含む）"
     return f"""<section class="box" id="method"><h2>検証方法と限界</h2>
-    <p>強気の意見を固定し、弱気が日足と決算を別々に調べる場合と、一括で調べる場合を比較しました。
-    根拠の候補の順序だけを逆にした試験を含みます。再検査では統括の結論を変更していません。</p>
+    <p>{description}</p>
     {probe}
     <p>同じ資料を役ごとに別の文脈で読み、同じ担当が複数社をまとめて評価しました。
     比較の文章と仮説を見直す条件はプログラムが作り、モデルが論点を選びました。一般ニュースと決算短信の本文は対象外です。</p>
@@ -279,7 +285,7 @@ def methodology(usage, plan, repeated, budget, key, extra, comparison=None, audi
     <details><summary>実行の記録</summary><dl><dt>実行開始</dt><dd>{stamp:%Y/%m/%d %H:%M} 日本時間</dd>
     <dt>利用経路</dt><dd>ChatGPTログイン ／ {service}</dd>
     <dt>指定モデル</dt><dd>{model} ／ medium　{model_notice}</dd>
-    <dt>新規依頼</dt><dd>初回{len(usage)}回（順序検査を含む）、{counts}。合計{count}回。再表示は0回</dd>
+    <dt>新規依頼</dt><dd>初回{len(usage)}回{note}、{counts}。合計{count}回。再表示は0回</dd>
     <dt>処理時間</dt><dd>依頼の合計 {elapsed:.1f} 秒</dd>
     <dt>トークン</dt><dd>入力 {inputs:,} ／ 出力 {outputs:,}。実行元の共通指示を含みます。</dd>
     <dt>資料の指紋</dt><dd>{esc(key[:16])}</dd></dl></details></section>"""
@@ -352,7 +358,7 @@ def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices
     repeated = None
     if repeat:
         repeated, _ = team_repeat.sample(folder, plan, cases)
-        if repeated["state"] != "complete":
+        if repeated["state"] not in ("complete", "not_applicable"):
             raise ValueError("繰り返し検査が未完了です")
     details = team_notes.restore(root, source["report"])
     extra = comparison = audit = None
