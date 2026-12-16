@@ -48,6 +48,15 @@ class ReviewTest(unittest.TestCase):
         self.assertTrue(all(r["when"] == "当日取得" for r in rows))
         self.assertEqual(rows[0]["day"], self.day)
 
+    def test_same_display_name_uses_code_for_navigation(self):
+        data = dict(tasks=[], candidates=[dict(code=c, name="架空 & 会社", viewpoints=["trend"], selected=True)
+                                         for c in ("12340", "123A0")])
+        text = light_review.candidate_table(data, {"123A0": "01/10 公表", "12340": "決算は保留"})
+        self.assertEqual(text.count("架空 &amp; 会社"), 2)
+        for code in ("12340", "123A0"):
+            self.assertEqual(text.count(f'href="#filing-{code}"'), 1)
+        self.assertNotIn("href=", light_review.candidate_table(data))
+
     def test_display_and_clear_on_failure(self):
         created = self.now.isoformat()
         check = dict(kind="roster", date=self.day, status="checked", study=dict(created=created))

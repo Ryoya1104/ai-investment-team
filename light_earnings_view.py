@@ -16,6 +16,9 @@ from swing.fundamentals import PERIOD_JA
 
 CSS = """
 .earnings article{padding:18px 0;border-top:1px solid #ccdce1;overflow-wrap:anywhere}
+.earnings article,#candidates{scroll-margin-top:18px}
+.earnings article:target{outline:2px solid #25756c;outline-offset:6px;border-radius:6px}
+.earnings .back{font-size:14px;display:inline-block;padding:7px 0}
 .earnings article:last-child{padding-bottom:0}
 .earnings h3{font-size:18px;margin:0}
 .earnings h3 small{font-weight:400;margin-left:.6em}
@@ -176,8 +179,10 @@ def card(candidate, entry, info, plan):
     day_text = "当日分は未確認" if today is None else (
         "当日の開示なし" if not today else "当日 " + "・".join(title(r) for r in today))
     heading = f'<h3>{escape(candidate["name"] or code)}<small>{code}　{day_text}</small></h3>'
+    heading = f'<article id="filing-{code}" tabindex="-1">{heading}'
+    end = '<a class="back" href="#candidates">候補一覧に戻る</a></article>'
     if entry["status"] != "linked":
-        return f'<article>{heading}<p class="note">{STATUS[entry["status"]]}</p>{dates_text(plan)}</article>'
+        return f'{heading}<p class="note">{STATUS[entry["status"]]}</p>{dates_text(plan)}{end}'
     row = entry["current"]
     kind = PERIOD_JA.get(row["CurPerType"], row["CurPerType"] + "累計")
     _, scope, standard = row["DocType"].split("_")
@@ -199,11 +204,11 @@ def card(candidate, entry, info, plan):
         extra = "、".join(f'{escape(r["DiscDate"])} {title(r)}' for r in entry["subsequent"])
         warnings.append(f"直近決算と同時刻以降の別の開示　{extra}")
     notices = "".join(f'<p class="note">{msg}</p>' for msg in warnings)
-    return f"""<article>{heading}
+    return f"""{heading}
     <small>{escape(row["CurPerEn"])}までの{escape(kind)}　{basis}・{escape(label)}　｜
     公表 {escape(row["DiscDate"])} {escape(row["DiscTime"][:5])}</small>
     <div class="facts">{metrics}<div><small>営業利益率</small><b>{margin}</b><small>{note}</small></div></div>
-    {financials(info)}{dates_text(plan)}{notices}{evidence(entry, info)}</article>"""
+    {financials(info)}{dates_text(plan)}{notices}{evidence(entry, info)}{end}"""
 
 
 def changes(root, data, study):
@@ -280,10 +285,10 @@ def schedules(root, data, event):
 
 def render(root, run, study, event):
     if not study["candidates"]:
-        return ""
+        return "", {}
     header = "<h2>候補ごとの決算</h2>"
     if not event or "reviewed" not in event:
-        return header + "<aside>この回の決算照合は未確認です。</aside>"
+        return header + "<aside>この回の決算照合は未確認です。</aside>", {}
     try:
         reviewed = local(datetime.fromisoformat(event["reviewed"]))
         start = local(datetime.fromisoformat(run["started"]))
@@ -305,8 +310,20 @@ def render(root, run, study, event):
         plans = schedules(root, data, event)
         cards = "".join(card(c, e, light_finance.details(root, data, e), plans.get(e["code"]))
                         for c, e in zip(study["candidates"], entries))
+        shortcuts = {}
+        for entry in entries:
+            code = entry["code"]
+            label = "決算は保留"
+            if entry["status"] == "linked":
+                label = datetime.fromisoformat(entry["current"]["DiscDate"]).strftime("%m/%d 公表")
+            upcoming = plans.get(code, {}).get("upcoming", [])
+            if upcoming:
+                label += "　発表予定 " + upcoming[0]["SchDate"]
+            elif plans.get(code, {}).get("undecided"):
+                label += "　発表日未定"
+            shortcuts[code] = label
     except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError, IndexError):
-        return header + "<aside>決算と参照元の一致を確認できません。決算の表示を保留しました。</aside>"
+        return header + "<aside>決算と参照元の一致を確認できません。決算の表示を保留しました。</aside>", {}
     return f"""{header}<section class="earnings">
     <b>直近決算 {count} / {len(entries)}社　｜　前年同期が一致 {matched}社</b>
     <p>{day}<br><small>照合 {reviewed:%Y-%m-%d %H:%M:%S}　日足での抽出後に確認した参考情報です。</small></p>
@@ -316,4 +333,4 @@ def render(root, run, study, event):
     <small>出典はJ-Quantsの決算サマリー。前年同期比は開示履歴から計算し、当期短信の前年値と異なる場合があります。
     前年が0以下のときは増減率を出しません。金額は表示用に丸めています。
     会社予想は実績と分けて表示します。予想の空欄から据え置き・撤回・未定は判断できません。
-    決算発表予定は対象日までの公表分です。日程は変更される場合があります。</small></section>"""
+    決算発表予定は対象日までの公表分です。日程は変更される場合があります。</small></section>""", shortcuts

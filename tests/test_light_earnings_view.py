@@ -65,6 +65,9 @@ class EarningsViewTest(unittest.TestCase):
                          "公表 2026-02-02", "開示番号 &lt;tag&gt;", "架空会社&lt;script&gt;"):
                 self.assertIn(term, text)
             self.assertNotIn("<script>", text)
+            self.assertIn(f'href="#filing-{CODE}"', text)
+            self.assertEqual(text.count(f'id="filing-{CODE}"'), 1)
+            self.assertIn('href="#candidates"', text)
             saved = next((self.root / "reports").glob("*.html"))
             self.assertIn(saved.name, text)
             self.assertIn("保存版　夕方", saved.read_text(encoding="utf8"))
@@ -76,6 +79,7 @@ class EarningsViewTest(unittest.TestCase):
             next((self.root / "fins-history").rglob("*.json")).write_bytes(b"{}")
             text = light_review.publish(self.root).read_text(encoding="utf8")
             self.assertIn("決算の表示を保留", text)
+            self.assertNotIn('href="#filing-', text)
             self.assertEqual(saved.read_bytes(), original)
             self.assertIn("架空会社", text)
             self.assertNotIn("黒字転換", text)
