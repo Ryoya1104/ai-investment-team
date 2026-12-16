@@ -78,16 +78,20 @@ def market(root, day, audit, coverage):
     return light_day.group_by_code(bars), names
 
 
+def read_saved(root, day, sha):
+    saved, _ = read_snapshot(root / "study" / f"{day}.json", day)
+    checksum = saved.pop("checksum")
+    if (digest(saved) != checksum or saved["audit_sha256"] != sha
+            or saved["stage"] != "comparison_only"):
+        raise ValueError("保存済みの比較資料と一致しません")
+    return saved
+
+
 def prepare(root, day, clock):
     audit, coverage, sha = inputs(root, day)
     path = root / "study" / f"{day}.json"
     if path.exists():
-        saved, _ = read_snapshot(path, day)
-        checksum = saved.pop("checksum")
-        if (digest(saved) != checksum or saved["audit_sha256"] != sha
-                or saved["stage"] != "comparison_only"):
-            raise ValueError("保存済みの比較資料と一致しません")
-        return saved
+        return read_saved(root, day, sha)
     series, names = market(root, day, audit, coverage)
     params = ScreenParams()
     plan = plan_day(series, day, p=params, cap=CAP)

@@ -12,6 +12,7 @@ import light_day
 import light_fins
 import light_roster
 import light_study
+import light_review
 from light_windows import load_client, root_dir
 from swing.jquants import business_days
 from swing.local_day import JST
@@ -113,13 +114,14 @@ def run(client, root: Path, first: date, *, clock=now, min_stocks=1000):
                     state = prices(client, root, day, calendar, clock, min_stocks)
             except light_day.HistoryShortfall:
                 state = "history_shortfall"
+                event["first_collection"] = True
             except Exception as exc:
                 # 生の応答・リクエスト・キーを記録しない。もう片方の取得は継続する。
                 state = "error"
                 event["error"] = type(exc).__name__
             stamp = clock().astimezone(JST)
             event.update(status=state, checked=stamp.isoformat())
-            if state == "received":
+            if state == "received" or event.get("first_collection"):
                 event["later_day"] = day < stamp.date().isoformat()
                 if kind == "fins":
                     event["slot"] = light_fins.phase(day, stamp)
@@ -176,6 +178,7 @@ def main():
     parser.add_argument("--run", action="store_true", required=True)
     parser.parse_args()
     result = job(root_dir())
+    light_review.publish(root_dir())
     return int(result["status"] == "error")
 
 
