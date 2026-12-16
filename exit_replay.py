@@ -151,8 +151,8 @@ def experiment(market, start, end, *, cash, rules, paths=PATHS):
                 payouts=digest(cash), rules=asdict(rules), **simulate(data, days, records, payments, rules, paths))
 
 
-def main(argv=None):
-    parser = source_parser(__doc__)
+def run(experiment_fn, description, argv):
+    parser = source_parser(description)
     parser.add_argument("--dividends", type=Path, required=True)
     parser.add_argument("--stop-pct", type=float, required=True)
     parser.add_argument("--take-pct", type=float, required=True)
@@ -164,7 +164,11 @@ def main(argv=None):
         rules = Rules(args.stop_pct, args.take_pct, args.atr_days, args.atr_multiple)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    result = execute(partial(experiment, cash=cash, rules=rules), parser, args)
+    return execute(partial(experiment_fn, cash=cash, rules=rules), parser, args)
+
+
+def main(argv=None):
+    result = run(experiment, __doc__, argv)
     if result["status"] != "complete":
         print("約定のない経路があるため保留", result["missing"])
         return
