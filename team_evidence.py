@@ -30,6 +30,7 @@ def make_items(cases, records, rounds, *, light):
         if (case["signs"].get(other) != 1 or other == key
                 or cited and (other not in ex.ANSWERS.get(key, ()) or other == row["強気"])):
             raise ValueError("元の主張または再応答に対応する材料がありません")
+        style = dict(include_flat=light, forecast=case.get("forecast", False))
         if key == "F5":
             observation = row["根拠資料"][key]
             assertion = "この注記に関する変更は、営業増益に寄与した"
@@ -37,12 +38,12 @@ def make_items(cases, records, rounds, *, light):
         else:
             if case["signs"][key] != -1:
                 raise ValueError("元の指摘の比較方向が異なります")
-            observation = describe(key, -1, include_flat=light)
-            assertion = describe(key, -1 if same else 1, include_flat=light)
+            observation = describe(key, -1, **style)
+            assertion = describe(key, -1 if same else 1, **style)
             expected = MATCH if same else OPPOSITE
             same = not same
         item = dict(label=label, key=key, direct=observation, other=other,
-                    context=describe(other, 1, include_flat=light), from_reply=cited,
+                    context=describe(other, 1, **style), from_reply=cited,
                     assertion=assertion, shown=expected)
         items[name] = item
     return {f"Q{i:02}": items[k] for i, k in enumerate(sorted(items, key=lambda k: digest(["order", k])), 1)}
