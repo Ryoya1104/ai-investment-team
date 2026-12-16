@@ -16,7 +16,7 @@ import team_monthly as monthly
 import team_monthly_trial as trials
 
 
-def histories(folder, source):
+def histories(folder, source, *, lookback=False):
     spec = read(folder / "plan" / (source["date"] + ".json"))
     sha, hashes = monthly.verified(folder, spec)
     if source["audit_sha"] != sha or source["calendar"] != list(hashes) or digest(spec) != source["plan"]:
@@ -25,7 +25,8 @@ def histories(folder, source):
     wanted.add(light_day.BENCHMARK_CODE)
     calendar = source["calendar"]
     market = {}
-    for d in calendar[calendar.index(min(source["packets"])):]:
+    start = 0 if lookback else calendar.index(min(source["packets"]))
+    for d in calendar[start:]:
         listing, _, quotes = history.one_day(folder / "cache", d, hashes[d])
         market[d] = {k: light_day.checked_bar(quotes[k]) for k in wanted & listing.keys() & quotes.keys()}
     return market
@@ -79,13 +80,17 @@ def evaluate(folder, inputs, *, save=False):
     source = inputs[0]
     results = trials.verified_results(folder, inputs)
     data = summarize(source, results, histories(folder, source))
+    return confirm(folder, data, save=save), results
+
+
+def confirm(folder, data, *, save=False):
     record = dict(data, checksum=digest(data))
     path = folder / "scores" / (data["date"] + ".json")
     if save:
         save_once(path.parent, data["date"], record, indent=2)
     if not path.exists() or digest(read(path)) != digest(record):
         raise ValueError("月初の価格の集計が未保存か、再計算が一致しません")
-    return record, results
+    return record
 
 
 def display(data):
