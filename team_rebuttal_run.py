@@ -56,7 +56,7 @@ def packet(day, cutoff, sessions, inputs, topics, rounds, evidence, market=None,
     return spec, items
 
 
-def live(root, folder, path, horizon):
+def live(root, folder, path, horizon, *, observe=None):
     if horizon not in (0, *team_forward.HORIZONS):
         raise ValueError("登録していない期間です")
     base = team_forward.initial(root, folder, path)
@@ -89,10 +89,12 @@ def live(root, folder, path, horizon):
     codes = {k: item["code"] for k, item in base["rows"].items()}
     result = packet(day, base["cutoff"], reg["scheduled"][:horizon], initial, topics, dialog["rounds"],
                     evidence, market, codes)
+    if observe is not None:
+        observe(*result, codes, market)
     return {day: result}, plan["settings"]
 
 
-def historical(root, folder, anchor):
+def historical(root, folder, anchor, *, observe=None):
     source = history.freeze(root, folder, anchor)
     packets = {}
     settings = read(folder / "guarded" / "execution" / (anchor+".json"))["settings"]
@@ -121,6 +123,8 @@ def historical(root, folder, anchor):
             packets[day] = packet(day, day+"T15:30:00+09:00", period[history.WINDOW:], initial,
                                   record["test"].get("topics", {}), record["dialogue"]["rounds"],
                                   evidence, available, codes)
+            if observe is not None:
+                observe(*packets[day], codes, available)
     scores.evaluate(root, folder, source, observe=checked)
     return packets, settings
 
@@ -159,14 +163,14 @@ def options(parser):
     parser.add_argument("--horizon", type=int, required=True)
 
 
-def inputs(args):
+def inputs(args, *, observe=None):
     folder = private_folder(args.folder)
     if args.input:
-        packets, settings = live(root_dir(), folder, args.input, args.horizon)
+        packets, settings = live(root_dir(), folder, args.input, args.horizon, observe=observe)
     else:
         if args.horizon != history.PRIMARY:
             raise ValueError("過去の試験は5営業日です")
-        packets, settings = historical(root_dir(), folder, args.as_of.isoformat())
+        packets, settings = historical(root_dir(), folder, args.as_of.isoformat(), observe=observe)
     return folder, packets, settings
 
 
