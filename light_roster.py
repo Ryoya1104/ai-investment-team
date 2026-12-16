@@ -140,6 +140,12 @@ def report(root, clock):
             study = event["study"]
             out.append(f"別枠の比較研究　一次候補 {study['candidates']}社、資料対象 {study['selected']}社、"
                        f"担当別資料 {study['tasks']}件。AI送信なし。")
+        if event["date"] == day and event["kind"] == "links":
+            if "reviewed" in event:
+                out.append(f"決算照合　直近実績 {event['linked']}社、前年同期が一致 {event['matched']}社。"
+                           f"確認 {event['reviewed']}")
+            if event["status"] != "checked":
+                out.append("決算の照合が未完了の候補があります。日次レポートで理由を確認してください。")
     if status.get("roster") == "review":
         out.append("上場一覧との不一致があります。資料の利用を保留してください。")
     filings = light_fins.as_of(root, day, clock())
