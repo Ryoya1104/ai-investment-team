@@ -62,6 +62,37 @@ class ReconnectTest(unittest.TestCase):
             self.assertEqual(self.resume(), "changed")
         self.request.assert_not_called()
 
+    def test_pending_slot_may_expire_or_fail_while_signing_in(self):
+        for key in ("16:30", "20:30"):
+            for state in ("failed", "incomplete", "absent"):
+                with self.subTest(slot=key, state=state):
+                    start = deepcopy(self.report)
+                    slots = {"16:30": ["absent"], "20:30": ["pending"], "other": []}
+                    slots[key] = ["pending"]
+                    start["days"][-1] = dict(date=self.day, saved=False, slots=slots)
+                    after = deepcopy(start)
+                    after["days"][-1]["slots"][key] = [state]
+                    self.read.side_effect = [start, after]
+                    self.request.reset_mock()
+                    self.assertEqual(self.resume(), "requested")
+                    self.request.assert_called_once_with(self.day)
+
+    def test_other_attempt_and_running_or_modified_evidence_cancel(self):
+        start = deepcopy(self.report)
+        slots = {"16:30": ["failed"], "20:30": ["pending"], "other": []}
+        start["days"][-1] = dict(date=self.day, saved=False, slots=slots)
+        for key, new in (("16:30", ["absent"]), ("20:30", ["running"]), ("20:30", ["complete"]),
+                         ("20:30", ["failed", "failed"]), ("other", ["failed"])):
+            after = deepcopy(start)
+            after["days"][-1]["slots"][key] = new
+            self.read.side_effect = [start, after]
+            self.assertEqual(self.resume(), "changed")
+        after = deepcopy(start)
+        after["recovery"]["missing"] = [self.day]
+        self.read.side_effect = [start, after]
+        self.assertEqual(self.resume(), "changed")
+        self.request.assert_not_called()
+
     def test_busy_before_and_after_authentication(self):
         self.idle.side_effect = [False, True, False]
         self.assertEqual(self.resume(), "busy")

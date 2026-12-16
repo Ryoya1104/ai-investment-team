@@ -44,6 +44,26 @@ def target(report, now):
     return None
 
 
+def compatible(before, after, day):
+    """認証待ちに未解決で終わった当日の定刻だけは、再取得の妨げにしない。"""
+    if before["recovery"]["missing"] != after["recovery"]["missing"]:
+        return False
+    a, b = before["days"], after["days"]
+    if a == b:
+        return True
+    if not a or not b or a[:-1] != b[:-1]:
+        return False
+    for row in (a[-1], b[-1]):
+        if row.get("date") != day or row.get("saved") is not False or not row.get("slots"):
+            return False
+    start, finish = a[-1]["slots"], b[-1]["slots"]
+    if set(start) != {"16:30", "20:30", "other"} or set(start) != set(finish) or start["other"] != finish["other"]:
+        return False
+    changed = [key for key in ("16:30", "20:30") if start[key] != finish[key]]
+    return (len(changed) == 1 and start[changed[0]] == ["pending"]
+            and finish[changed[0]] in (["absent"], ["failed"], ["incomplete"]))
+
+
 def resume_once(read, idle, request, *, screen=market_screen, clock=None, wait_seconds=600):
     """呼出側で試験と権限を固定。request は必ず登録済みの取得だけを呼び出す。"""
     if type(wait_seconds) is not int or not 3 <= wait_seconds <= 900:
@@ -59,7 +79,7 @@ def resume_once(read, idle, request, *, screen=market_screen, clock=None, wait_s
     if state != "main":
         return state
     after = read()
-    if target(after, clock()) != day or before["days"] != after["days"]:
+    if target(after, clock()) != day or not compatible(before, after, day):
         return "changed"
     if not idle():
         return "busy"

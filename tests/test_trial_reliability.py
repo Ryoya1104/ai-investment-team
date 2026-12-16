@@ -4,10 +4,11 @@ import unittest
 from contextlib import redirect_stdout
 from datetime import timedelta, timezone
 from io import StringIO
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tests import test_trial_audit as fixture
 from trial_reliability import main, summarize
+from trial_reconnect import resume_once
 from trial_schedule import job
 
 
@@ -112,6 +113,34 @@ class ReliabilityTest(unittest.TestCase):
         first = self.summary(next_day)["days"][0]
         self.assertEqual(first["status"], "unconfirmed")
         self.assertEqual(first["slots"], {"16:30": ["failed"], "20:30": ["absent"], "other": ["failed"]})
+
+    def test_interactive_recovery_across_actual_evening_log(self):
+        audit = self.audit
+        now = audit.retry - timedelta(minutes=1)
+
+        def screen(wait, *, launch):
+            nonlocal now
+            if launch:
+                with patch("trial_feed.fetch", side_effect=OSError("offline")):
+                    with self.assertRaises(OSError):
+                        job(*audit.args, audit.retry, False)
+                now = audit.retry + timedelta(seconds=15)
+            return "main"
+
+        def acquire(day):
+            self.assertEqual(day, audit.retry.date().isoformat())
+            audit.collect(now)
+            return True
+
+        request = Mock(side_effect=acquire)
+        for expected in ("requested", "skip"):
+            result = resume_once(lambda: self.summary(now), lambda: True, request, screen=screen,
+                                 clock=lambda: now)
+            self.assertEqual(result, expected)
+        request.assert_called_once()
+        day = self.summary(now)["days"][0]
+        self.assertEqual(day["status"], "retry_success")
+        self.assertEqual(day["slots"]["20:30"], ["failed", "complete"])
 
     def test_evening_records_keep_order_and_running_attempt_grace_period(self):
         audit = self.audit
