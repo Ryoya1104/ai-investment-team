@@ -46,6 +46,8 @@ def targets(cases, first, notes):
         if not issues:
             continue
         checks = {k: CHECK[k] for k in issues}
+        if "T5" in checks and case.get("include_flat"):
+            checks["T5"] = "上昇日の平均出来高が下落・変わらずの日の平均を上回るか。"
         if flags:
             checks["F5"] = " ".join(QUESTIONS[k] for k in flags)
         records[label] = dict(根拠資料=evidence, 専門=row["専門"], 強気=claim, 見直す条件=ex.CHECKS[claim],

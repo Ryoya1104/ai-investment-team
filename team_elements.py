@@ -1,8 +1,7 @@
 """研究用の確認画面で使う表と根拠の表示。"""
 from html import escape as esc
 
-from team_exchange import SKIP
-from team_signals import describe
+from team_exchange import SKIP, observation
 
 
 def table(head, rows):
@@ -23,7 +22,7 @@ def evidence(case, key):
         return "留保"
     if key == "F5":
         return "決算を比較する際の注意事項あり"
-    return esc(describe(key, case["signs"][key]))
+    return esc(observation(case, key))
 
 
 def priority_text(choice, rows):

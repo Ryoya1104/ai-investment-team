@@ -49,9 +49,17 @@ GAPS = {
 }
 
 
-def describe(key, sign):
+# 旧試行の文面は ITEMS のまま再現する。新しい実測資料は変わらずを含む。
+VOLUME = ("上昇日の平均出来高が下落・変わらずの日の平均未満",
+          "上昇日と下落・変わらずの日の平均出来高は同水準",
+          "上昇日の平均出来高が下落・変わらずの日の平均超")
+
+
+def describe(key, sign, *, include_flat=False):
     if type(sign) is not int or sign not in (-1, 0, 1) or key not in ITEMS or not ITEMS[key][sign + 3]:
         raise ValueError("比較の種類が不正です")
+    if key == "T5" and include_flat:
+        return VOLUME[sign + 1]
     return ITEMS[key][sign + 3]
 
 

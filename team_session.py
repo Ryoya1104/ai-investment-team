@@ -28,7 +28,7 @@ def source(path):
     if data["model_calls"] or not data["rows"]:
         raise ValueError("固定済みの未評価の研究資料を指定してください")
     meta = dict(kind="light_research", cutoff=data["cutoff"], source_sha256=digest(snapshot))
-    return meta, team_exchange.public_cases(data["rows"])
+    return meta, team_exchange.public_cases(data["rows"], include_flat=snapshot["version"] == 2)
 
 
 def fixed(folder, day, data, writing):

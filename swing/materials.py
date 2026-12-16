@@ -24,7 +24,7 @@ class MaterialParams:
     long_slope_n: int = 20
     swing_k: int = 5  # 山・谷：前後この日数の中で一番高い（安い）日
     swing_lookback: int = 120  # 山・谷を探す範囲
-    window_n: int = 20  # 上げた日と下げた日の出来高を比べる日数
+    window_n: int = 20  # 上昇日と前日以下の日（変わらずを含む）の出来高を比べる日数
     low_n: int = 10
     high_n: int = 60
     volume_n: int = 20

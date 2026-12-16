@@ -37,7 +37,7 @@ CHECKS = {
 }
 
 
-def public_cases(rows):
+def public_cases(rows, *, include_flat=False):
     """手元の表示名・日付・数値・自由文を依頼へコピーしない。"""
     result = {}
     for label, row in sorted(rows.items()):
@@ -54,11 +54,17 @@ def public_cases(rows):
             raise ValueError("担当または仮条件の記録が不正です")
         result[label] = dict(signs={k: signs[k] for k in ITEMS if k in signs}, missing=dict(missing),
                              gate=record["screen"]["status"])
+        if include_flat and "T5" in signs:
+            result[label]["include_flat"] = True
     return result
 
 
+def observation(case, k):
+    return describe(k, case["signs"][k], include_flat=case.get("include_flat", False))
+
+
 def observations(case, role=None):
-    return {k: describe(k, v) for k, v in case["signs"].items() if role is None or ITEMS[k][0] == role}
+    return {k: observation(case, k) for k in case["signs"] if role is None or ITEMS[k][0] == role}
 
 
 def positives(case):
