@@ -10,6 +10,7 @@ from swing.forward import digest
 from team_elements import table, tag
 import team_inputs
 import team_lead_review as lead
+import team_premise as premise
 from team_notes import QUESTIONS
 from team_note_probe import KINDS
 from team_rebuttal import CHECK, SUBJECT
@@ -64,7 +65,37 @@ def need(key, concern):
     return CHECK[key]
 
 
-def company(day, label, name, row, report, record):
+def context(case):
+    current = esc(case["current"]) if case["current"] else "照合できる直接の資料がありません"
+    marker = tag(premise.STATUS[case["state"]], "" if case["state"] == "stands" else "hold")
+    warn = ""
+    if case["key"] == "B1":
+        warn = "<small>後日の高値更新は当初の突破水準を維持したかとは別の比較です。</small>"
+    votes = case["votes"]["checked"]
+    text = "・".join(f"{name} {votes.get(name, 0)}" for name in lead.STANCES)
+    return f'<p><strong>今回の同じ指標</strong>{marker}　{current}{warn}</p><small>資料番号付きの統括　{text}</small>'
+
+
+def premises(data):
+    claims = [[premise.STATUS[k], v["cases"], *[v[x] for x in lead.STANCES], v["different"]]
+              for k, v in data["states"].items()]
+    focus_counts = [[premise.FOCUS[k], v["issues"], v["pending"], v["revisited"],
+                     *[v[mode] for mode in lead.MODES]] for k, v in data["selected"].items()]
+    shifts = [[field, v["same"], v["shifted"], v["unstable"]] for field, v in data["changes"].items()]
+    return f"""<section class="box" id="premises"><h2>当初の強気の根拠と今回の資料</h2>
+    <p>同じ指標の現在の状態をプログラムで調べ、資料番号付きの統括の意見を並べました。
+    1社・1日につき2モデルが2通りの順で答えています。強気の仮説への支持は他の指標でも変わり得ます。</p>
+    {table(["今回の比較", "延べ対象", "維持回答", "弱めた回答", "保留回答", "意見の割れた件数"], claims)}
+    <h3>懸念を次の確認先に選んだか</h3>
+    <p>当初の議論の前後と、その後の統括の回答を照合しました。「再確認先」は資料番号付きの4回答で
+    少なくとも1度選ばれた論点数です。右の4列は条件ごとにその区分を選んだ延べ回答数です。</p>
+    {table(["当時の優先", "論点", "保留中", "再確認先", "観測", "議論", "資料番号", "同文反復"], focus_counts)}
+    <h3>同じ質問の反復で回答が変わったか</h3>
+    {table(["判定", "同文2回・資料番号付きとも同じ", "同文2回は同じで資料番号付きのみ変化", "同文2回で相違"], shifts)}
+    <small>反復は同じ会社、役割、選択肢の順番です。資料番号を加えたことが原因とは確定できません。</small></section>"""
+
+
+def company(day, label, name, row, report, record, case):
     issues = record["rows"][label]["issues"]
     title = esc(name)
     actual = row["material"]["論点"]
@@ -96,6 +127,9 @@ def company(day, label, name, row, report, record):
             reason = "保留" if pending else "対話後に優先から外れた"
             bullets.append(f'<li>{tag(reason, "hold")}　{next_step}</li>')
         note = "当初の別指標での補足" if issue["context"] else "当時の応答"
+        counts = case["issues"][key]
+        next_step += (f'<small>{esc(premise.FOCUS[counts["sequence"]])}　'
+                      f'今回の確認先 {counts["selected"]["checked"]}/4</small>')
         observed.append([f'{esc(key)}　{esc(origin)}<small>{esc(issue["entry"])}</small>',
                          f'{note}<small>{esc(issue["response"])}</small>', marker+"<small>"+message+"</small>", next_step])
     stance = " ／ ".join(esc(v) for v in sorted(votes))
@@ -111,7 +145,7 @@ def company(day, label, name, row, report, record):
              str(len(warnings)), str(sum(bool(v["reasons"]) for v in issues.values()))]
     card = f"""<article id="{ident}"><div class="heading"><h2>{title}　{esc(day)}</h2>
     <a href="#companies">会社一覧</a></div><p><strong>当初の強気</strong>{esc(row["material"]["当初の強気の根拠"])}</p>
-    <p><strong>統括の見方</strong>{stance}</p><p><strong>次に重視</strong>{priority}</p>{notice}
+    {context(case)}<p><strong>統括の見方</strong>{stance}</p><p><strong>次に重視</strong>{priority}</p>{notice}
     {table(["当時の指摘", "強気の応答", "今回の観測", "確認先"], observed)}
     <details><summary>2モデルの全回答と資料の照合結果</summary>
     {table(["担当と条件", "仮説", "次の確認と理由", "各論点の比較", "事実照合"], details)}
@@ -153,6 +187,7 @@ def overview(counts, shifts):
 
 def render(packets, reports, records, names):
     verify(packets, reports, records, names)
+    data = premise.analyze(packets, reports, records)
     counts, shifts = aggregate(reports)
     listings, cards, periods = [], [], []
     for day, (spec, rows) in sorted(packets.items()):
@@ -160,7 +195,8 @@ def render(packets, reports, records, names):
         periods.append([esc(day), esc(spec["cutoff"]), esc(last), str(len(rows)),
                         "・".join(esc(v) for k, v in names[day].items() if k not in rows) or "なし"])
         for label in sorted(rows):
-            link, html = company(day, label, names[day][label], rows[label], reports[day], records[day])
+            link, html = company(day, label, names[day][label], rows[label], reports[day], records[day],
+                                 data["by_day"][day][label])
             listings.append(link)
             cards.append(html)
     h = len(next(iter(packets.values()))[0]["sessions"])
@@ -182,7 +218,7 @@ def render(packets, reports, records, names):
     <title>AI投資チーム｜統括の判断と未確認の論点</title><style>{css}</style></head><body>
     <main id="top"><header><div class="brand"><i class="mark"></i>AUTOVEST</div>
     <small>統括の再検討　／　{scope}　／　個人用</small></header>
-    <nav><a href="#companies">会社ごとの確認先</a><a href="#summary">条件の比較</a><a href="#dates">資料と対象</a></nav>
+    <nav><a href="#companies">会社ごとの確認先</a><a href="#premises">根拠の再確認</a><a href="#summary">条件の比較</a><a href="#dates">資料と対象</a></nav>
     <section class="hero"><div class="kicker">検査済みの資料番号を示した場合　／　{len(records)}日分</div>
     <h1>統括の見方はどこで分かれたか</h1><div class="scores">{figures}</div>
     <p>同じ会社の指摘について、2モデルが独立に統括を担当しました。各モデルは通常と逆の順番で選択肢を読みます。
@@ -191,7 +227,7 @@ def render(packets, reports, records, names):
     <p>会社名を選ぶと、保留の理由と優先から外れた反証を確認できます。仮説と次の確認は資料番号を示した条件の全回答です。</p>
     {table(["会社と当初の日付", "仮説", "次に確認", "見方の差", "全条件で要照合の回答", "保留の論点"], listings)}
     <small>保留は直接の根拠不足や、その前の検査で資料と回答が合わなかった場合です。売買の指示はありません。</small></section>
-    {"".join(cards)}{overview(counts, shifts)}
+    {premises(data)}{"".join(cards)}{overview(counts, shifts)}
     <section class="box" id="dates"><h2>資料の基準と検査した期間</h2>
     {table(["株価の基準日", "初回の入力時点", "今回の時点", "対象", "反証の対象外"], periods)}
     <small>指定モデル　{models}。時刻は日本時間です。過去試験の時刻は当時利用できたと仮定した時点です。
