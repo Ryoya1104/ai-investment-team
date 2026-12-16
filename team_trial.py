@@ -78,13 +78,15 @@ def local_session(root, out, engine, weights, limit):
     return Session(out, brief, model, json.loads(settings), run, limit)
 
 
-def arguments(description, argv, *, review=False):
+def arguments(description, argv, *, review=False, probe=False):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--demo", action="store_true", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--limit", type=int, required=True, help="今回の新規呼び出し上限。0は保存済みだけで再現")
+    if probe:
+        parser.add_argument("--baseline", type=Path, required=True)
     if review:
         parser.add_argument("--capital", type=int, required=True)
         parser.add_argument("--risk-pct", type=float, required=True)
