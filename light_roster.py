@@ -150,6 +150,12 @@ def report(root, clock):
                 data = event["packet"]
                 out.append(f"業績資料 {data['counts']['fundamental']}件 / 対象 {data['targets']}社　"
                            "3方式の入力を照合。AI未実行。")
+            if "dates" in event:
+                plan = event["dates"]
+                out.append(f"直近発表と予定が一致 {plan['matched']}社、今後の発表予定 {plan['scheduled']}社、"
+                           f"未定の公表 {plan['unset']}社、取得未確認 {plan['pending']}社。")
+            elif "dates_error" in event:
+                out.append("決算発表予定日を確認できませんでした。")
     if status.get("roster") == "review":
         out.append("上場一覧との不一致があります。資料の利用を保留してください。")
     filings = light_fins.as_of(root, day, clock())
