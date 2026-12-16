@@ -212,3 +212,20 @@ python team_filing_view.py --input $inputFile --revised $revisedFile --folder $r
 ```
 
 上段では同じ時点の資料でどの担当の判断が変わったかを比較します。下段では、後で確認した決算の出典と主張を会社ごとに表示します。各主張を開くと、モデル・順序別の判定と根拠が見られます。表示される主張には、反証を調べるためにあえて資料と矛盾する内容も含めています。出典へのリンクはクリックすると公表先のPDFを開きます。
+
+### 各月の最初の営業日に調査日を広げる
+
+研究用の別フォルダに、先に照合した過去の試験と重なる日、調査期間と抽出規則を保存します。以下は2025年4月から2026年12月の例です。先に試した日付の記録がない場合だけ `--prior` を省略します。
+
+```powershell
+$monthly = Join-Path $env:LOCALAPPDATA "Autovest/monthly-sample"
+$months = @("--from-month","2025-04-01","--as-of","2026-12-16","--folder",$monthly,"--prior",$historyFile)
+python team_monthly.py @months --plan
+python team_monthly.py @months --fetch
+python team_monthly.py @months --freeze
+python team_monthly.py @months --check
+```
+
+最初の計画には取引所カレンダーを使います。取得時は日次で保存済みの上場一覧と日足を優先し、足りない分のみ契約済みのLightに照会します。中断時は同じ引数で取得を再開できます。候補の保存と再確認は通信なしで、初月の前99営業日から最終日までの資料を照合します。日次保存先と同じ場所や、その親・子には保存できません。
+
+各時点までの連続100営業日を確保できた銘柄から最大5社。候補や指標は後日取得して復元した値で、当時に記録した判断ではありません。前回と同じく業績・開示・決算予定を補いません。資料の取得だけでAIの呼び出しや成績計算は行いません。
