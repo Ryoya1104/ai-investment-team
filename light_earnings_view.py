@@ -240,6 +240,39 @@ def changes(root, data, study):
     <br>市場全体の当日開示　{day}{summary}</div>"""
 
 
+def morning(root, data, study, names):
+    at = local(datetime.fromisoformat(data["inputs"]["decision_time"]))
+    if at.date().isoformat() <= data["date"]:
+        return ""
+    try:
+        delta = light_packet.material_changes(root, data)
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError, IndexError):
+        return '<p class="note">業績資料の比較を保留しました。夕方の資料を照合できません。</p>'
+    if not delta:
+        return ""
+    descriptions = {"held": "引き続き保留", "lost": "新たに保留", "ready": "保留を解除"}
+    labels = {"annual_op_forecast_yen": "通期営業利益予想（円）", "sales_yen": "売上高（円）",
+              "op_yen": "営業利益（円）", "net_profit_yen": "純利益（円）",
+              "op_growth_pct": "営業利益の前年同期比（%）", "sales_growth_pct": "売上高の前年同期比（%）",
+              "op_margin_pct": "営業利益率（%）", "cfo_yen": "営業キャッシュフロー（円）",
+              "equity_ratio_pct": "自己資本比率（%）", "roe_pct": "ROE（%）"}
+    rows = []
+    for label, item in delta.items():
+        code = study["labels"][label]
+        status = item["status"]
+        if status == "same":
+            continue
+        if status == "changed":
+            text = "、".join(f'{escape(labels.get(key, key))} {escape(a or "項目なし")} → {escape(b or "項目なし")}'
+                            for (_, key), a, b in item["fields"])
+        else:
+            text = descriptions[status]
+        rows.append(f'<li><a href="#filing-{code}">{escape(names[code] or code)}</a>　{text}</li>')
+    details = "<ul>" + "".join(rows) + "</ul>" if rows else ""
+    return (f'<p><b>夕方からの業績資料の変化</b>　受信時刻を除いて一致 '
+            f'{len(delta) - len(rows)} / {len(delta)}社</p>{details}')
+
+
 def preparation(root, event, study):
     if "packet" not in event:
         return '<p class="source">この回の共通入力は未確認です。</p>'
@@ -262,7 +295,7 @@ def preparation(root, event, study):
     except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError, IndexError):
         return '<p class="note">共通入力と参照元を照合できませんでした。比較は保留です。</p>'
     reasons_html = '<p>業績担当の保留理由</p><ul>' + "".join(held) + '</ul>' if held else ""
-    return f"""<details><summary>比較資料 {sum(counts.values())}件　業績担当の保留 {len(held)}件</summary>
+    return f"""{morning(root, data, study, names)}<details><summary>比較資料 {sum(counts.values())}件　業績担当の保留 {len(held)}件</summary>
     <p>資料対象 {len(targets)}社　トレンド {counts["trend"]}件、高値突破 {counts["breakout"]}件、
     業績 {counts["fundamental"]}件。ニュースの収集は未実施です。</p>
     {reasons_html}
