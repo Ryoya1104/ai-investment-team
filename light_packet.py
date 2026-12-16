@@ -6,10 +6,11 @@ import re
 from dataclasses import asdict
 from datetime import date, datetime
 
+import light_changes
 import light_finance
 import light_history
 import light_links
-from light_fins import local, stamp_id
+from light_fins import local, phase, stamp_id
 from light_results import FLAGS, STATEMENT
 from light_roster import read_snapshot
 from light_windows import root_dir
@@ -195,6 +196,44 @@ def read(root, day, reviewed, links_sha, sha):
     if digest(dict(expected, rows_sha256=verify(expected))) != sha:
         raise ValueError("元の決算・価格との照合に失敗しました")
     return record
+
+
+def material_changes(root, current):
+    """業績担当に実際に渡せる項目を比較する。保留を一致に含めない。"""
+    inputs = current["inputs"]
+    day = current["date"]
+    at = local(datetime.fromisoformat(inputs["decision_time"]))
+    if phase(day, at) != "overnight":
+        return None
+    base = light_changes.prior_evening(root, day)
+    if not base:
+        return None
+    path = path_for(root, day, base["reviewed"]) / f"{day}.json"
+    saved, _ = read_snapshot(path, day)
+    previous = read(root, day, base["reviewed"], digest(base), saved["checksum"])
+    old = previous["inputs"]["candidates"]
+    new = inputs["candidates"]
+    if previous["study_sha256"] != current["study_sha256"] or old.keys() != new.keys():
+        raise ValueError("比較資料の候補が異なります")
+
+    def values(task):
+        return {(m["material_id"], m["field"]): m["value"] for m in task["materials"]
+                if (m["material_id"], m["field"]) != ("F8", "received_at")}
+
+    results = {}
+    for label in new:
+        before, after = old[label]["fundamental"], new[label]["fundamental"]
+        if after["status"] == "held":
+            status = "held" if before["status"] == "held" else "lost"
+            results[label] = dict(status=status)
+        elif before["status"] == "held":
+            results[label] = dict(status="ready")
+        else:
+            left, right = values(before), values(after)
+            changed = [(key, left.get(key), right.get(key)) for key in sorted(left.keys() | right.keys())
+                       if left.get(key) != right.get(key)]
+            results[label] = dict(status="changed" if changed else "same", fields=changed)
+    return results
 
 
 def counts(packet):

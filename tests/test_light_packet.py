@@ -5,6 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import light_earnings_view
 import light_fins
 import light_history
 import light_links
@@ -49,6 +50,31 @@ class PacketTest(unittest.TestCase):
 
     def prepare(self, record):
         return packet.freeze(self.root, DAY, record["reviewed"], digest(record))
+
+    def test_night_forecast_changes_and_damaged_evening(self):
+        self.store()
+        self.prepare(self.record(prior(), filing(FOP="60")))
+        self.at += timedelta(hours=6)
+        data = self.prepare(self.record(prior(), filing(FOP="85")))
+        delta = packet.material_changes(self.root, data)["S01"]
+        self.assertEqual(delta["fields"], [(("Forecast", "annual_op_forecast_yen"), "60", "85")])
+        render = lambda: light_earnings_view.morning(self.root, data, self.study, {CODE: "<ABC>"})
+        self.assertIn("通期営業利益予想（円） 60 → 85", render())
+        self.assertIn("&lt;ABC&gt;", render())
+        min((self.root / "packets").rglob("*.json")).write_bytes(b"{}")
+        self.assertIn("比較を保留", render())
+
+    def test_night_receipt_and_held_are_distinct(self):
+        for first, last, expected in [(True, True, "same"), (True, False, "lost"),
+                                      (False, True, "ready"), (False, False, "held")]:
+            with self.subTest(status=expected), tempfile.TemporaryDirectory() as folder:
+                self.root = Path(folder)
+                self.at = START + timedelta(hours=2)
+                self.store()
+                self.prepare(self.record(*([filing(), prior()] if first else [filing()])))
+                self.at += timedelta(hours=6)
+                data = self.prepare(self.record(*([filing(), prior()] if last else [filing()])))
+                self.assertEqual(packet.material_changes(self.root, data)["S01"]["status"], expected)
 
     def test_same_inputs_and_local_prompts_only(self):
         self.store()
