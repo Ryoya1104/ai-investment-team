@@ -54,7 +54,7 @@ def records(root, limit):
         days.update(targets)
         state = "error" if run["status"] == "error" else "complete"
         log.update(state=state, prices=prices_by_day, finished=finished)
-    return sorted(days, reverse=True)[:20], logs
+    return sorted(days, reverse=True), logs
 
 
 def window(start, stop, logs, limit):
@@ -111,18 +111,55 @@ def receipt(root, day, slot, limit):
     return {"state": "unconfirmed"}
 
 
+def mornings(root, days, logs, limit):
+    """後日回収した資料で朝までにそろった日を水増ししない。"""
+    counts = dict(ready=0, later=0, unknown=0, incomplete=0)
+    if not logs:
+        return counts
+    for day in days:
+        start = bounds(day)[0]
+        morning = start.replace(hour=7, minute=30) + timedelta(days=1)
+        if morning > limit or logs[0]["started"] >= start + timedelta(minutes=1):
+            continue
+        if sum(counts.values()) == 20:
+            break
+        finished = [r for r in logs if "finished" in r and r["finished"] <= morning]
+        early = prices(day, finished)
+        later = prices(day, logs)
+        evening = receipt(root, day, "evening", morning)
+        night = receipt(root, day, "overnight", morning)
+        if evening["state"] == "observed" and night["state"] == "observed" and "checked" in early:
+            counts["ready"] += 1
+        elif evening["state"] == "observed" and "checked" in later and (
+                receipt(root, day, "overnight", limit)["state"] in {"observed", "later"}):
+            counts["later"] += 1
+        elif later["state"] == "unknown":
+            counts["unknown"] += 1
+        else:
+            counts["incomplete"] += 1
+    return counts
+
+
+def progress(data):
+    row = data["mornings"]
+    return (f'翌朝7時30分までの取得点検　{sum(row.values())} / 20営業日　'
+            f'日足・夕方・夜間がそろった日 {row["ready"]}日、期限後に回収 {row["later"]}日、'
+            f'日足の時刻不明 {row["unknown"]}日、不足 {row["incomplete"]}日')
+
+
 def inspect(root, cutoff):
     limit = local(cutoff)
     days, logs = records(root, limit)
     rows = []
-    for day in days:
+    for day in days[:20]:
         times = bounds(day)
         slots = [window(start, stop, logs, limit) for start, stop in zip(times, times[1:])]
         rows.append(dict(date=day, slots=slots, prices=prices(day, logs),
                          evening=receipt(root, day, "evening", limit),
                          overnight=receipt(root, day, "overnight", limit)))
     states = [slot["state"] for row in rows for slot in row["slots"]]
-    return dict(rows=rows, on_time=states.count("same_minute"), late=states.count("delayed"),
+    return dict(rows=rows, mornings=mornings(root, days, logs, limit),
+                on_time=states.count("same_minute"), late=states.count("delayed"),
                 missed=states.count("missing"), first=logs[0]["started"].isoformat() if logs else None)
 
 
@@ -154,6 +191,7 @@ def summary(result):
 if __name__ == "__main__":
     data = inspect(root_dir(), datetime.now(JST))
     print(summary(data))
+    print(progress(data))
     for row in data["rows"]:
         print(row["date"], "　".join(f"{s}予定 {label(v)}" for s, v in zip(SLOTS, row["slots"])))
         print("　日足・夕方・夜間", "　".join(timing(row["date"], row[k])

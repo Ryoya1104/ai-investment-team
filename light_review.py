@@ -137,7 +137,10 @@ def timing_report(root, stamp):
                                          for k in ("prices", "evening", "overnight"))] for row in data["rows"]])
     except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError, OverflowError):
         return "<aside>起動時刻の照合は保留中です。</aside>"
-    return f"""<details><summary>予定ごとの起動と取得時刻</summary>
+    return f"""<p>{light_health.progress(data)}</p>
+    <small>仮の点検時刻を過ぎた日が対象です。初日の途中からの記録は除きます。
+    データが届いた場合も連続率不足で通常の資料作成を停止することがあります。</small>
+    <details><summary>予定ごとの起動と取得時刻</summary>
     <p>{light_health.summary(data)}</p>{slots}
     <p><small>次の予定までの最初の起動を集計。手動・ログオン起動も含みます。
     記録開始前と予定前は対象外。起動の有無と実際の取得を分けています。</small></p>
