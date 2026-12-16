@@ -110,7 +110,11 @@ class ScheduleTest(unittest.TestCase):
             return rows
 
         with patch.object(self.api, "_get", side_effect=missing):
-            self.assertEqual(self.simulate(at)[1]["status"], "history_shortfall")
+            events = self.simulate(at)
+            self.assertEqual(events[1]["status"], "history_shortfall")
+            self.assertEqual(events[2]["status"], "checked")
+            self.assertIn("study", events[2])
+            self.assertTrue((self.root / "study" / f"{self.start}.json").exists())
         calls = self.api.calls
         self.assertEqual(self.simulate(at)[1]["status"], "history_shortfall")
         self.assertEqual(self.api.calls, calls + 1)

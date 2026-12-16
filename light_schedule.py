@@ -11,6 +11,7 @@ from pathlib import Path
 import light_day
 import light_fins
 import light_roster
+import light_study
 from light_windows import load_client, root_dir
 from swing.jquants import business_days
 from swing.local_day import JST
@@ -127,6 +128,12 @@ def run(client, root: Path, first: date, *, clock=now, min_stocks=1000):
                 check = {"date": day, "kind": "roster"}
                 try:
                     check["status"] = light_roster.ensure(client, root, day, calendar, clock, min_stocks)
+                    if check["status"] == "checked":
+                        comparison = light_study.prepare(root, day, clock)
+                        check["study"] = dict(candidates=len(comparison["candidates"]),
+                                              selected=len(comparison["labels"]),
+                                              tasks=len(comparison["tasks"]),
+                                              created=comparison["created"])
                 except Exception as exc:
                     check.update(status="error", error=type(exc).__name__)
                 check["checked"] = clock().astimezone(JST).isoformat()
