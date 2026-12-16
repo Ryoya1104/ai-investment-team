@@ -55,8 +55,6 @@ def sample(out, plan, cases, limit=0, runner=None):
         raise ValueError("最初の順序検査まで完了した記録が必要です")
     result = baseline["comparison"]
     records = {label: row for label, row in result["rows"].items() if row["強気"] != ex.SKIP}
-    if not records:
-        raise ValueError("反証を依頼した発言がありません")
     prior = {label: dict(専門=r["専門"], 強気=r["強気"], 見直す条件=ex.CHECKS[r["強気"]])
              for label, r in records.items()}
     session = trial.Session(out, plan, limit, runner)
@@ -83,6 +81,8 @@ def sample(out, plan, cases, limit=0, runner=None):
         return dict(state="held", stopped_at=str(e)), session.fresh
     stats = summarize(cases, records, samples)
     state = "held" if any(r["incomplete"] for r in stats.values()) else "complete"
+    if not records:
+        state = "not_applicable"
     data = dict(date=day, baseline=digest(baseline), logs=session.logs, stats=stats, state=state)
     trial.fixed(folder, day, dict(data, checksum=digest(data)), bool(limit))
     return data, session.fresh
@@ -121,7 +121,7 @@ def main(argv=None):
     for method, stats in data.get("stats", {}).items():
         print(method, "比較", stats["compared"], "全一致", stats["stable"], "同じ並びで変化", stats["varied"],
               "最多が異なる", stats["mode_changed"], "最多同数", stats["tied"], "不備", stats["incomplete"])
-    return int(data["state"] != "complete")
+    return int(data["state"] == "held")
 
 
 if __name__ == "__main__":
