@@ -14,6 +14,7 @@ import team_cross
 from team_elements import evidence, priority_text, table, tag
 import team_exchange as ex
 import team_forward
+import team_focus
 import team_note_probe
 from team_inputs import load, private_folder
 import team_notes
@@ -220,6 +221,7 @@ def company(label, record, case, row, details, repeated, extra, comparison=None,
       {debate(case, row)}
       <p><strong>機械確認</strong>{ex.SCREENS[case["gate"]]}　／　決算発表　{esc(record["schedule"])}</p>
       <p><strong>リスク担当</strong>{row["リスク"]["確認"]}　／　{attention}</p>
+      <p><strong>リスクの注目点と主な反証</strong>{team_focus.explanation(case, row)}</p>
       <p><strong>優先の扱い</strong>{'対象外　' + caution if caution else '研究上の優先対象に含めて比較'}</p>
       {volume_note(case)}
       {note_box(details)}
@@ -340,7 +342,8 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
     <aside class="notice"><b>売買の操作は不要です。</b> {caution}これは議論の検証です。発注は行っていません。</aside>
     <section class="box" id="list"><h2>会社別の比較</h2>
     <p class="muted">社名を選ぶと議論を読めます。「追跡」は観察を続ける評価です。優先候補は仮条件とリスクの確認を経て決めます。</p>
-    {grid}<small>決算関連開示は直近7暦日。確認できなかった資料を悪材料として数えていません。</small></section>
+    {grid}<small>決算関連開示は直近7暦日。確認できなかった資料を悪材料として数えていません。</small>
+    {team_focus.summary(summary.values())}</section>
     {extension_summary(extra, rows)}
     {comparison_view.summary(comparison, plan, rows)}
     {quality_view.summary(audit, rows)}

@@ -12,6 +12,7 @@ from swing.forward import JST
 from team_elements import table, tag
 import team_dialogue
 import team_exchange as ex
+import team_focus
 import team_history as history
 import team_history_claims
 import team_history_claim_view as hypotheses
@@ -214,6 +215,7 @@ def comparison(key, result, reports, source, periods=None):
     {tag(f"完了 {done}日　保留 {held}日", "hold" if held else "soft")}</div>
     <h3>5営業日目の追跡群</h3><p>{summary(result)}</p>{timeline(result)}
     {decisions(result, reports, source)}{influence(result)}
+    {team_focus.summary(row for r in reports.values() if r["state"] == "complete" for row in r["initial"]["rows"].values())}
     <details><summary>全期間で単独と統括を比較</summary>{horizons(result, True)}</details>
     <div class="rail"><h3>対話で統括の見方が変わったか</h3>{opinions(reports)}</div>
     <details><summary>観測のみと対話追加で「支持を維持」した群の価格比較</summary>
@@ -246,10 +248,11 @@ def opinions_by_name(report, rows):
         issue = ex.observation(cases[k], focus) if focus and focus != ex.SKIP else "該当なし"
         hypothesis = ex.observation(cases[k], claim) if claim != ex.SKIP else ex.SKIP
         first.append([company(row), rationale(cases[k], item["単独"]), rationale(cases[k], item["統括"]),
-                      esc(hypothesis), esc(issue) + "<small>再応答　" + esc(answer) + "</small>"])
+                      esc(hypothesis), esc(issue) + "<small>再応答　" + esc(answer) + "</small>",
+                      team_focus.explanation(cases[k], item)])
         if k in analysis.get("topics", {}):
             contrasts.append([company(row), *[brief(analysis["rows"], k, q, claim) for q in QUESTIONS]])
-    html = table(["会社", "単独", "統括", "強気の根拠", "主な反証と再応答"], first)
+    html = table(["会社", "単独", "統括", "強気の根拠", "主な反証と再応答", "リスクの注目点"], first)
     if contrasts:
         html += table(["会社", "仮説への支持", "重視する懸念", "次の確認"], contrasts)
     return html
