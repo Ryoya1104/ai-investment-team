@@ -13,6 +13,8 @@ from team_elements import table, tag
 import team_dialogue
 import team_exchange as ex
 import team_history as history
+import team_history_claims
+import team_history_claim_view as hypotheses
 import team_history_prior
 import team_prior_view
 import team_history_score as scoring
@@ -205,7 +207,7 @@ def decisions(result, reports, source):
             + table(["対象日", "会社", "単独", "主な反証", "統括", "5日目"], items))
 
 
-def comparison(key, result, reports, source):
+def comparison(key, result, reports, source, periods=None):
     held = result["states"].get("held", 0)
     done = result["states"].get("complete", 0)
     return f"""<section class="box" id="{key}"><div class="heading"><h2>{VARIANTS[key]}</h2>
@@ -217,7 +219,7 @@ def comparison(key, result, reports, source):
     <details><summary>観測のみと対話追加で「支持を維持」した群の価格比較</summary>
     <p>両モデル・通常順と逆順をすべて記載。「追跡」とは条件が異なります。
     強気の主張と論点の両方がある会社だけを検討しました。</p>{horizons(result, False)}</details>
-    {missing(result)}</section>"""
+    {missing(result)}{hypotheses.summary_box(periods, CAPTIONS) if periods else ""}</section>"""
 
 
 def company(origin):
@@ -278,7 +280,7 @@ def exchange(report, rows):
             + "</details>")
 
 
-def day_trial(key, record, rows):
+def day_trial(key, record, rows, followup=""):
     name = VARIANTS[key]
     if record["state"] != "complete":
         reason = "候補なし" if record["state"] == "no_candidates" else "回答に不足があり、比較を保留"
@@ -286,10 +288,10 @@ def day_trial(key, record, rows):
     auto = [esc(rows[k]["name"]) for k in record.get("automatic", [])]
     memo = "<p>逆張りを機械保留　" + "、".join(auto) + "</p>" if auto else ""
     return (f"<details><summary>{name}の見方・強気の根拠・議論の記録</summary>{memo}"
-            + opinions_by_name(record, rows) + exchange(record, rows) + "</details>")
+            + opinions_by_name(record, rows) + exchange(record, rows) + followup + "</details>")
 
 
-def day_card(day, source, runs, reports):
+def day_card(day, source, runs, reports, claims=None):
     rows = source["packets"][day]["rows"]
     observations = [runs["original"]["horizons"][str(n)]["daily"][day] for n in history.PERIODS]
     members = []
@@ -307,7 +309,10 @@ def day_card(day, source, runs, reports):
     members.append(["比較 ETF 1306", "―", "―", *[number(p["benchmark_pct"]) for p in observations]])
     details = table(["会社・証券コード", "初回", "補助試験", *[f'{p["horizon"]}日目' for p in observations]], members)
     endpoint = " ／ ".join(esc(p["last"][5:]) for p in observations)
-    sections = "".join(day_trial(k, reports[k][day], rows) for k in VARIANTS)
+    sections = ""
+    for k in VARIANTS:
+        followup = hypotheses.per_day(claims["results"][k], day, rows) if claims else ""
+        sections += day_trial(k, reports[k][day], rows, followup)
     return f"""<article id="{anchor(day)}"><div class="heading"><h3>{esc(day)}　{len(rows)}社</h3>
     <small>{esc(observations[0]["first"][5:])} 始値　→　{endpoint} の各終値</small></div>
     {details}{sections}</article>"""
@@ -342,12 +347,15 @@ def method(series, reports):
     <small>集計の指紋　{esc(series["checksum"][:16])}</small></details></section>"""
 
 
-def render(source, series, reports, prior=None):
+def render(source, series, reports, prior=None, claims=None):
     days = list(source["packets"])
     runs = series["runs"]
     base = runs["original"]
-    results = "".join(comparison(k, runs[k], reports[k], source) for k in VARIANTS)
-    cards = "".join(day_card(day, source, runs, reports) for day in days)
+    if claims is not None and claims["scores"] != series["checksum"]:
+        raise ValueError("元の価格の集計と見直し条件の記録が違います")
+    results = "".join(comparison(k, runs[k], reports[k], source,
+                                 claims["results"][k] if claims else None) for k in VARIANTS)
+    cards = "".join(day_card(day, source, runs, reports, claims) for day in days)
     menu = "".join(link(d) for d in days)
     study, prior_link = "", ""
     if prior is not None:
@@ -383,6 +391,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--as-of", type=date.fromisoformat, required=True)
     parser.add_argument("--folder", type=Path, required=True)
+    parser.add_argument("--claims", action="store_true", help="強気の根拠を見直す条件と株価の変化を併記")
     parser.add_argument("--prior", action="store_true", help="初回試験の弱気役で初回判定と応答の表示を対照")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -392,9 +401,13 @@ def main(argv=None):
         parser.error("新しいHTMLファイルを指定してください")
     root = root_dir()
     source = history.freeze(root, folder, args.as_of.isoformat())
-    series, reports = scoring.evaluate(root, folder, source)
+    claims = None
+    if args.claims:
+        claims, series, reports = team_history_claims.evaluate(root, folder, source)
+    else:
+        series, reports = scoring.evaluate(root, folder, source)
     prior = team_history_prior.evaluate(folder, source)[0] if args.prior else None
-    html = render(source, series, reports, prior)
+    html = render(source, series, reports, prior, claims)
     with args.out.open("x", encoding="utf-8") as stream:
         stream.write(html)
     print("初回と補助試験の比較を保存しました。追加のモデル依頼なし")
