@@ -78,7 +78,7 @@ def sample(out, plan, cases, limit=0, runner=None):
                 votes = ex.challenge(cases, prior, again, split=split, reverse=reverse)
                 samples[name].append(votes)
     except trial.Pending as e:
-        return dict(state="held", stopped_at=str(e)), session.fresh
+        return dict(state="held", stopped_at=str(e), stop_reason=e.reason), session.fresh
     stats = summarize(cases, records, samples)
     state = "held" if any(r["incomplete"] for r in stats.values()) else "complete"
     if not records:
