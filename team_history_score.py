@@ -27,7 +27,7 @@ PAIRS = {
 }
 
 
-def histories(root, source):
+def histories(root, source, *, lookback=False):
     days, hashes, sha = history.verified(root, source["date"])
     if days != source["calendar"] or sha != source["audit_sha"]:
         raise ValueError("登録時の日足と照合資料が異なります")
@@ -36,7 +36,7 @@ def histories(root, source):
     etf = light_day.BENCHMARK_CODE
     wanted.add(etf)
     local = {}
-    for d in days[days.index(first):]:
+    for d in days[0 if lookback else days.index(first):]:
         listing, _, quotes = history.one_day(root, d, hashes[d])
         local[d] = {c: light_day.checked_bar(quotes[c]) for c in wanted if c in quotes and c in listing}
     return local
@@ -143,10 +143,10 @@ def summarize(source, records, market):
                 cases=len(stocks), distinct=len(set(stocks)), horizons=horizons)
 
 
-def evaluate(root, folder, source, *, save=False):
+def evaluate(root, folder, source, *, save=False, observe=None):
     records = {label: trials.verified_results(folder, source, guarded=label == "guarded")
                for label in ("original", "guarded")}
-    market = histories(root, source)
+    market = histories(root, source, lookback=observe is not None)
     runs = {k: summarize(source, r, market) for k, r in records.items()}
     data = dict(date=source["date"], runs=runs)
     result = dict(data, checksum=digest(data))
@@ -155,6 +155,8 @@ def evaluate(root, folder, source, *, save=False):
         save_once(path.parent, source["date"], result, indent=2)
     if not path.exists() or digest(read(path)) != digest(result):
         raise ValueError("確定した集計がないか、再計算が一致しません")
+    if observe is not None:
+        observe(market, result, records)
     return result, records
 
 
