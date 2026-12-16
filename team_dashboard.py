@@ -11,6 +11,7 @@ import light_team_check
 from light_windows import root_dir
 import team_comparison_view as comparison_view
 import team_cross
+import team_digest
 import team_controls
 from team_elements import evidence, priority_text, table, tag
 import team_exchange as ex
@@ -308,7 +309,7 @@ def methodology(usage, plan, repeated, budget, key, extra, comparison=None, audi
     <dt>資料の指紋</dt><dd>{esc(key[:16])}</dd></dl></details></section>"""
 
 
-def render(source, cases, plan, result, details, repeated=None, extra=None, comparison=None, prices="", audit=None, prior=None, visibility=None):
+def render(source, cases, plan, result, details, repeated=None, extra=None, comparison=None, prices="", audit=None, prior=None, visibility=None, timeline=None):
     report = source["report"]
     data, usage = result["comparison"], result["logs"]
     rows, summary = report["rows"], data["rows"]
@@ -352,6 +353,7 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
     <div><b>{voiced}社</b><span>強気側が仮説を提示</span></div><div><b>{passed}社</b><span>仮の機械条件内</span></div>
     <div><b>{changed}社</b><span>単独と統括で評価が変化</span></div></div></section>
     <aside class="notice"><b>売買の操作は不要です。</b> {caution}これは議論の検証です。発注は行っていません。</aside>
+    {team_digest.block(cases, data, visibility, concerns, rows, details, timeline)}
     <section class="box" id="list"><h2>会社別の比較</h2>
     <p class="muted">社名を選ぶと議論を読めます。「追跡」は観察を続ける評価です。優先候補は仮条件とリスクの確認を経て決めます。</p>
     {grid}<small>決算関連開示は直近7暦日。確認できなかった資料を悪材料として数えていません。</small>
@@ -408,7 +410,7 @@ def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices
     visibility = None
     if risk_probe:
         visibility, _ = team_risk_probe.conduct(folder, plan, plan, cases, result)
-    outcomes = ""
+    outcomes, timeline = "", None
     if prices:
         ledger = team_forward.ledger_path()
         fixed = None
@@ -418,9 +420,9 @@ def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices
             fixed, _ = team_controls.register(ledger, reg, record)
         issues = (team_objections.extract(result["comparison"], audit["synthesis"], comparison["dialogue"])
                   if controls else None)
-        outcomes = team_price_view.build(root, ledger, source, plan, result, datetime.now(JST),
-                                         controls=fixed, issues=issues)
-    return render(source, cases, plan, result, details, repeated, extra, comparison, outcomes, audit, prior_result, visibility)
+        outcomes, timeline = team_price_view.report(root, ledger, source, plan, result, datetime.now(JST),
+                                                    controls=fixed, issues=issues)
+    return render(source, cases, plan, result, details, repeated, extra, comparison, outcomes, audit, prior_result, visibility, timeline)
 
 
 def main(argv=None):
