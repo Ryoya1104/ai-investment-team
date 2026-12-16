@@ -539,3 +539,13 @@ python team_focus_trial.py --from-month $fromMonth --as-of $asOf --folder $month
 初回の議論の完了と、各統括への元の依頼が同じ資料から復元できるかを確認します。実測では当初の統括まで完了した入力、月初では対応する確定済みの試行を使います。追加する場合、`--inspect` を外し、`--limit` で表示件数以内の上限と `--codex` で当初の実行ファイルを指定します。月初は `--through` で区切れます。依頼が保留なら、新しい回答で置き換えず保留の原因を確認します。全て保存済みなら `--limit 0` で再生できます。
 
 同文の反復と、仮説の見直し条件と最も重い懸念の両方が残ると明示した質問を比べます。1日につき2モデル、選択肢の2通り、2条件で最大8依頼です。主な比較は、少なくとも一方のモデルで順序を変えたときに「次の確認」が異なる会社の件数です。先に見る論点は強気の見直し、重視した懸念、別の懸念、留保を区別します。初回と同文反復の差もあり、順序の影響と回答そのもののばらつきは完全には分けられません。利益や売買条件の良し悪しは評価しません。
+
+### 確認先と全ての懸念を並べて見る
+
+```powershell
+python team_focus_trial_view.py --input $inputFile --folder $out --out (Join-Path $out "focus-review.html")
+python team_focus_trial_view.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --out (Join-Path $monthly "focus-review.html")
+python team_focus_trial_view.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --archive $archive --snapshot $snapshot --out (Join-Path $monthly "focus-review-filings.html")
+```
+
+比較が終わってから新しい個人用のファイル名で保存します。再生に追加依頼はありません。初回の強気の見直しと全ての懸念を別欄に残し、4回答で重い懸念とされた回数と、先に調べたいとされた回数を併記します。確認先の違いが減っても、懸念についての違いが増えたり、追加の根拠がないまま留保していた項目が選択に変わったりすることがあります。月初の事後検証は当時の予測ではありません。
