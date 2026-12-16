@@ -1,0 +1,97 @@
+# 実在の会社で議論を検証する
+
+この試験は、AIが日足や決算の観測から何を根拠にし、何を留保したかを確認するためのものです。実際の注文や資金配分は扱いません。通常の候補作成が止まった日でも、照合済みの研究資料がある場合だけ試せます。研究結果を通常運用に昇格させません。
+
+## まず画面のどこを見るか
+
+1. 初回に単独で評価した結果と、議論を読んだ統括の違いを確認します。「追跡」は観察を続ける見方です。「優先」は仮条件とリスクの点検を経た研究対象です。
+2. 会社を選んで当初の強気の根拠、主な反証、再応答、見直し条件を確認します。株価由来の見方が複数あっても、独立した証拠として数えません。
+3. 「議論の効果を検討」では同じ仮説のまま対話を加えたとき、どの判定が変わったかを見ます。「前の答えの影響」では、弱気役に自分の初回と強気の応答を見せる条件を別々に変えます。順序で変わる回答や資料の不足も残します。
+4. 「その後の値動き」は翌営業日の始値から各終値までの価格比較です。当初の根拠が崩れた日と価格の上下は別に確認します。取引費用、配当、分配金、売買単位や約定を含む利益ではありません。
+
+## 入力と費用の確認
+
+Windowsの本人のユーザーフォルダに日次取得と照合の結果がある状態で、リポジトリのルートから実行します。[ChatGPTへのサインイン](https://developers.openai.com/codex/auth/)と[公式CLI](https://developers.openai.com/codex/noninteractive/)を使います。標準の推論設定は medium です。モデル名の指定、契約で使える範囲、残りの利用枠とクレジットの設定を実行前に点検します。Web画面のモードとは区別します。プログラムが制限するのは新しい依頼の回数で、トークン数・料金・サービス側の再接続を制限するものではありません。
+
+`$day` は日次処理で照合された最新の営業日を指定します。以下は試験例です。資金30万円、1件2%、空き2枠、決算の3暦日前、保有なしは試験への入力値で、採用済みの売買条件ではありません。保存先は共有フォルダ・Gitリポジトリの外です。同じ対象日は同じ保存先を使います。
+
+```powershell
+$day = '2026-12-16'
+$folder = Join-Path $env:LOCALAPPDATA "Autovest/personal-research/$day"
+$run = Join-Path $folder 'trial'
+$inputFile = Join-Path $folder "inputs/$day.json"
+$primary = 'gpt-6.2-sol'
+$peer = 'gpt-6.3-astra'
+$cli = (Get-Command codex.exe -CommandType Application | Select-Object -First 1).Source
+python team_inputs.py --date $day --out $folder --capital 300000 --risk-pct 2 --positions 2 --earnings-days 3
+```
+
+## 1回の検証
+
+試験用の1件ずつの依頼をまとめる入口です。追加の回数は各実行で明示します。初回だけを実行し、翌営業日の9時前に価格比較用の登録を確定させてから、残りの対照試験へ進めます。実際にモデルを使うときも有料の生成API用キーは不要です。
+
+```powershell
+python team_research_run.py --input $inputFile --out $run --model $primary --peer-model $peer --codex $cli --limit 14 --through initial
+```
+
+初回が `complete` の場合だけ、照合済みの候補を翌営業日の寄り付き前に1度登録できます。最初の登録に限りJ-Quantsの取引カレンダーを照合します。当日の初回記録や基準日時が違う場合、未実施や不正な回答がある場合、すでに翌営業日の9時を過ぎた場合は新しい登録を行いません。後から登録時刻を戻しません。
+
+```powershell
+python team_forward.py --input $inputFile --folder $run --register
+python team_forward.py --input $inputFile --folder $run --check
+```
+
+追加の検討を同じ試験で行う場合は、最初の評価を読み直し、残る最大52回だけを実行します。初回と後続を通して最大66回。資料がない担当や検査に該当しない主張では依頼が減ります。上限を使い切る目的で回答を追加することはありません。
+
+```powershell
+python team_research_run.py --input $inputFile --out $run --model $primary --peer-model $peer --codex $cli --limit 52
+python team_research_run.py --input $inputFile --out $run --model $primary --peer-model $peer --limit 0
+```
+
+| 表示 | 意味 |
+| --- | --- |
+| `complete` | 指定した範囲の実行が終了しました。発注の許可を意味しません。 |
+| `not_applicable` | その段階で検討する主張・資料がありません。次の段階に進めます。 |
+| `limit` | 未実施の質問があります。新規依頼を追加するときは、同じ保存先・条件のまま、残りの回数を指定します。 |
+| `held` | 依頼開始後に回答が取れないか、回答が不足・不正です。同じ試行では再送しません。 |
+
+入力や設定、照合済みの記録が変わっている場合も停止します。別の保存先で同じ日を試し直し、気に入った結果を選んで登録する使い方はしません。検証方法と上限は[試験記録](TRIAL_AI_CALLS.md)にあります。
+
+## 会社ごとの確認と価格比較
+
+表示だけなら新しい質問はありません。生成先には毎回新しいファイル名を指定します。登録がない場合は `--prices` を外します。初回の試験だけ完了した場合は `--input`、`--folder`、`--out` だけで読めます。
+
+```powershell
+$page = Join-Path $folder ('report-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.html')
+python team_dashboard.py --input $inputFile --folder $run --repeat --extended --peer-model $peer --prior --quality --prices --out $page
+```
+
+1・5・20営業日目は登録時に決めます。期限の当日以降に日足が届いたら、登録時の基準日を使って点検し、上の画面を作り直します。欠損している営業日は翌日のデータで代用しません。
+
+```powershell
+python team_prices.py --date $day --save
+```
+
+## 過去の日付を使って調べる場合
+
+日付を決めて日足だけの資料を固定します。当時の決算やニュースを復元する試験とは別です。保存済みの回答がそろっていれば `--limit 0` で検査できます。下の `--as-of` は試験の最終基準日です。実測に使った7日分では初回上限154回、逆張りを機械保留する補助試験も最大154回です。補助は初回と同じ質問・担当・設定を再利用します。上限は新たに許可する数に合わせて下げます。
+
+```powershell
+$past = Join-Path $folder 'history'
+python team_history.py --as-of $day --folder $past --freeze
+python team_history_trial.py --as-of $day --folder $past --limit 154 --codex $cli
+python team_history_trial.py --as-of $day --folder $past --limit 0 --seal
+python team_history_trial.py --as-of $day --folder $past --guarded --limit 154 --codex $cli
+python team_history_trial.py --as-of $day --folder $past --guarded --limit 0 --seal
+```
+
+1段階ずつ結果を確認します。回答不備で保留した日はそのまま記録します。`--seal` は全日が保存済みなら保留も含めて固定します。保留を含むと終了コードは1です。未着手の後続日がある場合は固定できません。両方の確定後に価格を照合します。初回の判定の影響を調べる追加質問は完了した日だけで、最大56回です。
+
+```powershell
+python team_history_score.py --as-of $day --folder $past --save
+python team_history_claims.py --as-of $day --folder $past --save
+python team_history_prior.py --as-of $day --folder $past --limit 56 --codex $cli
+python team_history_view.py --as-of $day --folder $past --prior --claims --out (Join-Path $folder 'history.html')
+```
+
+追加質問をしない場合は `team_history_prior.py` と表示時の `--prior` を省きます。過去の日付の試験は、価格を見てから決めた点検や学習済み情報の影響を排除できません。将来の日付での検証は、初回の事前登録から別に扱います。

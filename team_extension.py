@@ -42,7 +42,7 @@ def conduct(out, plan, first, name, spec, experiment, limit=0, runner=None):
     except team_session.Pending as e:
         if finished.exists():
             raise ValueError("完了済みの追加試験の依頼記録が欠落しています") from e
-        return dict(state="held", stopped_at=str(e)), session.fresh
+        return dict(state="held", stopped_at=str(e), stop_reason=e.reason), session.fresh
     data = dict(date=day, protocol=digest(record), logs=session.logs, **result)
     team_session.fixed(folder / "result", day, dict(data, checksum=digest(data)), bool(limit))
     return data, session.fresh
@@ -70,7 +70,7 @@ def paired(out, plan, alternate, name, spec, experiment, limit=0, runner=None):
     except team_session.Pending as e:
         if complete:
             raise ValueError("完了した対話の試行記録がありません") from e
-        result = dict(state="held", stopped_at=str(e))
+        result = dict(state="held", stopped_at=str(e), stop_reason=e.reason)
     else:
         record = dict(result, date=day, protocol=digest(spec), logs=logs)
         team_session.fixed(folder / "result", day, dict(record, checksum=digest(record)), bool(limit))

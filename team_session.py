@@ -18,6 +18,14 @@ import team_inputs
 class Pending(Exception):
     """上限・中断・実行元の失敗。別の役に不完全な記録を渡さない。"""
 
+    reason = "unavailable"
+
+
+class LimitReached(Pending):
+    """未実施の依頼があるまま新規上限に達した。"""
+
+    reason = "limit"
+
 
 def source(path):
     if path is None:
@@ -80,7 +88,7 @@ class Session:
         if pending and (folder.exists() or name in self.recorded):
             raise ValueError("保存済みの試行記録の一部がありません")
         if pending and self.fresh >= self.limit:
-            raise Pending(name)
+            raise LimitReached(name)
         fixed(folder / "request", day, dict(date=day, job=job, identity=key), pending)
         if pending:
             with (folder / "started").open("x", encoding="ascii") as marker:
@@ -117,7 +125,7 @@ def evaluate(out, plan, cases, limit=0, runner=None, *, probe=False):
     try:
         result = team_exchange.review(cases, session, probe=probe)
     except Pending as e:
-        return dict(state="held", stopped_at=str(e), logs=session.logs), session.fresh
+        return dict(state="held", stopped_at=str(e), stop_reason=e.reason, logs=session.logs), session.fresh
     stats = team_exchange.stability(cases, result)
     complete = result["complete"] and all(not row["incomplete"] for row in stats.values())
     report = dict(date=day, plan=digest(plan), logs=session.logs, comparison=result,
