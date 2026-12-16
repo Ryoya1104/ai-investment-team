@@ -25,6 +25,10 @@ LOOKBACK = 250
 FIELDS = ("O", "H", "L", "C", "Vo", "Va")
 
 
+class HistoryShortfall(ValueError):
+    """各日の検査を通過したが、全期間の連続性が不足した。"""
+
+
 def sessions(rows, today):
     expected = {(today - timedelta(days=i)).isoformat() for i in range(LOOKBACK)}
     if (len(rows) != len(expected) or {row["Date"] for row in rows} != expected
@@ -96,15 +100,21 @@ def daily_slice(client, root, day, target, codes, digest):
     return active, empty, missing
 
 
-def collect(client, root, *, clock, min_stocks=1000):
+def collect(client, root, *, clock, min_stocks=1000, target_date=None, calendar=None):
     now = clock().astimezone(JST)
-    today = now.date()
+    today = target_date or now.date()
+    if today > now.date():
+        raise ValueError("未来の日足は取得できません")
     day = today.isoformat()
     start = (today - timedelta(days=LOOKBACK - 1)).isoformat()
-    days = sessions(client._get("/markets/calendar", {"from": start, "to": day}), today)
+    if calendar is None:
+        calendar = client._get("/markets/calendar", {"from": start, "to": day})
+    else:
+        calendar = [row for row in calendar if start <= row["Date"] <= day]
+    days = sessions(calendar, today)
     if not days:
         return None
-    if (now.hour, now.minute) < (16, 30):
+    if today == now.date() and (now.hour, now.minute) < (16, 30):
         raise ValueError("日足の更新予定時刻前です")
     master = client._get("/equities/master", {"date": day})
     index_rows(master, day)
@@ -133,14 +143,14 @@ def collect(client, root, *, clock, min_stocks=1000):
                     master_sha256=master_sha, prices_sha256=digest.hexdigest())
     save_once(root / "coverage", day, coverage, indent=None)
     if len(complete) < 0.9 * len(codes):
-        raise ValueError(f"連続した日足のある銘柄が不足しています（{len(complete)}/{len(codes)}）。"
-                         f"coverage/{day}.json で空行と行なしを確認してください")
+        raise HistoryShortfall(f"連続した日足のある銘柄が不足しています（{len(complete)}/{len(codes)}）。"
+                               f"coverage/{day}.json で空行と行なしを確認してください")
     market = group_by_code(b for b in bars if b.code in complete)
     result = prepare(market, day, len(codes))
     result.update(source="jquants-v2", history_start=days[0], sessions=len(days),
                   prices_sha256=digest.hexdigest(), master_sha256=master_sha,
                   excluded=sorted(codes - complete))
-    if clock().astimezone(JST).date() != today:
+    if clock().astimezone(JST).date() != now.date():
         raise ValueError("取得中に日付が変わりました")
     save(root, result)
     return result
