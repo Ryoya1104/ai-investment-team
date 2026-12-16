@@ -14,6 +14,7 @@ import light_news
 import light_review
 import light_study
 import team_debate
+import team_signals
 from light_windows import root_dir
 from swing.forward import JST, digest
 from team_review import rebound_facts
@@ -32,7 +33,7 @@ def calendar_label(plan):
     return "予定未確認"
 
 
-def inspect(root, run, day):
+def inspect(root, run, day, *, budget=None):
     items = [e for e in run["events"] if e["date"] == day]
     events = {e["kind"]: e for e in items}
     if len(events) != len(items) or not light_archive.reference(root, run, day):
@@ -68,6 +69,9 @@ def inspect(root, run, day):
         facts = rebound_facts(series)
         views["rebound"] = dict(facts=facts) if facts else dict(reason="日足不足")
         rows[label] = dict(name=names[code] or code, schedule=calendar_label(plans.get(code, {})), views=views)
+        if budget is not None:
+            rows[label]["research"] = team_signals.prepare(label, day, record["reviewed"], parts, series,
+                                                           rows[label]["schedule"], budget)
     prepared = {k: sum("facts" in row["views"][k] for row in rows.values()) for k in ROLES}
     n = sum(any("facts" in row["views"][role] for role in team_debate.VIEWS) for row in rows.values())
     return dict(day=day, cutoff=record["reviewed"], stopped=events["prices"]["status"] == "history_shortfall",
