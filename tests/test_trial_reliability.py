@@ -75,6 +75,59 @@ class ReliabilityTest(unittest.TestCase):
         self.assertEqual(report["counts"], {"retry_success": 1})
         self.assertEqual(report["recovery"], dict(state="not_needed", missing=[], next_slot_jst=None))
 
+    def test_missing_first_slot_and_failed_evening_are_visible_after_recovery(self):
+        audit = self.audit
+        before = self.summary(audit.retry)["days"][0]
+        self.assertEqual(before["slots"], {"16:30": ["absent"], "20:30": ["pending"], "other": []})
+        with patch("trial_feed.fetch", side_effect=OSError("private failure")):
+            with self.assertRaises(OSError):
+                job(*audit.args, audit.retry, False)
+        now = audit.retry + timedelta(seconds=5)
+        report = self.summary(now)
+        self.assertEqual((report["status"], report["latest"]), ("review", "missing"))
+        self.assertEqual(report["counts"], {"missing": 1})
+        self.assertEqual(report["recovery"]["state"], "available")
+        self.assertNotIn("private failure", json.dumps(report))
+        self.assertEqual(report["days"][0]["slots"],
+                         {"16:30": ["absent"], "20:30": ["failed"], "other": []})
+        later = now.replace(hour=22)
+        audit.collect(later)
+        recovered = self.summary(later)
+        self.assertEqual(recovered["counts"], {"retry_success": 1})
+        self.assertEqual(recovered["days"][0]["slots"],
+                         {"16:30": ["absent"], "20:30": ["failed"], "other": ["complete"]})
+
+    def test_failed_before_evening_slot_does_not_cancel_it(self):
+        audit = self.audit
+        early = audit.retry - timedelta(seconds=1)
+        with patch("trial_feed.fetch", side_effect=OSError("offline")):
+            for when in (audit.first, early):
+                with self.assertRaises(OSError):
+                    job(*audit.args, when, False)
+                self.assertEqual(self.summary(when)["latest"], "retry_pending")
+        self.assertEqual(self.summary(audit.retry)["counts"], {"pending": 1})
+        self.assertEqual(self.summary(audit.retry + timedelta(minutes=15))["latest"], "missing")
+        next_day = audit.f.at(86)
+        audit.collect(next_day, 86)
+        first = self.summary(next_day)["days"][0]
+        self.assertEqual(first["status"], "unconfirmed")
+        self.assertEqual(first["slots"], {"16:30": ["failed"], "20:30": ["absent"], "other": ["failed"]})
+
+    def test_evening_records_keep_order_and_running_attempt_grace_period(self):
+        audit = self.audit
+        with patch("trial_feed.fetch", side_effect=OSError("offline")):
+            with self.assertRaises(OSError):
+                job(*audit.args, audit.retry, False)
+        late = audit.retry + timedelta(minutes=14)
+        path = self.root / "logs" / late.strftime("%Y-%m-%d_%H%M%S_%f.json")
+        path.write_text(json.dumps(dict(started=late.isoformat(), completed=False)), encoding="utf-8")
+        report = self.summary(late + timedelta(minutes=1))
+        self.assertEqual((report["latest"], report["recovery"]["state"]), ("checking", "running"))
+        self.assertEqual(report["days"][0]["slots"]["20:30"], ["failed", "running"])
+        stalled = self.summary(late + timedelta(minutes=15))
+        self.assertEqual(stalled["latest"], "missing")
+        self.assertEqual(stalled["days"][0]["slots"]["20:30"], ["failed", "stalled"])
+
     def test_recovery_skips_weekend_and_waits_for_the_next_close(self):
         f = self.audit.f
         i = next(i for i in range(85, 100) if f.at(i).weekday() == 4)
@@ -136,6 +189,7 @@ class ReliabilityTest(unittest.TestCase):
         first = min((self.root / "logs").glob("*.json"))
         first.write_text("{", encoding="utf-8")
         self.assertEqual(self.summary(audit.retry)["counts"], {"invalid": 1})
+        self.assertIsNone(self.summary(audit.retry)["days"][0]["slots"])
         self.assertEqual(self.summary(audit.f.at(86))["recovery"]["state"], "review")
 
     def test_later_failure_and_missing_session(self):
