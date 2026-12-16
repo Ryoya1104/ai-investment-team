@@ -481,3 +481,12 @@ python team_monthly_attribution.py @disclosures --save
 追跡した会社に等分した比重の差に、同じ日の会社の騰落率と比較ETFの騰落率の差を掛けます。合計は各方式の追跡平均の差と一致します。個々の内訳は基準の取り方で変わります。両方が選んだ会社も、全体の会社数によって比重が変わります。
 
 仮の資金で試算する場合は追跡先がなく現金を持った月も含めます。仮配分の違い、費用後の差、同じ投下額の比較ETFの差を別々に記録します。月初の保有資金も前月までの結果を反映して異なる場合があります。会社を入れ替えたことだけの効果とは限りません。
+
+### 月の差から各社の判断までたどる
+
+```powershell
+python team_monthly_attribution_view.py @months --out (Join-Path $monthly "choices-chart.html")
+python team_monthly_attribution_view.py @disclosures --out (Join-Path $monthly "choices-all.html")
+```
+
+対応する会社ごとの寄与を保存した後で、個人用の新規ファイルに書き出します。5営業日目の平均差が大きいときは、1か月ずつ外したときの幅と、平均差を左右した月のリンクを見ます。会社の判断には当初選んだ根拠を示します。追跡しなかった月の価格差をゼロとはみなしません。4群のうち1群でも追跡のない月は価格の共通比較から外れ、仮の金額には含まれる場合があります。
