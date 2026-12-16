@@ -54,6 +54,8 @@ class EarningsViewTest(unittest.TestCase):
         self.assertEqual((event["status"], event["linked"], event["matched"]), ("checked", 1, 1))
         self.assertEqual(run["status"], "history_shortfall")
         self.assertEqual(event["packet"]["counts"]["fundamental"], 1)
+        self.assertEqual(event["disclosures"]["hits"], 0)
+        self.assertIn("候補の決算関連開示　0社 0件", light_review.body(self.root))
         self.at += timedelta(seconds=1)
         self.job()
         self.assertEqual(self.api._get.call_count, 3)

@@ -9,6 +9,8 @@ import light_earnings_view
 import light_fins
 import light_history
 import light_links
+import light_news
+from tests.test_light_finance import revision
 from tests.test_light_history import DAY, CODE, START, filing, seed
 from tests.test_light_results import prior
 
@@ -38,6 +40,43 @@ class ChangesTest(unittest.TestCase):
         self.api._get.return_value = rows
         light_history.capture(self.api, self.root, DAY, CODE, clock=self.clock)
         return light_links.freeze(self.root, DAY, self.clock)
+
+    def test_news_window_revisions_and_snapshot_isolation(self):
+        rev = revision(DiscDate=DAY, DiscNo="<event>")
+        old = filing(DiscDate="2026-03-09", FOP="55")
+        boundary = filing(DiscDate="2026-03-10", DiscNo="15", DocType="DividendForecastRevision")
+        evening = self.save([old, boundary, rev], [rev, self.other])
+        first = light_news.build(self.root, evening)
+        self.assertEqual(first["market"], {"guidance": 1, "statement": 1})
+        events = first["entries"][CODE]["events"]
+        self.assertEqual([e["number"] for e in events], ["<event>", "15"])
+        self.assertIn("+53円", events[0]["fact"])
+        self.assertEqual(events[0]["received"], self.at.isoformat())
+        info = dict(disclosures=light_news.summary(first))
+        render = lambda: light_earnings_view.disclosures(self.root, evening, info, self.display)
+        self.assertIn("&lt;event&gt;", render())
+        self.assertNotIn("<event>", render())
+        self.at += timedelta(hours=6)
+        changed = dict(rev, FOP="35")
+        next_day = revision(DiscDate="2026-03-17", DiscTime="00:01:00", DiscNo="32")
+        night = self.save([old, changed, next_day], [self.other, changed])
+        later = light_news.build(self.root, night)
+        self.assertEqual(light_news.summary(later)["events"], 1)
+        self.assertIn("-20円", later["entries"][CODE]["events"][0]["fact"])
+        self.assertEqual(first, light_news.build(self.root, evening))
+        info["disclosures"] = light_news.summary(later)
+        self.assertIn("照合を保留", render())
+
+    def test_news_no_recent_conflict_and_daily_unavailable(self):
+        data = light_news.build(self.root, self.save([filing()]))
+        self.assertEqual(data["entries"][CODE]["status"], "no_recent")
+        self.at += timedelta(minutes=1)
+        conflict = light_news.build(self.root, self.save([filing(DiscDate=DAY)]))
+        self.assertEqual(conflict["entries"][CODE]["reason"], "conflict")
+        self.at += timedelta(hours=6)
+        missing = light_news.build(self.root, self.save([filing()], []))
+        self.assertIsNone(missing["market"])
+        self.assertEqual(missing["entries"][CODE]["reason"], "day_unconfirmed")
 
     def test_equal_counts_and_same_id_correction(self):
         start = filing(DiscDate=DAY)

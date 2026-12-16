@@ -13,6 +13,7 @@ import light_dates
 import light_fins
 import light_history
 import light_links
+import light_news
 import light_packet
 import light_roster
 import light_study
@@ -185,6 +186,10 @@ def earnings(client, root, events, clock, elapsed):
         packet = light_packet.freeze(root, day, record["reviewed"], event["sha256"])
         event["packet"] = dict(sha256=digest(packet), counts=light_packet.counts(packet),
                                targets=len(packet["inputs"]["candidates"]))
+        try:
+            event["disclosures"] = light_news.summary(light_news.build(root, record))
+        except Exception as exc:
+            event["disclosures_error"] = type(exc).__name__
         if "dates_error" not in event:
             try:
                 event["dates"] = light_dates.counts(light_dates.attach(root, record))

@@ -9,6 +9,7 @@ import light_changes
 import light_dates
 import light_finance
 import light_links
+import light_news
 import light_packet
 from light_fins import local
 from light_results import FLAGS
@@ -297,11 +298,45 @@ def preparation(root, event, study):
     reasons_html = '<p>業績担当の保留理由</p><ul>' + "".join(held) + '</ul>' if held else ""
     return f"""{morning(root, data, study, names)}<details><summary>比較資料 {sum(counts.values())}件　業績担当の保留 {len(held)}件</summary>
     <p>資料対象 {len(targets)}社　トレンド {counts["trend"]}件、高値突破 {counts["breakout"]}件、
-    業績 {counts["fundamental"]}件。ニュースの収集は未実施です。</p>
+    業績 {counts["fundamental"]}件。この比較にニュースは含めていません。</p>
     {reasons_html}
     <p class="source">プログラム・AI単独・複数担当で、対象と数値が一致することを確認しました。
     AIの評価や運用成績の比較はまだ行っていません。入力の識別子 {data["inputs_sha256"][:12]}</p>
     </details>"""
+
+
+def disclosures(root, record, event, study):
+    if "disclosures_error" in event:
+        return '<p class="note">決算関連の開示一覧を作成できませんでした。</p>'
+    if "disclosures" not in event:
+        return ""
+    try:
+        data = light_news.build(root, record)
+        info = light_news.summary(data)
+        if info != event["disclosures"]:
+            raise ValueError("受信版が異なります")
+        market = data["market"]
+        if market is None:
+            return '<p class="note">日付別の開示が未確認のため、候補の直近開示は保留です。</p>'
+        counts = "、".join(f"{name} {market[k]}件" for k, name in light_news.TITLES.items() if k in market)
+        items = []
+        for c in study["candidates"]:
+            code = c["code"]
+            item = data["entries"][code]
+            link = f'<a href="#filing-{code}">{escape(c["name"] or code)}</a>'
+            if item["status"] == "held":
+                items.append(f"<li>{link}　照合保留</li>")
+            for row in item["events"]:
+                at = local(datetime.fromisoformat(row["published"]))
+                items.append(f'<li>{link}　{at:%m/%d %H:%M} {escape(row["headline"])}　'
+                             f'{escape(row["fact"])}<br><small>{escape(row["risk"])}'
+                             f'　開示番号 {escape(row["number"])}</small></li>')
+        body = "<ul>" + "".join(items) + "</ul>" if items else ""
+        return f"""<p><b>候補の決算関連開示　{info["hits"]}社 {info["events"]}件</b>　照合保留 {info["held"]}社
+        <br><small>{data["since"]} 〜 {data["date"]} の公表分。一般ニュースと決算以外の開示は対象外です。
+        <br>市場全体の対象日分　{counts}</small></p>{body}"""
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError, IndexError):
+        return '<p class="note">決算関連の開示一覧の照合を保留しました。</p>'
 
 
 def schedules(root, data, event):
@@ -361,6 +396,7 @@ def render(root, run, study, event):
     <b>直近決算 {count} / {len(entries)}社　｜　前年同期が一致 {matched}社</b>
     <p>{day}<br><small>照合 {reviewed:%Y-%m-%d %H:%M:%S}　日足での抽出後に確認した参考情報です。</small></p>
     {changes(root, data, study)}
+    {disclosures(root, data, event, study)}
     {preparation(root, event, study)}
     {cards}
     <small>出典はJ-Quantsの決算サマリー。前年同期比は開示履歴から計算し、当期短信の前年値と異なる場合があります。
