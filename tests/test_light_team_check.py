@@ -11,7 +11,11 @@ import light_packet
 import light_rehearsal
 import light_study
 import light_team_check as check
+import team_dashboard as board
 import team_inputs
+import team_notes
+from team_session import evaluate, plan_for, source
+from tests.test_team_exchange import Script
 import team_signals as signals
 from team_review import Budget
 from swing.forward import digest
@@ -135,3 +139,48 @@ class CheckTest(unittest.TestCase):
             path.write_text(path.read_text(encoding="utf-8").replace("300000", "301000"), encoding="utf-8")
             with self.assertRaises(ValueError):
                 team_inputs.load(path)
+
+    def test_static_research_report_from_saved_answers(self):
+        budget = Budget(300000, 2, 2, 3)
+        script = Script()
+
+        def runner(model, job):
+            return dict(text=script(job), ms=2, input_tokens=17, output_tokens=4,
+                        cached_input_tokens=0, reported_model=None)
+
+        with tempfile.TemporaryDirectory() as td, patch("light_review.history",
+                return_value=(self.run_data, [{"day": self.day}])):
+            out = Path(td)
+            path = team_inputs.freeze(self.root, out, budget, self.day)
+            info, cases = source(path)
+            plan = plan_for(out, info, cases, "fixture", {"cli": "example"})
+            report, _ = evaluate(out, plan, cases, 14, runner, probe=True)
+            self.assertEqual(report["state"], "complete")
+            with patch("subprocess.run", side_effect=AssertionError), patch("urllib.request.urlopen",
+                    side_effect=AssertionError):
+                text = board.build(self.root, path, out, False)
+                self.assertIn("5担当の根拠", text)
+                self.assertIn("強気の根拠", text)
+                self.assertIn("優先候補なし", text)
+                self.assertIn("通常の候補作成は停止中", text)
+                self.assertIn("再表示は0回", text)
+                self.assertNotIn("<script", text)
+                self.assertNotIn("https:", text)
+                with self.assertRaises(ValueError):
+                    board.build(self.root, path, out, True)
+                html = out / "result.html"
+                args = ["--input", str(path), "--folder", str(out), "--out", str(html)]
+                with patch("team_dashboard.root_dir", return_value=self.root), patch("builtins.print"):
+                    board.main(args)
+                    with self.assertRaises(FileExistsError):
+                        board.main(args)
+                self.assertEqual(html.read_text(encoding="utf-8"), text)
+                data = team_inputs.load(path)
+                details = team_notes.restore(self.root, data["report"])
+                data["report"]["rows"]["S01"]["name"] = "<img src=x>"
+                text = board.render(data, cases, plan, report, details)
+                self.assertIn("&lt;img src=x&gt;", text)
+                self.assertNotIn("<img", text)
+                data["report"]["source"] = "other"
+                with self.assertRaises(ValueError):
+                    team_notes.restore(self.root, data["report"])
