@@ -4,42 +4,36 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from pathlib import Path
 
-from swing.dividends import unique
-from swing.forward import JST, calendar_window, digest
-from trial_audit import ISSUES, inspect
+from swing.forward import JST, calendar_window
+from trial_audit import ISSUES, inspect, pending_status, read_attempt
 from trial_feed import checked
 
 
-def attempt(path, day, now, expected):
-    log = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
-    started = datetime.fromisoformat(log["started"])
-    if started.tzinfo is None or started > now:
-        raise ValueError("記録時刻が不正です")
-    local = started.astimezone(JST)
-    if (local.date().isoformat() != day or local.strftime("%Y-%m-%d_%H%M%S_%f") != path.stem
-            or local.time() < time(15, 30) or type(log["completed"]) is not bool):
-        raise ValueError("対象日の実行記録が不正です")
-    if log["completed"]:
-        if "error" in log or digest(log["result"]) != digest(expected):
-            raise ValueError("当日の完了記録と必要日数が一致しません")
-        return local, "complete"
-    if "error" in log:
-        return local, "failed"
-    if "result" in log:
-        return local, "incomplete"
-    return local, "running" if now - started < timedelta(minutes=15) else "stalled"
+def slot_history(attempts, day, now):
+    """開始時刻で区分し、同じ時間帯の再実行も順番どおりに残す。"""
+    slots = {"16:30": [], "20:30": [], "other": []}
+    for started, state in attempts:
+        clock = started.time()
+        key = clock.strftime("%H:30") if clock.hour in (16, 20) and 30 <= clock.minute < 45 else "other"
+        slots[key].append(state)
+    for hour in (16, 20):
+        key = f"{hour}:30"
+        if not slots[key]:
+            waiting = day == now.date().isoformat() and now.time() < time(hour, 45)
+            slots[key].append("pending" if waiting else "absent")
+    return slots
 
 
 def daily(root, day, now, expected, saved, complete_possible):
     files = sorted((root / "logs").glob(day + "_*.json"))
     try:
-        attempts = [attempt(path, day, now, expected) for path in files]
+        attempts = [read_attempt(path, day, now, expected) for path in files]
     except (OSError, TypeError, ValueError, KeyError, OverflowError):
-        return dict(date=day, status="invalid", attempt="invalid", saved=saved)
-    last = attempts[-1][1] if attempts else "absent"
+        return dict(date=day, status="invalid", attempt="invalid", saved=saved, slots=None)
+    started, last = attempts[-1] if attempts else (None, "absent")
     successes = [i for i, (_, state) in enumerate(attempts) if state == "complete"]
     if successes and not complete_possible:
         status = "invalid"
@@ -53,11 +47,12 @@ def daily(root, day, now, expected, saved, complete_possible):
             status = "late_success"
         else:
             status = "first_success"
-    elif day == now.date().isoformat() and now.time() < time(20, 45) and not saved:
+    elif day == now.date().isoformat() and not saved and pending_status(now, started) != "missing":
         status = "pending"
     else:
         status = "unconfirmed" if saved else "missing"
-    return dict(date=day, status=status, attempt=last, saved=saved)
+    return dict(date=day, status=status, attempt=last, saved=saved,
+                slots=slot_history(attempts, day, now))
 
 
 def recovery(days, current, counts, now):

@@ -10,6 +10,7 @@ from pathlib import Path
 from forward_intake import append_sessions, load_trial, stored_sessions
 from swing.backtest import BENCHMARK_CODE
 from swing.compare import WIDTH, portfolios
+from swing.dividends import unique
 from swing.forward import JST, digest, fingerprints
 from swing.loss_study import market_gate
 from trial_feed import checked
@@ -19,7 +20,7 @@ MESSAGES = {
     "before_start": "対象となる引け後の営業日はまだありません。",
     "checking": "実行中の記録があります。完了後に点検してください。",
     "waiting": "初回の取得を待っています。",
-    "retry_pending": "当日の再試行枠が残っています。",
+    "retry_pending": "当日の再試行またはその実行記録を待っています。",
     "missing": "日足が不足しています。PCの稼働とRSSの接続を確認してください。",
     "unconfirmed": "日足はありますが完了記録が一致しません。実行記録を確認してください。",
     "unscored": "最終日までの日足がそろい、採点記録がありません。最終処理を確認してください。",
@@ -30,29 +31,42 @@ MESSAGES = {
 ISSUES = {"missing", "unconfirmed", "unscored", "invalid"}
 
 
+def read_attempt(path, day, now, expected):
+    log = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    started = datetime.fromisoformat(log["started"])
+    if started.tzinfo is None or started > now:
+        raise ValueError("記録時刻が不正です")
+    local = started.astimezone(JST)
+    if (local.date().isoformat() != day or local.strftime("%Y-%m-%d_%H%M%S_%f") != path.stem
+            or local.time() < time(15, 30) or type(log["completed"]) is not bool):
+        raise ValueError("対象日の実行記録が不正です")
+    if log["completed"]:
+        if "error" in log or digest(log["result"]) != digest(expected):
+            raise ValueError("当日の完了記録と必要日数が一致しません")
+        return local, "complete"
+    if "error" in log:
+        return local, "failed"
+    if "result" in log:
+        return local, "incomplete"
+    return local, "running" if now - started < timedelta(minutes=15) else "stalled"
+
+
 def latest_attempt(root, day, now, expected):
     files = sorted((root / "logs").glob(day + "_*.json"))
     if not files:
-        return "absent"
-    path = files[-1]
+        return None, "absent"
     try:
-        log = json.loads(path.read_text(encoding="utf-8"))
-        started = datetime.fromisoformat(log["started"])
-        if (started.tzinfo is None or started > now or
-                started.astimezone(JST).strftime("%Y-%m-%d_%H%M%S_%f") != path.stem
-                or type(log["completed"]) is not bool):
-            return "invalid"
-        if not log["completed"]:
-            if "error" in log:
-                return "failed"
-            if "result" in log:
-                return "incomplete"
-            return "running" if now - started < timedelta(minutes=15) else "stalled"
-        if "error" in log or digest(log["result"]) != digest(expected):
-            return "invalid"
-        return "complete"
+        return read_attempt(files[-1], day, now, expected)
     except (OSError, KeyError, TypeError, ValueError, OverflowError):
-        return "invalid"
+        return None, "invalid"
+
+
+def pending_status(now, started):
+    """当日分が未保存で、実行中の記録がない場合の待機状態。"""
+    for hour, status in ((16, "waiting"), (20, "retry_pending")):
+        if now.time() < time(hour, 45) and (started is None or started.time() < time(hour, 30)):
+            return status
+    return "missing"
 
 
 def verify_score(root, plan, days, due, market, missing):
@@ -94,16 +108,15 @@ def inspect(root, plan_sha, calendar_sha, now):
     result = dict(**progress, day=day, first=days[0], symbols=len(market), candidates=None, attempt=None)
     if not day:
         return dict(result, status="before_start")
-    attempt = latest_attempt(root, day, now, progress)
+    started, attempt = latest_attempt(root, day, now, progress)
     result["attempt"] = attempt
     if attempt == "running":
         return dict(result, status="checking")
     if missing:
         if attempt in ("complete", "invalid"):
             return dict(result, status="invalid")
-        if missing == [now.date().isoformat()] and now.time() < time(20, 45):
-            status = "waiting" if now.time() < time(16, 45) else "retry_pending"
-            return dict(result, status=status)
+        if missing == [now.date().isoformat()]:
+            return dict(result, status=pending_status(now, started))
         return dict(result, status="missing")
     if due == days and not scored:
         return dict(result, status="unscored")
