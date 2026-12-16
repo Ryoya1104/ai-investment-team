@@ -111,3 +111,16 @@ python team_risk_probe.py --input $inputFile --out $run --limit 0
 python team_history_risk.py --as-of $day --folder $past --codex $cli --limit 42
 python team_history_risk.py --as-of $day --folder $past --limit 0
 ```
+
+## 対話の比較対象も先に固定する場合
+
+手元の初回登録と同じ会社が対象です。9段階とリスクの表示範囲の検査がそろっている場合、翌営業日の9時になる前に追加で登録できます。初回登録の評価・会社・時刻は変わりません。登録に新しい推論や価格取得はありません。
+
+```powershell
+python team_controls.py --input $inputFile --folder $run --peer-model $peer --register
+python team_controls.py --input $inputFile --folder $run --peer-model $peer --check
+$page = Join-Path $folder ('controls-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.html')
+python team_dashboard.py --input $inputFile --folder $run --repeat --extended --peer-model $peer --prior --quality --prices --risk-probe --controls --out $page
+```
+
+主な比較は5営業日目。1・20営業日目も併記します。全候補と比較の両側がそろっている日のみ差を確認できます。「支持を維持」はもとの強気の仮説に対する判断です。株価上昇への投票として扱いません。
