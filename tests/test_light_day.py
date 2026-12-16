@@ -34,6 +34,7 @@ class LightTest(unittest.TestCase):
             old = sorted((self.root / "bars").glob("*.json"))[0]
             data = json.loads(old.read_text(encoding="utf8"))
             data["rows"][0]["AdjFactor"] = 0.5
+            data["rows"][0]["ExRT"] = "1"
             old.write_text(json.dumps(data), encoding="utf8")
             with self.assertRaisesRegex(ValueError, "既存の記録"):
                 self.collect()
@@ -91,6 +92,49 @@ class LightTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "日付が変わり"):
             self.collect(lambda: next(times))
         self.assertFalse((self.root / "research").exists())
+
+    def test_rights_change_price_only_even_between_splits(self):
+        def bar(day, factor, event):
+            return light.checked_bar(dict(Date=f"2026-12-{day:02}", Code="11110", O=1000, H=1000,
+                                          L=1000, C=1000, Vo=1000, Va=1000000,
+                                          AdjFactor=factor, ExRT=event))
+
+        def adjusted(*bars):
+            return light.group_by_code(bars)["11110"]
+
+        first, rights = bar(1, 1, None), bar(3, 0.8, "3")
+        before = adjusted(first, rights)[0]
+        self.assertEqual((before.ac, before.av), (800, 1000))
+        mixed = adjusted(first, bar(2, 0.5, "1"), rights, bar(4, 2, "2"))
+        self.assertEqual([(b.ac, b.av) for b in mixed],
+                         [(800, 1000), (1600, 500), (2000, 500), (1000, 1000)])
+        self.assertEqual(adjusted(*mixed), mixed)
+        for invalid in ("9", None, 3):
+            with self.assertRaisesRegex(ValueError, "権利落種類"):
+                bar(5, 0.8, invalid)
+
+    def test_diagnose_missing_and_empty_when_coverage_blocks(self):
+        days = sorted(self.client.dates)[:4]
+
+        def gaps(path, params):
+            rows = self.get(path, params)
+            if path.endswith("daily") and params["date"] in days:
+                index = days.index(params["date"])
+                if index == 0:
+                    rows.pop(0)
+                else:
+                    rows[index].update(dict.fromkeys(light.FIELDS))
+            return rows
+
+        with patch.object(self.client, "_get", side_effect=gaps):
+            with self.assertRaisesRegex(ValueError, "27/31"):
+                self.collect()
+        report = json.loads((self.root / "coverage" / f"{self.day}.json").read_text(encoding="utf8"))
+        self.assertEqual(report["gaps"][days[0]], {"absent": ["10000"], "no_trade": []})
+        self.assertEqual(report["gaps"][days[1]], {"absent": [], "no_trade": [list(self.client.market)[1]]})
+        self.assertFalse((self.root / "research").exists())
+        master = self.root / "master" / f"{self.day}.json"
+        self.assertEqual(report["master_sha256"], light.hashlib.sha256(master.read_bytes()).hexdigest())
 
     def test_missing_key(self):
         with patch.dict(os.environ, {"JQUANTS_API_KEY": ""}), patch("light_day.JQuantsClient") as client:
