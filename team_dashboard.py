@@ -11,6 +11,7 @@ import light_team_check
 from light_windows import root_dir
 import team_comparison_view as comparison_view
 import team_cross
+import team_controls
 from team_elements import evidence, priority_text, table, tag
 import team_exchange as ex
 import team_forward
@@ -363,7 +364,9 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
     </main></body></html>"""
 
 
-def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices=False, quality=False, prior=False, risk_probe=False):
+def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices=False, quality=False, prior=False, risk_probe=False, controls=False):
+    if controls and not (prices and quality and risk_probe and peer_model):
+        raise ValueError("追加検査の事前登録の表示には価格・統括の対照・リスクの比較が必要です")
     if prior and not peer_model:
         raise ValueError("弱気役の再検査には比較先のモデル名が必要です")
     if quality and not peer_model:
@@ -402,8 +405,15 @@ def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices
     visibility = None
     if risk_probe:
         visibility, _ = team_risk_probe.conduct(folder, plan, plan, cases, result)
-    outcomes = (team_price_view.build(root, team_forward.ledger_path(), source, plan, result, datetime.now(JST))
-                if prices else "")
+    outcomes = ""
+    if prices:
+        ledger = team_forward.ledger_path()
+        fixed = None
+        if controls:
+            reg = team_forward.load(ledger / (source["date"] + ".json"))
+            record = team_controls.prepare(reg, result, audit["synthesis"], visibility, peer_model)
+            fixed, _ = team_controls.register(ledger, reg, record)
+        outcomes = team_price_view.build(root, ledger, source, plan, result, datetime.now(JST), controls=fixed)
     return render(source, cases, plan, result, details, repeated, extra, comparison, outcomes, audit, prior_result, visibility)
 
 
@@ -417,6 +427,7 @@ def main(argv=None):
     parser.add_argument("--risk-probe", action="store_true", help="リスクと統括の事前情報を伏せた場合を比較")
     parser.add_argument("--prior", action="store_true", help="弱気役の初回判定と応答の表示を対照")
     parser.add_argument("--quality", action="store_true", help="事実確認と統括の対照。比較先モデルの指定が必要")
+    parser.add_argument("--controls", action="store_true", help="追加検査の事前登録と価格比較も表示")
     parser.add_argument("--prices", action="store_true", help="初回の事前登録を照合し、後日の価格比較を別に表示")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -424,7 +435,8 @@ def main(argv=None):
     if args.out.suffix.lower() != ".html":
         parser.error("新しいHTMLファイルを指定してください")
     html = build(root_dir(), args.input, args.folder, args.repeat, extended=args.extended,
-                 peer_model=args.peer_model, prices=args.prices, quality=args.quality, prior=args.prior, risk_probe=args.risk_probe)
+                 peer_model=args.peer_model, prices=args.prices, quality=args.quality, prior=args.prior, risk_probe=args.risk_probe,
+                 controls=args.controls)
     with args.out.open("x", encoding="utf-8") as stream:
         stream.write(html)
     print("研究用の確認画面を保存しました。AIの新規呼び出し 0回")

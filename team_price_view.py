@@ -6,6 +6,7 @@ from html import escape as esc
 from swing.forward import digest
 from team_elements import priority_text, table
 import team_exchange as ex
+import team_controls_view
 import team_forward
 import team_hypotheses
 import team_prices
@@ -77,7 +78,7 @@ def hypotheses(base, rows, observations):
     業績の確認は別途必要です。これは議論を見直すための条件で、売買指示ではありません。</small>"""
 
 
-def section(registration, timeline, rows, now, observations=None):
+def section(registration, timeline, rows, now, observations=None, controls=None):
     base = registration["initial"]
     frozen = team_forward.stamp(registration["frozen_at"])
     first = registration["scheduled"][0]
@@ -104,10 +105,11 @@ def section(registration, timeline, rows, now, observations=None):
     <small>単純平均で比較し、資料が欠けた集団は平均を出しません。優先なしは未選択です。
     配当・分配金、手数料、値滑りを含まず、実現損益は計算していません。
     この欄の株価は当初の議論には渡していません。記載した確認時刻の記録です。</small>
-    {hypotheses(base, rows, observations) if observations is not None else ""}</section>"""
+    {hypotheses(base, rows, observations) if observations is not None else ""}
+    {team_controls_view.block(registration, controls, timeline, rows) if controls else ""}</section>"""
 
 
-def build(root, ledger, source, plan, result, now):
+def build(root, ledger, source, plan, result, now, *, controls=None):
     observations = {}
 
     def collect(reg, horizon, market):
@@ -118,4 +120,4 @@ def build(root, ledger, source, plan, result, now):
     claims = {k: row["強気"] for k, row in result["comparison"]["rows"].items()}
     if claims != {k: row["claim"] for k, row in reg["initial"]["rows"].items()}:
         raise ValueError("事前に固定した強気の主張が一致しません")
-    return section(reg, timeline, source["report"]["rows"], now, observations)
+    return section(reg, timeline, source["report"]["rows"], now, observations, controls)
