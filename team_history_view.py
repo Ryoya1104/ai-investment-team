@@ -17,6 +17,8 @@ import team_history as history
 import team_history_claims
 import team_history_claim_view as hypotheses
 import team_history_prior
+import team_history_risk
+import team_risk_view
 import team_prior_view
 import team_history_score as scoring
 from team_inputs import private_folder
@@ -350,7 +352,7 @@ def method(series, reports):
     <small>集計の指紋　{esc(series["checksum"][:16])}</small></details></section>"""
 
 
-def render(source, series, reports, prior=None, claims=None):
+def render(source, series, reports, prior=None, claims=None, visibility=None):
     days = list(source["packets"])
     runs = series["runs"]
     base = runs["original"]
@@ -367,6 +369,13 @@ def render(source, series, reports, prior=None, claims=None):
         samples = [(d, prior[d], source["packets"][d]["rows"]) for d in days]
         study = team_prior_view.block(samples, history.MODELS[1], historical=True)
         prior_link = '<a href="#prior">前の答えの影響</a>'
+    risk, risk_link = "", ""
+    if visibility is not None:
+        if set(visibility) != set(days):
+            raise ValueError("リスクと統括の検査に不足があります")
+        samples = [(d, visibility[d], source["packets"][d]["rows"]) for d in days]
+        risk = team_risk_view.block(samples, *history.MODELS, historical=True)
+        risk_link = '<a href="#visibility">先に意見を読んだ影響</a>'
     css = Path(__file__).with_name("team_dashboard.css").read_text(encoding="utf-8")
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -375,14 +384,14 @@ def render(source, series, reports, prior=None, claims=None):
     <body><main id="top"><header><div class="brand"><i class="mark"></i>AUTOVEST</div>
     <small>AI投資チーム　／　過去の日足を使った個人用の研究記録</small></header>
     <nav><a href="#original">初回試験</a><a href="#guarded">補助試験</a>
-    {prior_link}<a href="#daily">日別の会社と議論</a><a href="#method">条件と限界</a></nav>
+    {prior_link}{risk_link}<a href="#daily">日別の会社と議論</a><a href="#method">条件と限界</a></nav>
     <section class="hero"><div class="kicker">{esc(days[0])} 〜 {esc(days[-1])}　｜　対象日 {len(days)}日</div>
     <h1>議論で追跡する会社は変わったか</h1>
     <p>初回試験で、翌営業日の始値から5営業日目の終値までを比べました。{summary(base)}</p>
     <div class="scores">{numbers(base)}</div></section>
     <aside class="notice"><b>これは過去の価格の比較です。</b> 追跡は観察を続ける評価です。売買の操作は不要です。
     補助試験は初回の回答で見つかった逆張りの誤りを調べるため、同じ全日程で実施しました。</aside>
-    {results}{study}<section class="box" id="daily"><h2>日別の会社と議論</h2><nav>{menu}</nav>
+    {results}{study}{risk}<section class="box" id="daily"><h2>日別の会社と議論</h2><nav>{menu}</nav>
     <p>各社の欄は単独から統括への評価の変化です。見方が同じなら1回だけ表示します。
     各日の詳細では、強気の仮説と、観測だけのときから対話を加えたときへの統括の変化も確認できます。</p></section>
     {cards}{method(series, reports)}
@@ -394,6 +403,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--as-of", type=date.fromisoformat, required=True)
     parser.add_argument("--folder", type=Path, required=True)
+    parser.add_argument("--risk-probe", action="store_true", help="初回のリスク担当と統括の表示範囲の違いを検討")
     parser.add_argument("--claims", action="store_true", help="強気の根拠を見直す条件と株価の変化を併記")
     parser.add_argument("--prior", action="store_true", help="初回試験の弱気役で初回判定と応答の表示を対照")
     parser.add_argument("--out", type=Path, required=True)
@@ -410,7 +420,8 @@ def main(argv=None):
     else:
         series, reports = scoring.evaluate(root, folder, source)
     prior = team_history_prior.evaluate(folder, source)[0] if args.prior else None
-    html = render(source, series, reports, prior, claims)
+    risk = team_history_risk.evaluate(folder, source)[0] if args.risk_probe else None
+    html = render(source, series, reports, prior, claims, risk)
     with args.out.open("x", encoding="utf-8") as stream:
         stream.write(html)
     print("初回と補助試験の比較を保存しました。追加のモデル依頼なし")
