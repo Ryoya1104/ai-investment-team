@@ -94,3 +94,76 @@ class HistoryTrialTest(unittest.TestCase):
         self.assertEqual(trial.conduct(self.root, self.data, self.settings, 1, self.answer,
                                        through=self.days[0]), (bad, 0))
         self.assertFalse(self.calls)
+
+    def test_guard_reuses_only_the_same_requests_after_seal(self):
+        first, _ = trial.conduct(self.root, self.data, self.settings, 154, self.answer)
+        with self.assertRaises(ValueError):
+            trial.conduct(self.root, self.data, self.settings, 154, self.answer, guarded=True)
+        trial.conduct(self.root, self.data, seal=True)
+        with self.assertRaises(ValueError):
+            trial.conduct(self.root, self.data, dict(cli="other"), 154, self.answer, guarded=True)
+        with patch("subprocess.run", side_effect=AssertionError):
+            after, n = trial.conduct(self.root, self.data, self.settings, 1, self.answer, guarded=True)
+        self.assertEqual((n, len(after), len(self.calls)), (0, 7, 132))
+        self.assertEqual(trial.counts(after), {"original": 0, "peer": 0})
+        for day, report in after.items():
+            self.assertEqual(report["state"], first[day]["state"])
+            self.assertEqual(report["logs"], [])
+            self.assertEqual(report["automatic"], [] if day == self.days[2] else ["S01"])
+            expected = [l for l in first[day]["logs"] if l["name"] != "rebound"]
+            self.assertEqual(report["reused"], expected)
+        with self.assertRaises(ValueError):
+            trial.verified_results(self.root, self.data, guarded=True)
+        self.assertEqual(trial.conduct(self.root, self.data, guarded=True, seal=True), (after, 0))
+        self.assertEqual(trial.verified_results(self.root, self.data), first)
+        self.assertEqual(trial.verified_results(self.root, self.data, guarded=True), after)
+        with self.assertRaises(ValueError):
+            trial.conduct(self.root, self.data, self.settings, 1, self.answer, guarded=True)
+        next(self.root.glob("sessions/**/calls/single/*.json")).unlink()
+        with self.assertRaises(ValueError):
+            trial.verified_results(self.root, self.data, guarded=True)
+
+    def test_guard_asks_only_changed_and_unrun_questions(self):
+        import json
+        rows = self.data["packets"][self.days[0]]["rows"]
+        rows["S02"] = deepcopy(rows["S01"])
+        rows["S02"]["research"]["signals"]["R1"] = 1
+
+        def invalid(data):
+            for v in data.values():
+                v.update(見方="支持材料", 根拠="R2")
+            return json.dumps(data)
+
+        self.script = Script(dict(rebound=invalid))
+        first, _ = trial.conduct(self.root, self.data, self.settings, 154, self.answer)
+        trial.conduct(self.root, self.data, seal=True)
+        self.calls.clear()
+        part, n = trial.conduct(self.root, self.data, self.settings, 1, self.answer, guarded=True)
+        self.assertEqual(n, 1)
+        self.assertEqual(self.calls[0][1]["name"], "rebound")
+        self.assertNotIn("S01", self.calls[0][1]["prompt"])
+        self.assertNotIn("protocol", part[self.days[0]])
+        after, added = trial.conduct(self.root, self.data, self.settings, 153, self.answer, guarded=True)
+        self.assertEqual(n + added, len(self.calls))
+        self.assertEqual(sum(trial.counts(after).values()), len(self.calls))
+        self.assertFalse(any(job["name"] in ("single", "trend", "breakout") for _, job in self.calls))
+        for day, report in after.items():
+            if day == self.days[2]:
+                continue
+            self.assertEqual(first[day]["state"], "held")
+            self.assertEqual(report["state"], "complete")
+            self.assertEqual({log["name"] for log in report["reused"]}, {"single", "trend", "breakout"})
+            self.assertEqual(report["automatic"], ["S01"])
+        trial.conduct(self.root, self.data, guarded=True, seal=True)
+        self.assertEqual(trial.verified_results(self.root, self.data), first)
+
+    def test_guard_never_retries_prior_runner_errors(self):
+        def fail(*args):
+            raise RuntimeError()
+        for _ in range(7):
+            trial.conduct(self.root, self.data, self.settings, 154, fail)
+        trial.conduct(self.root, self.data, seal=True)
+        result, n = trial.conduct(self.root, self.data, self.settings, 154, self.answer, guarded=True)
+        self.assertEqual((len(result), n), (7, 0))
+        self.assertTrue(result[self.days[0]]["failure"]["prior"])
+        self.assertEqual(trial.counts(result), {"original": 0, "peer": 0})
