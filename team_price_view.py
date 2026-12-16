@@ -111,7 +111,7 @@ def section(registration, timeline, rows, now, observations=None, controls=None,
     {team_controls_view.block(registration, controls, timeline, rows) if controls else ""}</section>"""
 
 
-def build(root, ledger, source, plan, result, now, *, controls=None, issues=None):
+def report(root, ledger, source, plan, result, now, *, controls=None, issues=None):
     observations, paths = {}, {}
 
     def collect(reg, horizon, market):
@@ -124,4 +124,8 @@ def build(root, ledger, source, plan, result, now, *, controls=None, issues=None
     claims = {k: row["強気"] for k, row in result["comparison"]["rows"].items()}
     if claims != {k: row["claim"] for k, row in reg["initial"]["rows"].items()}:
         raise ValueError("事前に固定した強気の主張が一致しません")
-    return section(reg, timeline, source["report"]["rows"], now, observations, controls, issues, paths)
+    return section(reg, timeline, source["report"]["rows"], now, observations, controls, issues, paths), timeline
+
+
+def build(root, ledger, source, plan, result, now, *, controls=None, issues=None):
+    return report(root, ledger, source, plan, result, now, controls=controls, issues=issues)[0]

@@ -11,6 +11,10 @@ h1,h2,h3,h4,p{margin:0}
 h1{font-size:clamp(23px,3vw,32px);letter-spacing:.02em;line-height:1.35}
 h2{font-size:21px;line-height:1.45}
 h3{font-size:17px}
+#brief{padding-top:18px;padding-bottom:16px}
+#brief dl{margin-bottom:0;font-size:15px;align-items:baseline}
+#brief dt{font-weight:700;color:var(--teal)}
+#brief dd{padding-bottom:6px}
 #prices h3{margin-top:22px}
 p+p{margin-top:6px}
 a{color:var(--teal);text-underline-offset:4px}
