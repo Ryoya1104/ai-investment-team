@@ -549,3 +549,26 @@ python team_focus_trial_view.py --from-month $fromMonth --as-of $asOf --folder $
 ```
 
 比較が終わってから新しい個人用のファイル名で保存します。再生に追加依頼はありません。初回の強気の見直しと全ての懸念を別欄に残し、4回答で重い懸念とされた回数と、先に調べたいとされた回数を併記します。確認先の違いが減っても、懸念についての違いが増えたり、追加の根拠がないまま留保していた項目が選択に変わったりすることがあります。月初の事後検証は当時の予測ではありません。
+
+### 東証の監理・整理指定を後から点検する
+
+日足の欠測を調べる過程で、決算や株価から判断できない上場に関する指定の履歴が必要になりました。過去のモデル入力に後取得の情報を入れると判断時点と混ざるため、[東証の指定履歴](https://www.jpx.co.jp/listing/market-alerts/supervision/01.html)を元の選定とは分けて検査します。[現在の指定状況](https://www.jpx.co.jp/listing/market-alerts/supervision/index.html)に残っていない会社もあるため、対象日の判断に現在の一覧を使いません。資料は個人用フォルダに置きます。
+
+取得環境で個人用の空の `$jpx` フォルダに、当年から過去4年の指定履歴を同日中に保存します。既に保存した分は上書きせず、後日更新分は別のフォルダに置きます。日付は日本時間です。以下は日本時間設定のWindowsでの例です。
+
+```powershell
+$base = 'https://www.jpx.co.jp/listing/market-alerts/supervision/'
+foreach ($name in '01.html','01-archives-01.html','01-archives-02.html','01-archives-03.html','01-archives-04.html') {
+    $file = Join-Path $jpx $name
+    if ((Test-Path -LiteralPath $file) -or (Test-Path -LiteralPath "$file.json")) { throw '新しい取得先を指定してください' }
+    Invoke-WebRequest -Uri ($base + $name) -OutFile $file -MaximumRedirection 0 -ErrorAction Stop
+    $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+    $meta = @{url=$base+$name;time=[DateTimeOffset]::Now.ToString('o');sha256=$hash}
+    [IO.File]::WriteAllText("$file.json", ($meta | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+}
+python team_designations.py --history (Join-Path $monthly "history/$asOf.json") --archive $jpx --folder $checks --save
+python team_designations.py --history (Join-Path $past "history/$asOf.json") --archive $jpx --folder $checks --save
+python team_designations.py --input $inputFile --archive $jpx --folder $checks --save
+```
+
+`--save` を外すと記録と照合します。対象は取得の前日まで。元の資料に照合済みの実測は事前登録の銘柄対応を使用します。コードに対応する指定年月日・解除年月日を候補日まで照合し、同日の指定や解除は時刻不明とします。指定や解除の後日の訂正、履歴の範囲外の指定、コードの再利用をすべて検出できるわけではありません。整理指定はその履歴を示すだけで、現在の上場・取引の可否を意味しません。取得先・年・指紋で取り違えを調べますが、当時の受信を証明するものではありません。備考、最近の状態や将来の解除情報を当初の議論へ渡しません。
