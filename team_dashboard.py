@@ -101,7 +101,8 @@ def evidence_rows(case, row):
     for role, title in ROLES.items():
         answer = row["専門"].get(role)
         if answer:
-            rows.append([title, answer["見方"], evidence(case, answer["根拠"])])
+            status = "機械保留" if role == "rebound" and case.get("defer_rebound") else answer["見方"]
+            rows.append([title, status, evidence(case, answer["根拠"])])
         else:
             rows.append([title, "資料保留", GAPS[case["missing"][role]]])
     return table(["担当", "見方", "選択した根拠・保留の理由"], rows)

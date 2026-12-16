@@ -132,7 +132,7 @@ class CheckTest(unittest.TestCase):
             self.assertEqual(team_inputs.freeze(self.root, out, budget, self.day), path)
             data = team_inputs.load(path)
             self.assertEqual(data["report"]["model_calls"], 0)
-            self.assertEqual(data["version"], 2)
+            self.assertEqual(data["version"], 3)
             legacy = dict(data, version=1)
             line = json.dumps(dict(legacy, checksum=digest(legacy)), ensure_ascii=False, indent=2)
             path.write_text(line, encoding="utf-8")
