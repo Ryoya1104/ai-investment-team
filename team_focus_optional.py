@@ -115,6 +115,25 @@ def conduct(root, packets, settings, limit=0, runner=None, through=None, progres
                      instructions=OPTIONAL, per_day=LIMIT, experiment=study)
 
 
+def verify(folder, packets, settings, source):
+    results, n = conduct(folder, packets, settings)
+    if n or set(results) != set(packets) or set(packets) != set(source["packets"]):
+        raise ValueError("期間内の追加記録が不足しています")
+    for day, (plan, data) in packets.items():
+        result = results[day]
+        if not data and result["state"] == "not_applicable":
+            continue
+        if not data or result["state"] != "complete":
+            raise ValueError("未完了の比較は表示できません")
+        saved = read(folder / day / "optional" / "result" / (day+".json"))
+        if (saved != dict(result, checksum=digest(result)) or saved["protocol"] != digest(plan)
+                or len(saved["logs"]) != LIMIT):
+            raise ValueError("保存した比較と異なります")
+        if not result["rows"].keys() <= source["packets"][day]["rows"].keys():
+            raise ValueError("当初の会社と異なります")
+    return results
+
+
 def main(argv=None):
     return trial.execute(argv, __doc__, inputs, conduct, LIMIT, summarize)
 

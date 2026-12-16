@@ -6,8 +6,6 @@ from collections import Counter
 from html import escape as esc
 from pathlib import Path
 
-from earnings_study import read
-from swing.forward import digest
 from team_elements import table, tag
 import team_focus_optional as study
 import team_focus_trial as trial
@@ -17,24 +15,6 @@ TITLES = dict(original="当初", repeat="同文の反復", separate="両方を�
 CHANGES = ("stayed_held", "selected", "kept", "dropped", "other", "unstable")
 VIEWS = ("A 通常順", "A 逆順", "B 通常順", "B 逆順")
 
-
-def verify(folder, packets, settings, source):
-    results, n = study.conduct(folder, packets, settings)
-    if n or set(results) != set(packets) or set(packets) != set(source["packets"]):
-        raise ValueError("期間内の追加記録が不足しています")
-    for day, (plan, data) in packets.items():
-        result = results[day]
-        if not data and result["state"] == "not_applicable":
-            continue
-        if not data or result["state"] != "complete":
-            raise ValueError("未完了の比較は表示できません")
-        saved = read(folder / day / "optional" / "result" / (day+".json"))
-        if (saved != dict(result, checksum=digest(result)) or saved["protocol"] != digest(plan)
-                or len(saved["logs"]) != study.LIMIT):
-            raise ValueError("保存した比較と異なります")
-        if not result["rows"].keys() <= source["packets"][day]["rows"].keys():
-            raise ValueError("当初の会社と異なります")
-    return results
 
 
 def counts(row):
@@ -187,7 +167,7 @@ def main(argv=None):
     if args.out.suffix.lower() != ".html" or args.out.exists():
         parser.error("新しいHTMLファイルを指定してください")
     folder, packets, settings, source = study.inputs(args)
-    results = verify(folder, packets, settings, source)
+    results = study.verify(folder, packets, settings, source)
     kind = "live" if args.input else "filing" if args.archive else "chart"
     html = render(packets, results, source, kind)
     with args.out.open("x", encoding="utf-8") as dst:
