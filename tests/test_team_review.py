@@ -10,6 +10,7 @@ from unittest.mock import patch
 import light_brief
 import light_study
 import team_review
+import team_report
 from team_trial import Session
 from tests.test_team_debate import fixture
 
@@ -111,6 +112,28 @@ class ReviewTest(unittest.TestCase):
             self.assertEqual(report["lead"]["priority"], "全件見送り")
             self.assertEqual(team_review.run(self.root, args), (report, 0))
             self.assertTrue(list((args.out / "review").glob("*.json")))
+            with patch("local_analyst.infer", side_effect=AssertionError), patch("urllib.request.urlopen") as network:
+                record = team_report.replay(args.out)
+                self.assertEqual(record, report)
+                text = team_report.render(record)
+                for word in ("統括判断　全件見送り", "前年同期の資料不足", "強気の再応答", "同じ資料",
+                             "18件", "仮の投資額", "反落の可能性", "逆張り（研究）"):
+                    self.assertIn(word, text)
+                network.assert_not_called()
             args.capital = 500000
             with self.assertRaises(ValueError):
                 team_review.run(self.root, args)
+            path = next((args.out / "responses" / "S01-bear-1" / "request").glob("*.json"))
+            path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                team_report.replay(args.out)
+            self.assertFalse(path.exists())
+
+    def test_omitted_and_excluded_are_not_reported_as_reviewed(self):
+        data = self.trial(fixture, budget=replace(self.budget, positions=0))
+        data.update(model="test<script>", calls=[])
+        text = team_report.render(data)
+        self.assertIn("統括の対象なし", text)
+        self.assertIn("保有枠なし", text)
+        self.assertNotIn("リスク担当　", text)
+        self.assertNotIn("<script>", text)

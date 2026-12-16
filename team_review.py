@@ -14,7 +14,6 @@ from swing.forward import JST, digest
 from swing.indicators import sma
 from swing.lead import LeadParams, exit_values
 from swing.order_slip import make_slip
-from swing.record_store import save_once
 from swing.sizing import SizingParams
 
 
@@ -154,8 +153,12 @@ def review(brief, series, schedules, budget, call):
 
 def run(root, args):
     session = team_trial.local_session(root, args.out, args.engine, args.weights, args.limit)
-    day = session.day
     budget = Budget(args.capital, args.risk_pct, args.positions, args.earnings_days)
+    return assemble(root, session, budget)
+
+
+def assemble(root, session, budget):
+    day = session.day
     audit, coverage, sha = light_study.inputs(root, day)
     market, _ = light_study.market(root, day, audit, coverage)
     study = light_study.read_saved(root, day, sha)
@@ -167,14 +170,16 @@ def run(root, args):
     settings = dict(date=day, session=digest(session.plan), labels=study["labels"], budget=asdict(budget),
                     lead=asdict(LeadParams()), lot=SizingParams().lot,
                     fictional_dates={k: v.isoformat() for k, v in schedules.items()})
-    save_once(args.out / "risk-plan", day, settings, indent=2)
+    session.pin(session.out / "risk-plan", settings)
     result = review(session.brief, series, schedules, budget, session)
     result.update(plan_sha256=digest(settings), model=session.plan["model"],
                   calls=[{k: v for k, v in log.items() if k != "fresh"} for log in session.calls])
     if all(c["status"] == "completed" for c in session.calls) and all(
             r["status"] != "incomplete" and r["rebound"]["status"] == "answered"
             for r in result["candidates"].values()) and result["lead"]["status"] in ("answered", "no_eligible"):
-        save_once(args.out / "review", day, dict(result, checksum=digest(result)), indent=2)
+        session.pin(session.out / "review", dict(result, checksum=digest(result)))
+    elif session.runner is None:
+        raise ValueError("完了していない試験のためレポートは作れません")
     return result, sum(c["fresh"] for c in session.calls)
 
 

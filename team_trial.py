@@ -6,6 +6,7 @@ import json
 import tempfile
 from pathlib import Path
 
+from earnings_study import read
 import light_brief
 import local_analyst
 import model_calls
@@ -27,14 +28,21 @@ class Session:
         self.plan = dict(date=self.day, model=model, settings=settings, stage="synthetic_team",
                          cutoff=brief["packet"]["inputs"]["decision_time"], input_sha256=brief["input_sha256"],
                          on_failure="hold", attempts=1)
-        save_once(out / "plan", self.day, self.plan, indent=2)
+        self.pin(out / "plan", self.plan)
+
+    def pin(self, folder, record):
+        if self.runner is None:
+            if self.limit or digest(read(folder / f"{self.day}.json")) != digest(record):
+                raise ValueError("保存済みの試験条件または結果に違いがあります")
+        else:
+            save_once(folder, self.day, record, indent=2)
 
     def __call__(self, job):
         name = job["label"] + "-" + job["role"]
         info = dict(task=dict(prompt=job["prompt"]), prompt_hash=team_debate.identity(self.brief, job))
         plan = dict(self.plan, repeat=1, tasks={name: info})
         (_, folder, identity), = model_calls.jobs(self.out, plan)
-        save_once(folder / "request", self.day, dict(date=self.day, job=job, identity=identity), indent=2)
+        self.pin(folder / "request", dict(date=self.day, job=job, identity=identity))
         status, response = model_calls.response_for(folder, identity)
         fresh = False
         if status == "pending" and self.limit > 0:
