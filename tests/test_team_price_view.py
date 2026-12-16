@@ -1,4 +1,5 @@
 from copy import deepcopy
+from datetime import date, datetime, timedelta
 import unittest
 from unittest.mock import patch
 
@@ -14,8 +15,11 @@ class PriceViewTest(unittest.TestCase):
     def setUp(self):
         self.rows = {"S01": {"name": "<alpha>"}, "S02": {"name": "beta"}}
         self.source = dict(date=trial()["date"], report=dict(rows=self.rows))
-        self.plan, self.result = dict(model="abc"), dict(logs=[])
+        self.plan, self.result = dict(model="abc"), dict(logs=[], comparison=dict(rows={
+            "S01": {"強気": "B1"}, "S02": {"強気": "留保"}}))
         base = dict(trial(), source=digest(self.source), plan=digest(self.plan), trial=digest(self.result))
+        for key in base["rows"]:
+            base["rows"][key]["claim"] = self.result["comparison"]["rows"][key]["強気"]
         self.reg = team_forward.registration(base, market_days(), clock().isoformat())
         self.days = self.reg["scheduled"]
         self.timeline = {n: dict(status="not_due", last=self.days[n-1]) for n in team_forward.HORIZONS}
@@ -35,12 +39,31 @@ class PriceViewTest(unittest.TestCase):
         original = deepcopy(self.result)
         with patch("team_prices.evaluate", return_value=(self.reg, self.timeline)) as evaluate:
             text = view.build(None, None, self.source, self.plan, self.result, clock())
-            self.assertEqual(evaluate.call_args.kwargs, {})
+            self.assertEqual(set(evaluate.call_args.kwargs), {"observe"})
         self.assertEqual(text.count("採点時刻前"), 3)
         self.assertNotIn("0.00%", text)
         for n in (1, 5, 20):
             self.assertIn(self.days[n-1], text)
         self.assertEqual(self.result, original)
+
+    def test_after_first_close_reuses_checked_market(self):
+        start = date.fromisoformat(self.reg["date"])
+        sample = [bar((start-timedelta(days=d)).isoformat(), "12340", 100, 100) for d in range(98, 0, -1)]
+        sample += [bar(self.reg["date"], "12340", 108, 110), bar(self.days[0], "12340", 110, 100)]
+        self.measure(1)
+
+        def checked(*args, observe):
+            observe(self.reg, 1, {"12340": sample})
+            return self.reg, self.timeline
+
+        now = datetime.fromisoformat(self.days[0] + "T18:00:00+09:00")
+        with patch("team_prices.evaluate", side_effect=checked):
+            text = view.build(None, None, self.source, self.plan, self.result, now)
+            self.assertIn("見直し条件に該当", text)
+            self.assertIn("主張なし", text)
+            self.reg["initial"]["rows"]["S01"]["claim"] = "F2"
+            with self.assertRaisesRegex(ValueError, "主張"):
+                view.build(None, None, self.source, self.plan, self.result, now)
 
     def test_separate_selection_from_missing_and_not_yet_due(self):
         self.measure(1)

@@ -74,6 +74,15 @@ def direction(value, base=0):
     return (number > base) - (number < base)
 
 
+def trend_signs(f):
+    signs = dict(T1=direction(f["close"], Decimal(f["sma_short"])),
+                 T2=direction(f["sma_short"], Decimal(f["sma_long"])),
+                 T3=direction(f["sma_short_slope_pct"]), T4=direction(f["sma_long_slope_pct"]))
+    if f["up_down_volume_ratio"] != "na":
+        signs["T5"] = direction(f["up_down_volume_ratio"], 1)
+    return signs
+
+
 def prices(role, series, materials):
     factory = trend_materials if role == "trend" else breakout_materials
     fields = factory(series, len(series) - 1)
@@ -81,12 +90,7 @@ def prices(role, series, materials):
         raise ValueError("日足から再現した比較資料と異なります")
     f = {m.field: m.value for m in fields}
     if role == "trend":
-        signs = dict(T1=direction(f["close"], Decimal(f["sma_short"])),
-                     T2=direction(f["sma_short"], Decimal(f["sma_long"])),
-                     T3=direction(f["sma_short_slope_pct"]), T4=direction(f["sma_long_slope_pct"]))
-        if f["up_down_volume_ratio"] != "na":
-            signs["T5"] = direction(f["up_down_volume_ratio"], 1)
-        return signs
+        return trend_signs(f)
     return dict(B1=direction(f["close"], Decimal(f["prior_high"])), B2=direction(f["volume_ratio"], 1),
                 B3=direction(f["close_position"], Decimal("0.5")))
 
