@@ -7,6 +7,7 @@ from datetime import datetime
 from html import escape
 
 import light_fins
+import light_health
 import light_earnings_view
 import light_study
 from light_roster import read_snapshot
@@ -117,6 +118,24 @@ def research(root, run, day):
     <small>上場対象で未解決の行不足は0件。空欄は前日の株価で補っていません。</small></section>"""
 
 
+def timing_report(root, stamp):
+    try:
+        data = light_health.inspect(root, stamp)
+        slots = table(["対象営業日", *light_health.SLOTS],
+                      [[row["date"], *(light_health.label(s) for s in row["slots"])] for row in data["rows"]])
+        arrivals = table(["対象営業日", "日足の初回検査", "夕方の開示", "夜間の開示"],
+                         [[row["date"], *(light_health.timing(row["date"], row[k])
+                                         for k in ("prices", "evening", "overnight"))] for row in data["rows"]])
+    except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError, OverflowError):
+        return "<aside>起動時刻の照合は保留中です。</aside>"
+    return f"""<details><summary>予定ごとの起動と取得時刻</summary>
+    <p>{light_health.summary(data)}</p>{slots}
+    <p><small>次の予定までの最初の起動を集計。手動・ログオン起動も含みます。
+    記録開始前と予定前は対象外。起動の有無と実際の取得を分けています。</small></p>
+    {arrivals}<small>日足は初回の検査完了時刻、開示は各時間帯に受信した版の時刻です。
+    夜間分は翌日16時45分を過ぎて取得した場合に後日回収と表示します。</small></details>"""
+
+
 def body(root):
     run, rows = history(root)
     if not run or not run.get("events") or not rows:
@@ -145,7 +164,8 @@ def body(root):
     {research(root, run, day)}
     <h2>取得状況 <small>直近20対象営業日まで</small></h2>
     <section><p>記録のある{len(rows)}日のうち、連続率不足による停止は{stopped}日。</p>{log}
-    <small>当日と後日は日本時間の取得完了日で区別します。初回の時刻が記録されていない日は不明とします。</small></section>"""
+    <small>当日と後日は日本時間の取得完了日で区別します。初回の時刻が記録されていない日は不明とします。</small>
+    {timing_report(root, stamp)}</section>"""
 
 
 def publish(root):
