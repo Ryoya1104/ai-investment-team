@@ -6,6 +6,8 @@
 
 ## 今の段階
 
+初回は `python light_setup.py` で[課金前の点検](docs/DATA_PULL.md)を実行する。契約・キー・ネット接続は不要。利用開始後の接続確認は別操作。
+
 [開発計画](docs/ROADMAP.md)に沿って、利益と本人の手間を両方測る。現時点では研究・模擬運用の準備段階。[J-Quants Lightでの日次準備](docs/DATA_PULL.md)は `python light_day.py --demo`、登録済みの楽天RSS試験とは別に扱う。AIは既存のChatGPT Proの利用枠に限定する。実配信の照合と利益の検証は未完了。
 
 ## 戦略の比較
