@@ -9,7 +9,9 @@ from pathlib import Path
 
 import light_team_check
 from light_windows import root_dir
+import team_cross
 import team_exchange as ex
+import team_note_probe
 from team_inputs import load, private_folder
 import team_notes
 import team_repeat
@@ -160,7 +162,63 @@ def note_box(details):
     初回のAIには比較上の注意があることだけを伝えました。変更の種類は同じ時点の資料を端末で再確認して補いました。
     金額への影響は未確認です。</div>"""
 
-def company(label, record, case, row, details, repeated):
+def extension_section(label, case, extra):
+    if not extra:
+        return ""
+    cross, notes = extra
+    row = cross["rows"].get(label)
+    document = ""
+    if any(label in rows for rows in notes["results"].values()):
+        hidden = [r[label] for k, r in notes["results"].items() if k.startswith("hidden")]
+        shown = [r[label] for k, r in notes["results"].items() if k.startswith("specified")]
+        ok = sum(r["status"] == "matched" for r in shown)
+        held = sum(r["chosen"] == [] for r in hidden)
+        doc_list = sorted({team_note_probe.DOCUMENTS[k] for r in shown for k in r["chosen"]})
+        answer = "、".join(doc_list) or "特定できず"
+        document = f"""<div class="notice"><b>注記の種類を伏せた場合との比較</b>
+        <p>種類を伏せたときは{held}/2回で判断を保留。種類を伝えると{ok}/2回で確認先が一致しました。
+        AIが選んだ確認先は「{answer}」です。実際の影響額はまだ確認できていません。</p></div>"""
+    if not row:
+        return document + '<p class="muted">強気の主張または対応する逆風の候補がなく、追加の再応答は対象外です。</p>'
+    lines = []
+    for key, issue in row["issues"].items():
+        grades = "／".join(f"{k} {n}回" for k, n in Counter(issue["grades"]).items())
+        text = issue["reply"]
+        if text.startswith(team_cross.BUFFER):
+            text = "影響を限定的とみる。追加の根拠は「" + evidence(case, text.removeprefix(team_cross.BUFFER)) + "」"
+        status = "初回に再応答あり" if issue["original"] else "追加で再応答"
+        title = evidence(case, key)
+        lines.append([f"{title}<small>{status}</small>", grades, text, esc(issue["check"])])
+    matrix = table(["論点", "弱気の見方", "強気の再応答", "見直す条件・調べる資料"], lines)
+    focus = row["next"]
+    next_check = (row["issues"][focus]["check"] if focus != SKIP else "統括は追加点検の優先順位を留保しました。")
+    return f"""<div class="pane"><h3>追加点検　次に確認すること</h3>
+    <p>{esc(next_check)}</p><details><summary>{len(lines)}件の懸念と再応答</summary>
+    {matrix}<small>弱気の検討は通常順・逆順・通常順の3回です。別の根拠があっても指摘は残ります。</small></details></div>{document}"""
+
+
+def extension_summary(extra, rows):
+    if not extra:
+        return ""
+    cross, _ = extra
+    if not cross["rows"]:
+        return '<section class="box"><h2>追加点検</h2><p>対象となる主張と論点の組み合わせはありません。</p></section>'
+    counts = cross["counts"]
+    pending = []
+    for label, data in cross["rows"].items():
+        for key, issue in data["issues"].items():
+            if issue["reply"] == team_cross.HOLD:
+                pending.append(f'<li><a href="#{label}">{esc(rows[label]["name"])}</a>　{esc(issue["check"])}</li>')
+    unresolved = ("<ul>" + "".join(pending) + "</ul>") if pending else ""
+    return f"""<section class="box" id="open"><h2>明示的に未解決となった論点　{len(pending)}件</h2>
+    {unresolved}<p>初回に再応答があったのは{counts["original"]}件。
+    対象を個別に提示すると、{counts["issues"]}件のうち{counts["answered"]}件に再応答がありました。
+    3回の検討で弱気側の分類が変わったのは{counts["varied"]}件です。</p>
+    <small>同じ主張に対する追加検査です。懸念を認めた回答や別の根拠を示した回答も、問題が解消したことを意味しません。
+    初回の優先と各社の評価は変更していません。</small></section>"""
+
+
+def company(label, record, case, row, details, repeated, extra):
     title = esc(record["name"])
     caution = exclusion(case, row)
     attention = risk_reason(case, row, details)
@@ -176,6 +234,7 @@ def company(label, record, case, row, details, repeated):
       <p><strong>リスク担当</strong>{row["リスク"]["確認"]}　／　{attention}</p>
       <p><strong>優先の扱い</strong>{'対象外　' + caution if caution else '研究上の優先対象に含めて比較'}</p>
       {note_box(details)}
+      {extension_section(label, case, extra)}
       <details><summary>5担当の根拠と資料の不足</summary>{experts}
       <p class="muted">トレンド・高値突破・逆張りは同じ日足、業績と開示は同じ決算群です。逆張りは研究用です。</p></details>
       {consistency(repeated, label)}
@@ -190,8 +249,13 @@ def metrics(stats):
     return table(["方法", "対象", "6回すべて一致", "同じ順序でも変化", "順序別の最多が違う", "最多同数"], rows)
 
 
-def methodology(usage, plan, repeated, budget, key):
+def methodology(usage, plan, repeated, budget, key, extra):
     logs = usage + (repeated["logs"] if repeated else [])
+    counts = f"反証の再試行{len(logs)-len(usage)}回"
+    if extra:
+        cross, notes = extra
+        logs += notes["logs"] + cross["logs"]
+        counts += f'、注記{len(notes["logs"])}回、追加の議論{len(cross["logs"])}回'
     model = esc(plan["model"])
     service = esc(plan["settings"]["cli"])
     elapsed = sum(log["ms"] for log in logs) / 1000
@@ -213,13 +277,13 @@ def methodology(usage, plan, repeated, budget, key):
     <details><summary>実行の記録</summary><dl><dt>実行開始</dt><dd>{stamp:%Y/%m/%d %H:%M} 日本時間</dd>
     <dt>利用経路</dt><dd>ChatGPTログイン ／ {service}</dd>
     <dt>指定モデル</dt><dd>{model} ／ medium　{model_notice}</dd>
-    <dt>新規依頼</dt><dd>初回{len(usage)}回（順序検査を含む）＋追加{count-len(usage)}回、合計{count}回。再表示は0回</dd>
+    <dt>新規依頼</dt><dd>初回{len(usage)}回（順序検査を含む）、{counts}。合計{count}回。再表示は0回</dd>
     <dt>処理時間</dt><dd>依頼の合計 {elapsed:.1f} 秒</dd>
     <dt>トークン</dt><dd>入力 {inputs:,} ／ 出力 {outputs:,}。実行元の共通指示を含みます。</dd>
     <dt>資料の指紋</dt><dd>{esc(key[:16])}</dd></dl></details></section>"""
 
 
-def render(source, cases, plan, result, details, repeated=None):
+def render(source, cases, plan, result, details, repeated=None, extra=None):
     report = source["report"]
     data, usage = result["comparison"], result["logs"]
     rows, summary = report["rows"], data["rows"]
@@ -235,7 +299,7 @@ def render(source, cases, plan, result, details, repeated=None):
         risk = row["リスク"]["確認"]
         overview.append([first, row["単独"]["評価"], row["統括"]["評価"], ex.SCREENS[case["gate"]],
                          tag(risk, "hold" if risk == "要確認" else ""), risk_reason(case, row, ref)])
-        companies.append(company(label, origin, case, row, ref, repeated))
+        companies.append(company(label, origin, case, row, ref, repeated, extra))
     grid = table(["会社・証券コード", "単独", "統括", "仮条件", "リスク", "確認点"], overview)
     caution = ("日足の連続率が基準未満のため、通常の候補作成は停止中です。" if report["stopped"] else "")
     css = Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
@@ -257,13 +321,14 @@ def render(source, cases, plan, result, details, repeated=None):
     <section class="box" id="list"><h2>会社別の比較</h2>
     <p class="muted">社名を選ぶと議論を読めます。「追跡」は観察を続ける評価です。優先候補は仮条件とリスクの確認を経て決めます。</p>
     {grid}<small>決算関連開示は直近7暦日。確認できなかった資料を悪材料として数えていません。</small></section>
+    {extension_summary(extra, rows)}
     <div id="debate">{"".join(companies)}</div>
-    {methodology(usage, plan, repeated, source["budget"], report["source"])}
+    {methodology(usage, plan, repeated, source["budget"], report["source"], extra)}
     <footer><span>資料　J-Quants 日足・決算サマリー・決算発表予定</span><a href="#top">先頭に戻る</a></footer>
     </main></body></html>"""
 
 
-def build(root, path, folder, repeat):
+def build(root, path, folder, repeat, *, extended=False):
     source = load(path)
     info, cases = team_session.source(path)
     if digest(source) != info["source_sha256"]:
@@ -278,7 +343,16 @@ def build(root, path, folder, repeat):
         if repeated["state"] != "complete":
             raise ValueError("繰り返し検査が未完了です")
     details = team_notes.restore(root, source["report"])
-    return render(source, cases, plan, result, details, repeated)
+    extra = None
+    if extended:
+        flags = {k: v["notes"] for k, v in details.items()}
+        data = team_note_probe.extract(cases, flags)
+        notes, _ = team_note_probe.evaluate(folder, plan, result, data)
+        cross, _ = team_cross.evaluate(folder, plan, cases, result, flags)
+        if any(r["state"] not in ("complete", "not_applicable") for r in (notes, cross)):
+            raise ValueError("追加点検が未完了です")
+        extra = cross, notes
+    return render(source, cases, plan, result, details, repeated, extra)
 
 
 def main(argv=None):
@@ -286,12 +360,13 @@ def main(argv=None):
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--folder", type=Path, required=True)
     parser.add_argument("--repeat", action="store_true")
+    parser.add_argument("--extended", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     private_folder(args.out.parent)
     if args.out.suffix.lower() != ".html":
         parser.error("新しいHTMLファイルを指定してください")
-    html = build(root_dir(), args.input, args.folder, args.repeat)
+    html = build(root_dir(), args.input, args.folder, args.repeat, extended=args.extended)
     with args.out.open("x", encoding="utf-8") as stream:
         stream.write(html)
     print("研究用の確認画面を保存しました。AIの新規呼び出し 0回")

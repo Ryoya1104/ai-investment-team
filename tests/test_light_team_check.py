@@ -11,7 +11,9 @@ import light_packet
 import light_rehearsal
 import light_study
 import light_team_check as check
+import team_cross
 import team_dashboard as board
+import team_note_probe
 import team_inputs
 import team_notes
 from team_session import evaluate, plan_for, source
@@ -177,6 +179,18 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(html.read_text(encoding="utf-8"), text)
                 data = team_inputs.load(path)
                 details = team_notes.restore(self.root, data["report"])
+                flags = {k: d["notes"] for k, d in details.items()}
+                self.assertFalse(any(flags.values()))
+                skipped, n = team_note_probe.evaluate(out, plan, report, {}, 4)
+                self.assertEqual((skipped["state"], n), ("not_applicable", 0))
+                with self.assertRaises(ValueError):
+                    board.build(self.root, path, out, False, extended=True)
+                extra, n = team_cross.evaluate(out, plan, cases, report, flags, 5, runner)
+                self.assertEqual((extra["state"], n), ("complete", 5))
+                new = board.build(self.root, path, out, False, extended=True)
+                self.assertIn("追加点検　次に確認すること", new)
+                self.assertIn("注記0回、追加の議論5回", new)
+                self.assertIn("元資料", board.note_box(dict(notes=["SigChgInC"])))
                 data["report"]["rows"]["S01"]["name"] = "<img src=x>"
                 text = board.render(data, cases, plan, report, details)
                 self.assertIn("&lt;img src=x&gt;", text)
