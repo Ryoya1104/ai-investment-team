@@ -6,6 +6,8 @@
 
 ## 今の段階
 
+[AIチームの架空2社の試験](docs/TRIAL_AI_CALLS.md)では、専門担当と議論、逆張りの研究、資金確認、リスク、統括を段階別に試す。保存済みの結果から `python team_report.py --folder <試験フォルダ> --out <新しいHTMLファイル>` で確認画面を作る。日次の実在候補とは区別する。
+
 日次レポートは端末内の `%LOCALAPPDATA%\Autovest\jquants-light\latest.html` を開く。詳細は[取得状況と比較研究](docs/DATA_PULL.md)を参照。
 
 初回は `python light_setup.py` で[課金前の点検](docs/DATA_PULL.md)を実行する。契約・キー・ネット接続は不要。利用開始後の接続確認は別操作。
