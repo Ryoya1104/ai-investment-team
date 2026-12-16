@@ -37,7 +37,12 @@ CHECKS = {
 }
 
 
-def public_cases(rows, *, include_flat=False):
+def must_defer_rebound(signs):
+    # 接触はなく、懸念に使えるマイナスの観測もない。既存の検査で通る見方は保留だけ。
+    return signs.get("R1") == 0 and signs.get("R2") in (0, 1)
+
+
+def public_cases(rows, *, include_flat=False, defer_rebound=False):
     """手元の表示名・日付・数値・自由文を依頼へコピーしない。"""
     result = {}
     for label, row in sorted(rows.items()):
@@ -56,6 +61,8 @@ def public_cases(rows, *, include_flat=False):
                              gate=record["screen"]["status"])
         if include_flat and "T5" in signs:
             result[label]["include_flat"] = True
+        if defer_rebound and must_defer_rebound(signs):
+            result[label]["defer_rebound"] = True
     return result
 
 
@@ -141,7 +148,14 @@ def batch(call, name, instruction, records, choices, priorities=None, reverse=Fa
 def specialists(cases, call):
     views = {label: {} for label in cases}
     for role, guide in ROLES.items():
-        inputs = {label: observations(case, role) for label, case in cases.items() if role not in case["missing"]}
+        if role == "rebound":
+            for label, case in cases.items():
+                if case.get("defer_rebound"):
+                    if not must_defer_rebound(case["signs"]) or role in case["missing"]:
+                        raise ValueError("接触なしの機械保留が資料と一致しません")
+                    views[label][role] = {"根拠": "R1", "見方": AGREE[-1]}
+        inputs = {label: observations(case, role) for label, case in cases.items()
+                  if role not in case["missing"] and role not in views[label]}
         opts = {}
         for label, values in inputs.items():
             if role == "news":

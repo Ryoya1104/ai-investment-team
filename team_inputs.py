@@ -32,7 +32,7 @@ def freeze(root, out, budget, day):
     if datetime.fromisoformat(data["cutoff"]) > datetime.now(JST):
         raise ValueError("照合時点が未来です")
     existing = folder / "inputs" / f"{day}.json"
-    version = load(existing)["version"] if existing.exists() else 2
+    version = load(existing)["version"] if existing.exists() else 3
     record = dict(date=day, stage="light_research", version=version, budget=asdict(budget),
                   report=data, run_sha256=digest(run))
     return save_once(folder / "inputs", day, dict(record, checksum=digest(record)), indent=2)
@@ -42,7 +42,7 @@ def load(path):
     data = read(path)
     checksum = data.pop("checksum")
     if (checksum != digest(data) or data["stage"] != "light_research"
-            or type(data["version"]) is not int or data["version"] not in (1, 2)
+            or type(data["version"]) is not int or data["version"] not in (1, 2, 3)
             or data["date"] != data["report"]["day"] or path.stem != data["date"]):
         raise ValueError("照合済み資料の内容または日付が異なります")
     Budget(**data["budget"])
