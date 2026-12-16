@@ -572,3 +572,14 @@ python team_designations.py --input $inputFile --archive $jpx --folder $checks -
 ```
 
 `--save` を外すと記録と照合します。対象は取得の前日まで。元の資料に照合済みの実測は事前登録の銘柄対応を使用します。コードに対応する指定年月日・解除年月日を候補日まで照合し、同日の指定や解除は時刻不明とします。指定や解除の後日の訂正、履歴の範囲外の指定、コードの再利用をすべて検出できるわけではありません。整理指定はその履歴を示すだけで、現在の上場・取引の可否を意味しません。取得先・年・指紋で取り違えを調べますが、当時の受信を証明するものではありません。備考、最近の状態や将来の解除情報を当初の議論へ渡しません。
+
+### 指定に該当した日の影響と会社別の追跡
+
+```powershell
+python team_designation_view.py --history (Join-Path $monthly "history/$asOf.json") --archive $jpx --folder $checks --out (Join-Path $checks "monthly-check.html")
+python team_designation_view.py --history (Join-Path $monthly "history/$asOf.json") --archive $jpx --folder $checks --with-filings --out (Join-Path $checks "monthly-check-filings.html")
+python team_designation_view.py --history (Join-Path $past "history/$asOf.json") --archive $jpx --folder $checks --out (Join-Path $checks "prior-check.html")
+python team_designation_view.py --input $inputFile --archive $jpx --folder $checks --out (Join-Path $checks "live-check.html")
+```
+
+指定履歴を照合・保存してから実行します。月初と過去の補助検査では、元の価格集計を先に確定します。各社の5営業日目までの騰落率、単独と統括が追跡していたかを表示します。当初と同じ群で元の集計に一致することを確認し、該当会社が1社でもあった候補日を日ごと全群から外した場合も示します。4群の同日比較では決算を加えた試験も確定させます。実測は事前登録した時点の判断に限定します。追加の推論はありません。
