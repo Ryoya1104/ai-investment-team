@@ -91,14 +91,21 @@ def task_for(batch, label):
     for i, row in enumerate(events, 1):
         for field in ("published", "received", "revision", "headline", "fact", "risk"):
             materials.append(Material(f"N{i}", field, str(row[field])))
+    return render_task(batch["code"], label, batch["as_of"], materials)
+
+
+def render_task(code, label, at, materials):
+    """照合済み開示を引用検査と同じ項目で整形する。"""
+    if not re.fullmatch("[A-Z][0-9]+", label):
+        raise ValueError("銘柄の匿名ラベルが不正です")
     rules = RULES.replace("{required}", "fact, published").replace("{{", "{").replace("}}", "}")
     # 開示中のタグや改行が指示文の区切りを作らないようJSON文字列で渡す。
     body = json.dumps([asdict(m) for m in materials], ensure_ascii=False)
     body = body.replace("<", "\\u003c").replace(">", "\\u003e")
-    cutoff = instant(batch["as_of"]).isoformat()
+    cutoff = instant(at).isoformat()
     prompt = (f"銘柄 {label}　判断時刻 {cutoff}\n{rules}\n\n"
               f"<materials>\n{body}\n</materials>\n\n<guidelines>\n{GUIDE}\n</guidelines>\n")
-    return AiTask(batch["code"], "news", label, materials, prompt)
+    return AiTask(code, "news", label, materials, prompt)
 
 
 def validate(task, answer):
