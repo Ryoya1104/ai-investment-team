@@ -1,0 +1,165 @@
+"""Light の日足と決算を分離して取得。保存済みの決算を過去へ遡って補わない。"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import light_day
+import light_fins
+from light_windows import load_client, root_dir
+from swing.jquants import business_days
+from swing.local_day import JST
+from swing.record_store import save_once
+
+WINDOW = 45
+
+
+def now():
+    return datetime.now(JST)
+
+
+def due_dates(client, moment, first):
+    # 休日や朝のログオンでも、更新予定を過ぎた日だけを対象にする。
+    end = moment.date()
+    if (moment.hour, moment.minute) < (16, 45):
+        end -= timedelta(days=1)
+    if end < first:
+        return [], []
+    start = end - timedelta(days=light_day.LOOKBACK + WINDOW - 1)
+    calendar = client._get("/markets/calendar", {"from": start.isoformat(), "to": end.isoformat()})
+    expected = {(start + timedelta(days=i)).isoformat() for i in range(light_day.LOOKBACK + WINDOW)}
+    if (len(calendar) != len(expected) or {r["Date"] for r in calendar} != expected
+            or any(str(r["HolDiv"]) not in {"0", "1", "2", "3"} for r in calendar)):
+        raise ValueError("営業日表が不完全です")
+    eligible = [d for d in business_days(calendar) if d >= first.isoformat()]
+    return eligible[-20:], calendar
+
+
+def filings(client, root, day, clock):
+    at = clock().astimezone(JST)
+    elapsed = at - datetime.combine(date.fromisoformat(day), datetime.min.time(), JST)
+    if elapsed < timedelta(hours=18, minutes=15):
+        return "pending"
+    saved = light_fins.as_of(root, day, at)
+    if saved and saved["status"] == "observed":
+        return "saved"
+    # 開示のない日を何週間も再取得し続けない。翌朝までは再試行する。
+    if elapsed >= timedelta(days=1, hours=16):
+        attempt = light_fins.latest_failure(root, day, at)
+        if (attempt and attempt["reason"] == "empty"
+                and datetime.fromisoformat(attempt["received"]).date() > date.fromisoformat(day)
+                and light_fins.phase(day, datetime.fromisoformat(attempt["received"])) == "overnight"):
+            return "empty"
+    if timedelta(hours=24, minutes=30) <= elapsed < timedelta(hours=24, minutes=45):
+        return "pending"
+    try:
+        light_fins.capture(client, root, day, clock=clock)
+    except ValueError:
+        attempt = light_fins.latest_failure(root, day, clock())
+        if attempt and attempt["reason"] == "empty" and datetime.fromisoformat(attempt["received"]) >= at:
+            return "empty"
+        raise
+    return "received"
+
+
+def prices(client, root, day, calendar, clock, min_stocks):
+    path = root / "research" / f"{day}.json"
+    summary = root / "coverage" / path.name
+    if summary.exists():
+        coverage = json.loads(summary.read_text(encoding="utf-8"))
+        master = root / "master" / path.name
+        if (coverage["date"] != day or coverage["expected"] <= min_stocks
+                or coverage["master_sha256"] != hashlib.sha256(master.read_bytes()).hexdigest()
+                or not (root / "bars" / path.name).is_file()):
+            raise ValueError("対象日の一覧・日足を確認してください")
+        if coverage["usable"] < 0.9 * coverage["expected"] and not path.exists():
+            return "history_shortfall"
+    if path.exists():
+        if not summary.exists():
+            raise ValueError("対象日の履歴検査がありません")
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        if (saved["date"] != day or saved["stage"] != "research_only"
+                or saved["sessions"] != light_day.HISTORY
+                or saved["usable"] < 0.9 * saved["expected"]
+                or any(saved[k] != coverage[k] for k in
+                       ("date", "expected", "usable", "master_sha256", "prices_sha256"))):
+            raise ValueError("既存の研究記録と対象日が一致しません")
+        return "saved"
+    result = light_day.collect(client, root, clock=clock, min_stocks=min_stocks,
+                               target_date=date.fromisoformat(day), calendar=calendar)
+    if result is None:
+        raise ValueError("取得対象日を確認してください")
+    return "received"
+
+
+def run(client, root: Path, first: date, *, clock=now, min_stocks=1000):
+    start = clock().astimezone(JST)
+    dates, calendar = due_dates(client, start, first)
+    events = []
+    # 当日を優先。前営業日の夜間更新がPC停止等で抜けた場合も次回取得する。
+    for day in reversed(dates):
+        for kind in ("fins", "prices"):
+            event = {"date": day, "kind": kind}
+            try:
+                if kind == "fins":
+                    state = filings(client, root, day, clock)
+                else:
+                    state = prices(client, root, day, calendar, clock, min_stocks)
+            except light_day.HistoryShortfall:
+                state = "history_shortfall"
+            except Exception as exc:
+                # 生の応答・リクエスト・キーを記録しない。もう片方の取得は継続する。
+                state = "error"
+                event["error"] = type(exc).__name__
+            stamp = clock().astimezone(JST)
+            event.update(status=state, checked=stamp.isoformat())
+            if state == "received":
+                event["later_day"] = day < stamp.date().isoformat()
+                if kind == "fins":
+                    event["slot"] = light_fins.phase(day, stamp)
+            events.append(event)
+    return events
+
+
+def job(root, *, factory=load_client, clock=now):
+    start = clock().astimezone(JST)
+    elapsed = time.monotonic()
+    rec = dict(date=start.date().isoformat(), started=start.isoformat(), status="error")
+    folder = root / "runs" / light_fins.stamp_id(start)
+    save_once(folder / "start", rec["date"], {"date": rec["date"], "started": rec["started"]}, indent=2)
+    client = None
+    try:
+        first = date.fromisoformat((root / "start-date.txt").read_text(encoding="ascii").strip())
+        client = factory()
+        events = run(client, root, first, clock=clock)
+        rec["events"] = events
+        if any(e["status"] == "error" for e in events):
+            rec["status"] = "error"
+        elif any(e["status"] == "history_shortfall" for e in events):
+            rec["status"] = "history_shortfall"
+        elif any(e["status"] == "empty" for e in events):
+            rec["status"] = "empty_unconfirmed"
+        else:
+            rec["status"] = "ok" if events else "not_due"
+    except Exception as exc:
+        rec["error"] = type(exc).__name__
+    rec.update(finished=clock().astimezone(JST).isoformat(), calls=getattr(client, "calls", 0),
+               seconds=round(time.monotonic() - elapsed, 2))
+    save_once(folder, rec["date"], rec, indent=2)
+    return rec
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", action="store_true", required=True)
+    parser.parse_args()
+    result = job(root_dir())
+    return int(result["status"] == "error")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
