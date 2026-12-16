@@ -54,18 +54,24 @@ def screen(series, review_day, scheduled, budget):
                 limit=slip.limit, stop=slip.stop, width=slip.trail_width)
 
 
-def rebound(label, cutoff, series, call):
+def rebound_facts(series):
     """逆張り研究枠。新しい候補や推薦票は加えない。"""
     if len(series) < 26:
-        return dict(status="held", reason="日足不足")
+        return {}
     last = series[-1]
     low = min(b.al for b in series[-10:])
     short = sma(series, len(series) - 2, 25)
-    facts = {
+    return {
         "recovery": f"直近10日の安値から終値までの戻り {(last.ac/low-1):+.2%}",
         "distance": f"前日の25日平均に対する当日安値の差 {(last.al/short-1):+.2%}、終値の差 {(last.ac/short-1):+.2%}",
         "pressure": f"前日比 {(last.ac/series[-2].ac-1):+.2%}、直近5営業日の騰落率 {(last.ac/series[-6].ac-1):+.2%}",
     }
+
+
+def rebound(label, cutoff, series, call):
+    facts = rebound_facts(series)
+    if not facts:
+        return dict(status="held", reason="日足不足")
     job = team_debate.question("rebound", label, cutoff, "逆張り研究。押し目からの反発が続く材料と弱さを比較。"
                                "戻りがあっても持続の裏付けが乏しければ判断保留。", facts,
                                team_debate.object_schema(source=facts, verdict=["反発を支持", "反発に懸念", "判断保留"]))
