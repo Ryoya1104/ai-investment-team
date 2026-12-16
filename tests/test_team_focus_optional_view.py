@@ -52,13 +52,13 @@ class TestView(unittest.TestCase):
                 folder, packets, settings, _ = view.study.inputs(None)
             view.study.conduct(folder, packets, settings, 1, runner)
             with self.assertRaises(ValueError):
-                view.verify(folder, packets, settings, source)
+                view.study.verify(folder, packets, settings, source)
             view.study.conduct(folder, packets, settings, 8, runner)
             wrong = deepcopy(source)
             del wrong["packets"][min(items)]["rows"]["S01"]
             with self.assertRaises(ValueError):
-                view.verify(folder, packets, settings, wrong)
-            results = view.verify(folder, packets, settings, source)
+                view.study.verify(folder, packets, settings, wrong)
+            results = view.study.verify(folder, packets, settings, source)
             d = min(items)
             _, payload = packets[d]
             first = results[d]
@@ -73,13 +73,13 @@ class TestView(unittest.TestCase):
     def test_all_held_on_initial_input(self):
         items, source = data()
         for d, (s, _) in items.items():
-            s.update(subjects=view.digest({}), initial="held")
+            s.update(subjects=view.study.digest({}), initial="held")
             items[d] = s, {}
         with TemporaryDirectory() as temp:
             root = Path(temp)
             with patch.object(view.trial, "inputs", return_value=(root, items, {}, source)):
                 folder, packets, settings, _ = view.study.inputs(None)
-            results = view.verify(folder, packets, settings, source)
+            results = view.study.verify(folder, packets, settings, source)
             html = view.render(packets, results, source, "filing")
             self.assertIn("月初の日足と決算", html)
             self.assertIn("延べ0社", html)
