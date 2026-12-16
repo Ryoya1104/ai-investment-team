@@ -95,3 +95,19 @@ python team_history_view.py --as-of $day --folder $past --prior --claims --out (
 ```
 
 追加質問をしない場合は `team_history_prior.py` と表示時の `--prior` を省きます。過去の日付の試験は、価格を見てから決めた点検や学習済み情報の影響を排除できません。将来の日付での検証は、初回の事前登録から別に扱います。
+
+## リスク担当と統括への事前情報の影響を調べる場合
+
+任意の追加検査です。9段階の合計上限とは別に実測1日あたり最大6回だけを明示して実行します。リスク担当には他者の見方と議論を、統括にはリスクの注目点だけを伏せ、元の情報を持つ場合と比較します。リスクの要確認が仮条件で決まった場合も、確認先は担当が選べます。これらは当初の評価を更新しません。
+
+```powershell
+python team_risk_probe.py --input $inputFile --out $run --model $primary --codex $cli --limit 6
+python team_risk_probe.py --input $inputFile --out $run --limit 0
+```
+
+過去分は初回で完了した日だけ調べます。最大7日で42回です。画面には `team_dashboard.py` または `team_history_view.py` の引数に `--risk-probe` を追加し、新しいHTMLファイル名を指定します。
+
+```powershell
+python team_history_risk.py --as-of $day --folder $past --codex $cli --limit 42
+python team_history_risk.py --as-of $day --folder $past --limit 0
+```
