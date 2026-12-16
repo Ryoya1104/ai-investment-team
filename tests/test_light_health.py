@@ -94,6 +94,33 @@ class HealthTest(unittest.TestCase):
             self.assertEqual(later["overnight"]["state"], "later")
             network.assert_not_called()
 
+    def test_morning_does_not_count_partial_start_future_or_late_capture_as_ready(self):
+        self.start(at(FRIDAY, 20, 15), [FRIDAY])
+        stamp = at(MONDAY, 16, 45)
+        self.start(stamp, [MONDAY], events=[dict(kind="prices", date=MONDAY, status="received",
+                                                 checked=stamp.isoformat(), later_day=False)])
+        api = Mock()
+        api._get.return_value = [filing(DiscDate=MONDAY)]
+        light_fins.capture(api, self.root, MONDAY, clock=lambda: at(MONDAY, 18, 15))
+        light_fins.capture(api, self.root, MONDAY, clock=lambda: at(TUESDAY, 7, 31))
+        self.assertEqual(sum(health.inspect(self.root, at(TUESDAY, 7, 29))["mornings"].values()), 0)
+        self.assertEqual(health.inspect(self.root, at(TUESDAY, 7, 30))["mornings"]["incomplete"], 1)
+        self.assertEqual(health.inspect(self.root, at(TUESDAY, 7, 31))["mornings"],
+                         dict(ready=0, later=1, unknown=0, incomplete=0))
+        self.assertIn("期限後に回収 1日", light_review.timing_report(self.root, at(TUESDAY, 7, 31)))
+
+    def test_morning_accepts_exact_deadline_and_keeps_missed_day(self):
+        stamp = at(MONDAY, 16, 45) + timedelta(seconds=30)
+        self.start(stamp, [MONDAY], events=[dict(kind="prices", date=MONDAY, status="history_shortfall",
+                                                 first_collection=True, checked=stamp.isoformat(), later_day=False)])
+        api = Mock()
+        api._get.return_value = [filing(DiscDate=MONDAY)]
+        light_fins.capture(api, self.root, MONDAY, clock=lambda: at(MONDAY, 18, 15))
+        light_fins.capture(api, self.root, MONDAY, clock=lambda: at(TUESDAY, 7, 30))
+        self.start(at(WEDNESDAY, 16, 45), [MONDAY, TUESDAY, WEDNESDAY])
+        self.assertEqual(health.inspect(self.root, at(WEDNESDAY, 16, 46))["mornings"],
+                         dict(ready=1, later=0, unknown=0, incomplete=1))
+
     def test_damaged_start_rejected_and_last_twenty_only(self):
         dates = []
         stamp = at("2026-02-02", 16, 45)
@@ -103,6 +130,7 @@ class HealthTest(unittest.TestCase):
                 self.start(stamp, dates[-20:])
             stamp += timedelta(days=1)
         rows = health.inspect(self.root, stamp)["rows"]
+        self.assertEqual(health.inspect(self.root, stamp)["mornings"]["incomplete"], 20)
         self.assertEqual([r["date"] for r in rows], dates[1:][::-1])
         path = next(self.root.glob("runs/*/start/*.json"))
         path.write_bytes(b"{}")
