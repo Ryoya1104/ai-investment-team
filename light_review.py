@@ -97,7 +97,7 @@ def research(root, run, day):
         raise ValueError("資料の作成時刻が一致しません")
     expected, complete = audit["expected"], audit["usable"]
     items = [("対象株式", f"{expected-1:,}社"), ("全日分あり", f"{complete-1:,}社"),
-             ("一次候補", f"{len(study['candidates'])}社"), ("担当別資料", f"{len(study['tasks'])}件")]
+             ("一次候補", f"{len(study['candidates'])}社"), ("日足の担当別資料", f"{len(study['tasks'])}件")]
     cards = "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in items)
     warning = ""
     if events["prices"]["status"] == "history_shortfall":

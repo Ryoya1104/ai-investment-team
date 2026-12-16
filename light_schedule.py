@@ -12,6 +12,7 @@ import light_day
 import light_fins
 import light_history
 import light_links
+import light_packet
 import light_roster
 import light_study
 import light_review
@@ -172,6 +173,9 @@ def earnings(client, root, events, clock, elapsed):
         event.update(status=status, reviewed=record["reviewed"], sha256=digest(record),
                      linked=sum(r["status"] == "linked" for r in rows),
                      matched=sum(r.get("comparison") == "matched" for r in rows))
+        packet = light_packet.freeze(root, day, record["reviewed"], event["sha256"])
+        event["packet"] = dict(sha256=digest(packet), counts=light_packet.counts(packet),
+                               targets=len(packet["inputs"]["candidates"]))
     except Exception as exc:
         event.update(status="error", error=type(exc).__name__)
     event["checked"] = clock().astimezone(JST).isoformat()
