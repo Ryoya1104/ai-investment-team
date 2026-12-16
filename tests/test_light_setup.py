@@ -1,5 +1,7 @@
 import io
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -42,9 +44,16 @@ class SetupTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             setup.check_access(api, monday)
 
+    def test_redirected_input_never_waits_for_key(self):
+        for source in (subprocess.PIPE, subprocess.DEVNULL):
+            proc = subprocess.run([sys.executable, setup.__file__, "--check-access"], stdin=source,
+                                  capture_output=True, timeout=8)
+            self.assertEqual(proc.returncode, 2)
+            self.assertFalse(proc.stderr)
+
     def test_no_input_no_network_and_errors_never_print_key(self):
         with patch("light_setup.JQuantsClient") as api, patch("getpass.getpass") as prompt, \
-                patch("sys.stdin.isatty", return_value=True), patch("sys.stdout", new_callable=io.StringIO) as out:
+                patch("light_setup.interactive_input", return_value=True), patch("sys.stdout", new_callable=io.StringIO) as out:
             prompt.return_value = ""
             self.assertEqual(setup.main(["--check-access"]), 1)
             api.assert_not_called()
