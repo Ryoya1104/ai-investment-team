@@ -5,7 +5,6 @@ import argparse
 from html import escape as esc
 from pathlib import Path
 
-from swing.forward import digest
 from team_elements import table
 from team_history_view import number, points
 import team_screen_history as screen
@@ -17,31 +16,6 @@ SUBSETS = dict(trend="トレンドのみ", breakout="高値更新のみ", both="
 SCOPES = dict(full="全期間", first="月初", other="月初以外")
 PHASES = {f"phase{i}": f"{i+1}営業日目から" for i in range(prices.HORIZON)}
 
-
-def checked(args):
-    folder, spec, source, _ = screen.inputs(args)
-    file = spec["date"]+".json"
-    selected = prices.checked(folder / "screen-history" / file)
-    actual = prices.checked(folder / "screen-prices" / file)
-    scores = prices.checked(folder / "scores" / file)
-    if (selected["source"] != digest(source) or actual["screen"] != digest(selected)
-            or actual["original"] != digest(scores) or scores["source"] != digest(source)
-            or selected["stage_names"] != list(STAGES) or actual["horizon"] != prices.HORIZON
-            or actual["summary"] != prices.summarize(actual["rows"], actual["pending"])
-            or list(selected["rows"]) != list(actual["rows"])+list(actual["pending"])):
-        raise ValueError("元の資料と段階別の比較が一致しません")
-    for day, item in actual["rows"].items():
-        pools = prices.pools(selected["rows"][day])
-        if (item["monthly"] != (day in spec["dates"]) or set(pools["new"]) != set(item["candidates"])
-                or any(len(v) != item["groups"][k]["total"] for k, v in pools.items())):
-            raise ValueError("元の会社数・候補日を照合できません")
-        if item["monthly"]:
-            company = source["packets"][day]["rows"]
-            expected = scores["horizons"][str(prices.HORIZON)]["daily"][day]
-            if (item["etf"] != expected["benchmark_pct"] or
-                    {k: item["candidates"][v["code"]] for k, v in company.items()} != expected["companies"]):
-                raise ValueError("月初の価格と照合できません")
-    return actual
 
 
 def chart(means):
@@ -194,7 +168,8 @@ def main(argv=None):
     screen.private_folder(args.out.parent)
     if args.out.suffix.lower() != ".html" or args.out.exists():
         parser.error("新しいHTMLファイルを指定してください")
-    html = render(checked(args))
+    _, _, report = prices.validated(args)
+    html = render(report)
     with args.out.open("x", encoding="utf-8") as target:
         target.write(html)
     print("抽出と価格の確認画面を保存。モデル・データへの追加依頼なし")

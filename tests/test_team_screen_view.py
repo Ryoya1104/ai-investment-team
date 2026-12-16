@@ -3,6 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from swing.forward import digest
 import team_screen_view as view
 from tests.test_team_screen_prices import sample
 
@@ -13,8 +14,8 @@ class TestView(unittest.TestCase):
         quotes[days[8]].pop(codes[1])
         quotes[days[8]].pop(codes[5])
         spec = dict(date=days[-1], dates=list(src["packets"]))
-        fixed = dict(fixed, checksum=view.digest(fixed))
-        original = dict(original, checksum=view.digest(original))
+        fixed = dict(fixed, checksum=digest(fixed))
+        original = dict(original, checksum=digest(original))
         outcome = view.prices.collect(fixed, src, original, quotes.__getitem__)
         with TemporaryDirectory() as temp:
             root = Path(temp)
@@ -37,7 +38,7 @@ class TestView(unittest.TestCase):
                     view.main(args)
                 changed = dict(original, orders=True)
                 changed.pop("checksum")
-                changed.update(checksum=view.digest(changed))
+                changed.update(checksum=digest(changed))
                 with patch.object(view.prices, "checked", side_effect=[fixed, outcome, changed]), \
                         self.assertRaises(ValueError):
                     view.main(args[:-1]+[str(root / "bad.html")])
