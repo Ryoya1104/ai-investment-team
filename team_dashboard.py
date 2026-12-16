@@ -19,6 +19,7 @@ import team_focus
 import team_note_probe
 from team_inputs import load, private_folder
 import team_notes
+import team_objections
 import team_price_view
 import team_quality_view as quality_view
 import team_repeat
@@ -210,7 +211,7 @@ def volume_note(case):
             '前日と終値が変わらなかった日も含まれます。元の対話の文面は当時のままです。</div>')
 
 
-def company(label, record, case, row, details, repeated, extra, comparison=None, audit=None):
+def company(label, record, case, row, details, repeated, extra, comparison=None, audit=None, concerns=None):
     title = esc(record["name"])
     caution = exclusion(case, row)
     attention = risk_reason(case, row, details)
@@ -229,6 +230,7 @@ def company(label, record, case, row, details, repeated, extra, comparison=None,
       {volume_note(case)}
       {note_box(details)}
       {extension_section(label, case, extra)}
+      {team_objections.company(concerns)}
       {quality_view.discussion(audit, label)}
       {comparison_view.company(label, case, row, extra[0], comparison) if comparison else ""}
       <details><summary>5担当の根拠と資料の不足</summary>{experts}
@@ -315,6 +317,7 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
     changed = sum(v["単独"]["評価"] != v["統括"]["評価"] for v in summary.values())
     voiced = sum(v["強気"] != SKIP for v in summary.values())
     passed = sum(c["gate"] == "passed" for c in cases.values())
+    concerns = team_objections.extract(data, audit["synthesis"], comparison["dialogue"]) if audit else {}
     overview, companies = [], []
     for label, row in summary.items():
         origin, case, ref = rows[label], cases[label], details[label]
@@ -322,7 +325,7 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
         risk = row["リスク"]["確認"]
         overview.append([first, row["単独"]["評価"], row["統括"]["評価"], ex.SCREENS[case["gate"]],
                          tag(risk, "hold" if risk == "要確認" else ""), risk_reason(case, row, ref)])
-        companies.append(company(label, origin, case, row, ref, repeated, extra, comparison, audit))
+        companies.append(company(label, origin, case, row, ref, repeated, extra, comparison, audit, concerns.get(label)))
     grid = table(["会社・証券コード", "単独", "統括", "仮条件", "リスク", "確認点"], overview)
     caution = ("日足の連続率が基準未満のため、通常の候補作成は停止中です。" if report["stopped"] else "")
     model_link = '<a href="#models">2モデルの比較</a>' if comparison else ""
@@ -352,7 +355,7 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
     <section class="box" id="list"><h2>会社別の比較</h2>
     <p class="muted">社名を選ぶと議論を読めます。「追跡」は観察を続ける評価です。優先候補は仮条件とリスクの確認を経て決めます。</p>
     {grid}<small>決算関連開示は直近7暦日。確認できなかった資料を悪材料として数えていません。</small>
-    {team_focus.summary(summary.values())}</section>
+    {team_focus.summary(summary.values())}{team_objections.findings(concerns.values())}</section>
     {extension_summary(extra, rows)}
     {comparison_view.summary(comparison, plan, rows)}
     {quality_view.summary(audit, rows)}
