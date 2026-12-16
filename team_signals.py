@@ -55,11 +55,13 @@ VOLUME = ("上昇日の平均出来高が下落・変わらずの日の平均未
           "上昇日の平均出来高が下落・変わらずの日の平均超")
 
 
-def describe(key, sign, *, include_flat=False):
+def describe(key, sign, *, include_flat=False, forecast=False):
     if type(sign) is not int or sign not in (-1, 0, 1) or key not in ITEMS or not ITEMS[key][sign + 3]:
         raise ValueError("比較の種類が不正です")
     if key == "T5" and include_flat:
         return VOLUME[sign + 1]
+    if key == "F4" and forecast:
+        return "通期営業利益の会社予想は同一年度の前回公表比で" + ("下方修正", "同額", "上方修正")[sign + 1]
     return ITEMS[key][sign + 3]
 
 

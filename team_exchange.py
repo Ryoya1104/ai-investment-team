@@ -5,7 +5,7 @@ import json
 import re
 
 from swing.dividends import unique
-from team_signals import GAPS, ITEMS, describe, family
+from team_signals import FLAGS, GAPS, ITEMS, describe, family
 
 SKIP = "留保"
 SCREENS = {"passed": "仮条件内", "outside_budget": "仮の予算外", "no_slot": "仮の空きなし",
@@ -66,8 +66,30 @@ def public_cases(rows, *, include_flat=False, defer_rebound=False):
     return result
 
 
+def financial_cases(cases, notes):
+    """明示できる指標と当初の注記だけを追加する。会社名や資料の自由記述は使用しない。"""
+    if set(notes) != {k for k, v in cases.items() if "F5" in v["signs"]}:
+        raise ValueError("注記の対象が一致しません")
+    result = {}
+    for label, case in cases.items():
+        row = result[label] = case.copy()
+        if "F4" in case["signs"]:
+            row["forecast"] = True
+        if label in notes:
+            flags = notes[label]
+            if (not isinstance(flags, list) or not flags or any(k not in FLAGS for k in flags)
+                    or len(flags) != len(set(flags))):
+                raise ValueError("照合された決算注記が必要です")
+            row["notes"] = list(flags)
+    return result
+
+
 def observation(case, k):
-    return describe(k, case["signs"][k], include_flat=case.get("include_flat", False))
+    word = describe(k, case["signs"][k], include_flat=case.get("include_flat", False),
+                    forecast=case.get("forecast", False))
+    if k == "F5" and case.get("notes"):
+        return "比較上の注意　" + "・".join(FLAGS[key] for key in case["notes"]) + "。増減への寄与は不明"
+    return word
 
 
 def observations(case, role=None):

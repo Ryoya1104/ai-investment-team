@@ -9,6 +9,7 @@ from pathlib import Path
 from earnings_study import read
 import light_review
 import light_team_check
+import team_notes
 from light_windows import root_dir
 from swing.forward import JST, digest
 from swing.record_store import save_once
@@ -32,7 +33,10 @@ def freeze(root, out, budget, day):
     if datetime.fromisoformat(data["cutoff"]) > datetime.now(JST):
         raise ValueError("照合時点が未来です")
     existing = folder / "inputs" / f"{day}.json"
-    version = load(existing)["version"] if existing.exists() else 3
+    version = load(existing)["version"] if existing.exists() else 4
+    if version >= 4 and any("F5" in v["research"]["signals"] for v in data["rows"].values()):
+        restored = team_notes.restore(root, data)
+        data["filing_notes"] = {k: v["notes"] for k, v in restored.items() if v["notes"]}
     record = dict(date=day, stage="light_research", version=version, budget=asdict(budget),
                   report=data, run_sha256=digest(run))
     return save_once(folder / "inputs", day, dict(record, checksum=digest(record)), indent=2)
@@ -42,7 +46,7 @@ def load(path):
     data = read(path)
     checksum = data.pop("checksum")
     if (checksum != digest(data) or data["stage"] != "light_research"
-            or type(data["version"]) is not int or data["version"] not in (1, 2, 3)
+            or type(data["version"]) is not int or data["version"] not in (1, 2, 3, 4)
             or data["date"] != data["report"]["day"] or path.stem != data["date"]):
         raise ValueError("照合済み資料の内容または日付が異なります")
     Budget(**data["budget"])

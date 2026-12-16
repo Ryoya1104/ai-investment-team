@@ -20,7 +20,7 @@ def tag(text, style=""):
 def evidence(case, key):
     if not key or key == SKIP:
         return "留保"
-    if key == "F5":
+    if key == "F5" and not case.get("notes"):
         return "決算を比較する際の注意事項あり"
     return esc(observation(case, key))
 

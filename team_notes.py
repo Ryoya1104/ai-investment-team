@@ -54,4 +54,6 @@ def restore(root, report):
         notes = identify(row, datetime.fromisoformat(cutoff), report["rows"][label]["research"]["signals"])
         code = study["labels"][label]
         result[label] = dict(ticker=code[:4] if code.endswith("0") else code, notes=notes)
+    if "filing_notes" in report and report["filing_notes"] != {k: v["notes"] for k, v in result.items() if v["notes"]}:
+        raise ValueError("初回の決算注記と当時の資料が一致しません")
     return result
