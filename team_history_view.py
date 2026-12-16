@@ -288,8 +288,8 @@ def exchange(report, rows):
             + "</details>")
 
 
-def day_trial(key, record, rows, followup=""):
-    name = VARIANTS[key]
+def day_trial(key, record, rows, followup="", *, title=None):
+    name = esc(title) if title else VARIANTS[key]
     if record["state"] != "complete":
         reason = "候補なし" if record["state"] == "no_candidates" else "回答に不足があり、比較を保留"
         return f'<p>{name}　{tag(reason, "hold")}</p>'
