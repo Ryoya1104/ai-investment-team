@@ -6,6 +6,8 @@
 
 ## 今の段階
 
+日次レポートは端末内の `%LOCALAPPDATA%\Autovest\jquants-light\latest.html` を開く。詳細は[取得状況と比較研究](docs/DATA_PULL.md)を参照。
+
 初回は `python light_setup.py` で[課金前の点検](docs/DATA_PULL.md)を実行する。契約・キー・ネット接続は不要。利用開始後の接続確認は別操作。
 
 [開発計画](docs/ROADMAP.md)に沿って、利益と本人の手間を両方測る。現時点では研究・模擬運用の準備段階。[J-Quants Lightでの日次準備](docs/DATA_PULL.md)は `python light_day.py --demo`、定期取得の状態は `python light_roster.py` で確認する。通常の条件と、照合済みの銘柄だけを使う比較研究、登録済みの楽天RSS試験を区別する。AIは既存のChatGPT Proの利用枠に限定する。実配信の基準日の照合は確認済み。利益の検証は未完了。
