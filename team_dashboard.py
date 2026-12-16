@@ -13,9 +13,11 @@ import team_comparison_view as comparison_view
 import team_cross
 from team_elements import evidence, priority_text, table, tag
 import team_exchange as ex
+import team_forward
 import team_note_probe
 from team_inputs import load, private_folder
 import team_notes
+import team_price_view
 import team_repeat
 import team_session
 from swing.forward import JST, digest
@@ -266,7 +268,7 @@ def methodology(usage, plan, repeated, budget, key, extra, comparison=None):
     <dt>資料の指紋</dt><dd>{esc(key[:16])}</dd></dl></details></section>"""
 
 
-def render(source, cases, plan, result, details, repeated=None, extra=None, comparison=None):
+def render(source, cases, plan, result, details, repeated=None, extra=None, comparison=None, prices=""):
     report = source["report"]
     data, usage = result["comparison"], result["logs"]
     rows, summary = report["rows"], data["rows"]
@@ -286,6 +288,7 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
     grid = table(["会社・証券コード", "単独", "統括", "仮条件", "リスク", "確認点"], overview)
     caution = ("日足の連続率が基準未満のため、通常の候補作成は停止中です。" if report["stopped"] else "")
     model_link = '<a href="#models">2モデルの比較</a>' if comparison else ""
+    price_link = '<a href="#prices">その後の値動き</a>' if prices else ""
     css = Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
     heading = "今回は優先候補なし" if lead == SKIP else "優先して検証する候補"
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
@@ -294,7 +297,7 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
     <title>AI投資チームの検証記録｜{esc(report["day"])}</title><style>{css}</style></head>
     <body><main id="top"><header><div class="brand"><i class="mark"></i>AUTOVEST</div>
     <small>AI投資チーム　／　個人用の研究記録</small></header>
-    <nav><a href="#list">会社別の比較</a><a href="#debate">議論を読む</a>{model_link}<a href="#method">検証方法</a></nav>
+    <nav><a href="#list">会社別の比較</a><a href="#debate">議論を読む</a>{model_link}{price_link}<a href="#method">検証方法</a></nav>
     <section class="hero"><div class="kicker">対象日 {esc(report["day"])}　｜　資料の照合 {cutoff:%m/%d %H:%M}（日本時間）</div>
     <h1>{heading}</h1><p><b>単独　{priority_text(single, rows)}　→　チーム　{priority_text(lead, rows)}</b></p>
     <p>{reason(data, cases, details)}</p>
@@ -308,12 +311,13 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
     {extension_summary(extra, rows)}
     {comparison_view.summary(comparison, plan, rows)}
     <div id="debate">{"".join(companies)}</div>
+    {prices}
     {methodology(usage, plan, repeated, source["budget"], report["source"], extra, comparison)}
     <footer><span>資料　J-Quants 日足・決算サマリー・決算発表予定</span><a href="#top">先頭に戻る</a></footer>
     </main></body></html>"""
 
 
-def build(root, path, folder, repeat, *, extended=False, peer_model=None):
+def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices=False):
     if peer_model is not None and not extended:
         raise ValueError("モデル間の対話には追加点検が必要です")
     source = load(path)
@@ -341,7 +345,9 @@ def build(root, path, folder, repeat, *, extended=False, peer_model=None):
         extra = cross, notes
         if peer_model is not None:
             comparison = comparison_view.replay(folder, plan, cases, result, flags, peer_model)
-    return render(source, cases, plan, result, details, repeated, extra, comparison)
+    outcomes = (team_price_view.build(root, team_forward.ledger_path(), source, plan, result, datetime.now(JST))
+                if prices else "")
+    return render(source, cases, plan, result, details, repeated, extra, comparison, outcomes)
 
 
 def main(argv=None):
@@ -351,13 +357,14 @@ def main(argv=None):
     parser.add_argument("--repeat", action="store_true")
     parser.add_argument("--extended", action="store_true")
     parser.add_argument("--peer-model", help="比較先の指定モデル名。--extended が必要")
+    parser.add_argument("--prices", action="store_true", help="初回の事前登録を照合し、後日の価格比較を別に表示")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     private_folder(args.out.parent)
     if args.out.suffix.lower() != ".html":
         parser.error("新しいHTMLファイルを指定してください")
     html = build(root_dir(), args.input, args.folder, args.repeat, extended=args.extended,
-                 peer_model=args.peer_model)
+                 peer_model=args.peer_model, prices=args.prices)
     with args.out.open("x", encoding="utf-8") as stream:
         stream.write(html)
     print("研究用の確認画面を保存しました。AIの新規呼び出し 0回")
