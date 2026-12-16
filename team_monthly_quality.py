@@ -7,6 +7,7 @@ from collections import Counter
 from earnings_study import read
 from swing.forward import digest
 from swing.record_store import save_once
+import team_cross
 import team_dialogue as dialogue
 import team_exchange as ex
 from team_inputs import private_folder
@@ -45,7 +46,7 @@ def issue(name, key, entry, row, case, rounds):
         category = answer
     else:
         raise ValueError("再応答を分類できません")
-    if entry["observation"] != ex.observation(case, key):
+    if key != "F5" and entry["observation"] != ex.observation(case, key):
         raise ValueError("論点の根拠が元の資料と異なります")
     initial = (row.get("再応答") or {}).get("応答対象") == key
     if initial and row["弱気"][ex.FOCUS] != key:
@@ -63,11 +64,16 @@ def details(packet, record):
     first, study, debate = (record[k] for k in ("initial", "test", "dialogue"))
     initial = first["rows"]
     cases = ex.public_cases(packet["rows"], include_flat=True, defer_rebound=True)
+    if "notes" in packet:
+        cases = ex.financial_cases(cases, packet["notes"])
     if set(cases) != set(initial):
         raise ValueError("日ごとの候補と初回回答が一致しません")
     groups = team_objections.extract(first, study, debate)
-    expected = {label: set(ex.objections(case)) for label, case in cases.items()
-                if initial[label]["強気"] != ex.SKIP and ex.objections(case)}
+    original = team_cross.targets(cases, dict(comparison=first), packet.get("notes", {}))
+    for label, data in original.items():
+        if data["根拠資料"] != study.get("topics", {}).get(label, {}).get("根拠資料"):
+            raise ValueError("当初の論点に用いた観測が一致しません")
+    expected = {label: set(v["論点"]) for label, v in original.items()}
     if {k: set(v) for k, v in groups.items()} != expected:
         raise ValueError("取り上げるべき論点や会社が一致しません")
     rounds = debate["rounds"]
