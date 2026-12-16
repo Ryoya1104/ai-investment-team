@@ -5,6 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 from html import escape
 
+import light_changes
 import light_links
 from light_fins import local
 from swing.fundamentals import PERIOD_JA
@@ -145,6 +146,35 @@ def card(candidate, entry):
     {notices}{evidence(entry)}</article>"""
 
 
+def changes(root, data, study):
+    if data["slot"] == "prices":
+        return '<p class="source">夕方の開示と夜間の更新は未確認です。</p>'
+    try:
+        result = light_changes.comparison(root, data)
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError, IndexError):
+        return '<p class="note">夕方と夜間の比較を保留しました。参照元を確認してください。</p>'
+    if result["status"] == "waiting":
+        return '<p class="source">夕方に照合した資料です。夜間の更新は未確認です。</p>'
+    if result["status"] == "no_evening":
+        return '<p class="note">夜間以降に照合。比較できる夕方の資料がありません。</p>'
+    first = local(datetime.fromisoformat(result["evening"]))
+    last = local(datetime.fromisoformat(result["overnight"]))
+    day = light_changes.describe(result["daily"])
+    rows = []
+    for c in study["candidates"]:
+        item = result["entries"][c["code"]]
+        if item is not None and not any(item.values()):
+            continue
+        impact = ""
+        if item is not None:
+            impact = "。直近決算・前年比較に変更あり" if item["impact"] else "。直近決算・前年比較は同じ"
+        rows.append(f'<li>{escape(c["name"] or c["code"])}　{light_changes.describe(item)}{impact}</li>')
+    summary = ("<ul>" + "".join(rows) + "</ul>" if rows else
+               f'<p>候補{len(study["candidates"])}社の開示履歴は、受信した2版で同じ内容でした。</p>')
+    return f"""<div class="source"><b>夕方と夜間の比較</b>　{first:%m/%d %H:%M} → {last:%m/%d %H:%M}
+    <br>市場全体の当日開示　{day}{summary}</div>"""
+
+
 def render(root, run, study, event):
     if not study["candidates"]:
         return ""
@@ -175,6 +205,7 @@ def render(root, run, study, event):
     return f"""{header}<section class="earnings">
     <b>直近決算 {count} / {len(entries)}社　｜　前年同期が一致 {matched}社</b>
     <p>{day}<br><small>照合 {reviewed:%Y-%m-%d %H:%M:%S}　日足での抽出後に確認した参考情報です。</small></p>
+    {changes(root, data, study)}
     {cards}
     <small>出典はJ-Quantsの決算サマリー。前年同期比は開示履歴から計算し、当期短信の前年値と異なる場合があります。
     前年が0以下のときは増減率を出しません。金額は表示用に丸めています。</small></section>"""
