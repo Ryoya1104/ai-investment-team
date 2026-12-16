@@ -58,6 +58,13 @@ class ComparisonViewTest(PeerFixture, unittest.TestCase):
         self.assertIn("合計30回", method)
         self.assertIn("A　first-model（21回）", method)
         self.assertIn("B　second-model（9回）", method)
+        more = {"logs": [dict(log, actor="peer") for log in self.base["logs"][:2]]}
+        audit = dict(evidence=more, synthesis=more)
+        full = page.methodology(self.base["logs"], settings, None, budget, "source-fingerprint",
+                                (self.original, dict(logs=[])), result, audit)
+        self.assertIn("合計34回", full)
+        self.assertIn("B　second-model（13回）", full)
+        self.assertIn("<dd>source-fingerpri</dd>", full)
         self.assertEqual(len(self.base["logs"]), 14)
 
     def test_pending_does_not_look_like_no_disagreement(self):
