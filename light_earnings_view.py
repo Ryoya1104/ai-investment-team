@@ -6,6 +6,7 @@ from decimal import Decimal
 from html import escape
 
 import light_changes
+import light_finance
 import light_links
 from light_fins import local
 from swing.fundamentals import PERIOD_JA
@@ -94,7 +95,25 @@ def exact(row, label):
             f'開示番号 {escape(row["DiscNo"])}</p>')
 
 
-def evidence(entry):
+def financial_sources(info):
+    roe, out = info["roe"], info["outlook"]
+    rows = []
+    if info["cash_flow"]["status"] == "reported":
+        rows.append(f'営業キャッシュフロー {info["cash_flow"]["value"]:,}円（直近決算）')
+    if roe["status"] == "reported":
+        source = roe["source"]
+        rows.append(f'公表ROE　{escape(source["DiscDate"])} 開示番号 {escape(source["DiscNo"])}')
+    if out["status"] == "reported":
+        rows.append(f'営業利益の予想対象　{out["start"]} 〜 {out["end"]}')
+        for name, data in (("今回", out), ("前回", out.get("previous"))):
+            if data:
+                source = data["source"]
+                rows.append(f'{name} {data["op"]:,}円　{escape(source["DiscDate"])} '
+                            f'{title(source)}　開示番号 {escape(source["DiscNo"])}')
+    return "<p>" + "<br>".join(rows) + "</p>" if rows else ""
+
+
+def evidence(entry, info):
     prior = entry["previous"]
     before = exact(prior, "前年同期") if prior else ""
     delta = ""
@@ -105,12 +124,38 @@ def evidence(entry):
             delta = f"<p>前年差　{differences}</p>"
     received = local(datetime.fromisoformat(entry["received"]))
     return (f'<details><summary>金額の内訳と出典</summary><div class="source">'
-            f'{exact(entry["current"], "直近")}{before}{delta}'
+            f'{exact(entry["current"], "直近")}{before}{delta}{financial_sources(info)}'
             f'銘柄別の履歴を受信 {received:%Y-%m-%d %H:%M:%S}　'
             f'記録 {escape(entry["sha256"][:12])}</div></details>')
 
 
-def card(candidate, entry):
+def financials(info):
+    equity, cash, roe, out = (info[k] for k in ("equity_ratio", "cash_flow", "roe", "outlook"))
+    missing = {"missing": "データなし", "ambiguous": "同時刻の複数開示",
+               "basis_changed": "会計基準等が相違", "unknown_year": "対象年度が不明",
+               "different_year": "予想の対象年度が相違", "no_annual": "通期の記録なし"}
+
+    def absent(item):
+        return missing.get(item["status"], "要確認")
+
+    eq = equity["value"] + "%" if equity["status"] == "reported" else absent(equity)
+    cf = amount(cash["value"]) if cash["status"] == "reported" else absent(cash)
+    annual = absent(roe)
+    if roe["status"] == "reported":
+        annual = f'{roe["pct"]}%（{roe["start"]} 〜 {roe["end"]}・{roe["days"]}日間）'
+    target = f'{out["end"]}期 ' if "end" in out else ""
+    forecast = absent(out)
+    if out["status"] == "reported":
+        forecast = f'{amount(out["op"])}（{escape(out["source"]["DiscDate"])}公表）'
+        if "previous" in out:
+            change = "前回と同額" if out["delta"] == 0 else (
+                "前回から" + amount(abs(out["delta"])) + ("増" if out["delta"] > 0 else "減"))
+            forecast += f'　{change}（前回 {escape(out["previous"]["source"]["DiscDate"])}）'
+    return (f'<p class="source">自己資本比率 {eq}　｜　営業キャッシュフロー {cf}<br>'
+            f'直近通期の公表ROE {annual}<br>会社予想・{target}通期営業利益 {forecast}</p>')
+
+
+def card(candidate, entry, info):
     code = escape(entry["code"])
     today = entry["disclosures"]
     day_text = "当日分は未確認" if today is None else (
@@ -143,7 +188,7 @@ def card(candidate, entry):
     <small>{escape(row["CurPerEn"])}までの{escape(kind)}　{basis}・{escape(label)}　｜
     公表 {escape(row["DiscDate"])} {escape(row["DiscTime"][:5])}</small>
     <div class="facts">{metrics}<div><small>営業利益率</small><b>{margin}</b><small>{note}</small></div></div>
-    {notices}{evidence(entry)}</article>"""
+    {financials(info)}{notices}{evidence(entry, info)}</article>"""
 
 
 def changes(root, data, study):
@@ -199,7 +244,8 @@ def render(root, run, study, event):
             day = f'当日開示 {data["daily"]["count"]}件のうち候補に該当するのは{hits}社です。'
         else:
             day = "当日開示は未確認です。銘柄別の履歴で確認できた範囲を表示します。"
-        cards = "".join(card(c, e) for c, e in zip(study["candidates"], entries))
+        cards = "".join(card(c, e, light_finance.details(root, data, e))
+                        for c, e in zip(study["candidates"], entries))
     except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError, IndexError):
         return header + "<aside>決算と参照元の一致を確認できません。決算の表示を保留しました。</aside>"
     return f"""{header}<section class="earnings">
@@ -208,4 +254,5 @@ def render(root, run, study, event):
     {changes(root, data, study)}
     {cards}
     <small>出典はJ-Quantsの決算サマリー。前年同期比は開示履歴から計算し、当期短信の前年値と異なる場合があります。
-    前年が0以下のときは増減率を出しません。金額は表示用に丸めています。</small></section>"""
+    前年が0以下のときは増減率を出しません。金額は表示用に丸めています。
+    会社予想は実績と分けて表示します。予想の空欄から据え置き・撤回・未定は判断できません。</small></section>"""
