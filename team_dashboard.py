@@ -416,7 +416,10 @@ def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices
             reg = team_forward.load(ledger / (source["date"] + ".json"))
             record = team_controls.prepare(reg, result, audit["synthesis"], visibility, peer_model)
             fixed, _ = team_controls.register(ledger, reg, record)
-        outcomes = team_price_view.build(root, ledger, source, plan, result, datetime.now(JST), controls=fixed)
+        issues = (team_objections.extract(result["comparison"], audit["synthesis"], comparison["dialogue"])
+                  if controls else None)
+        outcomes = team_price_view.build(root, ledger, source, plan, result, datetime.now(JST),
+                                         controls=fixed, issues=issues)
     return render(source, cases, plan, result, details, repeated, extra, comparison, outcomes, audit, prior_result, visibility)
 
 
