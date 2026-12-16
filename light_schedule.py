@@ -10,6 +10,7 @@ from pathlib import Path
 
 import light_day
 import light_fins
+import light_roster
 from light_windows import load_client, root_dir
 from swing.jquants import business_days
 from swing.local_day import JST
@@ -122,6 +123,14 @@ def run(client, root: Path, first: date, *, clock=now, min_stocks=1000):
                 if kind == "fins":
                     event["slot"] = light_fins.phase(day, stamp)
             events.append(event)
+            if kind == "prices" and state != "error":
+                check = {"date": day, "kind": "roster"}
+                try:
+                    check["status"] = light_roster.ensure(client, root, day, calendar, clock, min_stocks)
+                except Exception as exc:
+                    check.update(status="error", error=type(exc).__name__)
+                check["checked"] = clock().astimezone(JST).isoformat()
+                events.append(check)
     return events
 
 
@@ -139,6 +148,8 @@ def job(root, *, factory=load_client, clock=now):
         rec["events"] = events
         if any(e["status"] == "error" for e in events):
             rec["status"] = "error"
+        elif any(e["status"] == "review" for e in events):
+            rec["status"] = "review"
         elif any(e["status"] == "history_shortfall" for e in events):
             rec["status"] = "history_shortfall"
         elif any(e["status"] == "empty" for e in events):

@@ -48,11 +48,11 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(self.simulate(at.replace(hour=16, minute=44)), [])
         self.assertEqual(self.api.calls, 0)
         first = self.simulate(at.replace(hour=16, minute=45))
-        self.assertEqual([e["status"] for e in first], ["pending", "received"])
+        self.assertEqual([e["status"] for e in first], ["pending", "received", "checked"])
         self.assertFalse(first[1]["later_day"])
-        self.assertEqual(self.api.calls, 152)
+        self.assertEqual(self.api.calls, 152 + 149)
         evening = self.simulate(at.replace(hour=18, minute=15))
-        self.assertEqual([e["status"] for e in evening], ["received", "saved"])
+        self.assertEqual([e["status"] for e in evening], ["received", "saved", "checked"])
         self.assertEqual(evening[0]["slot"], "evening")
         night = at + timedelta(hours=7, minutes=45)
         self.api.empty = True
@@ -62,19 +62,19 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual((retry[0]["slot"], retry[0]["later_day"]), ("overnight", True))
         calls = self.api.calls
         self.assertEqual([e["status"] for e in self.simulate(night + timedelta(hours=7))],
-                         ["saved", "saved"])
+                         ["saved", "saved", "checked"])
         self.assertEqual(self.api.calls, calls + 1)
 
     def test_late_run_real_clock_and_independent_failures(self):
         morning = self.api.now + timedelta(hours=15)
         self.api.outage = "/fins/summary"
         events = self.simulate(morning)
-        self.assertEqual([e["status"] for e in events], ["error", "received"])
+        self.assertEqual([e["status"] for e in events], ["error", "received", "checked"])
         self.assertTrue(events[1]["later_day"])
         self.assertEqual(events[1]["date"], self.start.isoformat())
         self.assertFalse((self.root / "research" / (morning.date().isoformat() + ".json")).exists())
         self.api.outage = None
-        self.assertEqual([e["status"] for e in self.simulate(morning)], ["received", "saved"])
+        self.assertEqual([e["status"] for e in self.simulate(morning)], ["received", "saved", "checked"])
         with self.assertRaises(ValueError):
             light_day.collect(self.api, self.root, clock=lambda: morning,
                               target_date=morning.date() + timedelta(days=1))
