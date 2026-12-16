@@ -103,9 +103,11 @@ def prices(client, root, day, calendar, clock, min_stocks):
     return "received"
 
 
-def run(client, root: Path, first: date, *, clock=now, min_stocks=1000):
+def run(client, root: Path, first: date, *, clock=now, min_stocks=1000, target_days=None):
     start = clock().astimezone(JST)
     dates, calendar = due_dates(client, start, first)
+    if target_days is not None:
+        target_days.extend(dates)
     events = []
     # 当日を優先。前営業日の夜間更新がPC停止等で抜けた場合も次回取得する。
     for day in reversed(dates):
@@ -192,7 +194,8 @@ def job(root, *, factory=load_client, clock=now):
     try:
         first = date.fromisoformat((root / "start-date.txt").read_text(encoding="ascii").strip())
         client = factory()
-        events = run(client, root, first, clock=clock)
+        rec["target_days"] = []
+        events = run(client, root, first, clock=clock, target_days=rec["target_days"])
         rec["events"] = events
         earnings(client, root, events, clock, elapsed)
         if any(e["status"] == "error" for e in events):

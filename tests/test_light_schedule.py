@@ -65,6 +65,14 @@ class ScheduleTest(unittest.TestCase):
                          ["saved", "saved", "checked"])
         self.assertEqual(self.api.calls, calls + 1)
 
+    def test_record_expected_dates_even_after_failed_data_requests(self):
+        self.api.outage = "/equities/master"
+        days = []
+        events = schedule.run(self.api, self.root, self.start, clock=lambda: self.api.now,
+                              min_stocks=30, target_days=days)
+        self.assertEqual(days, [self.start.isoformat()])
+        self.assertEqual(events[1]["status"], "error")
+
     def test_late_run_real_clock_and_independent_failures(self):
         morning = self.api.now + timedelta(hours=15)
         self.api.outage = "/fins/summary"
