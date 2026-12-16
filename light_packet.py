@@ -37,6 +37,11 @@ def published(doc):
 def fundamental(entry, facts, daily):
     if daily != "observed":
         return dict(status="held", reason="day_unconfirmed", materials=[])
+    return comparable_statement(entry, facts)
+
+
+def comparable_statement(entry, facts):
+    """銘柄と期間を照合済みの決算。利用できる時点の検査は呼び出し元で行う。"""
     if entry["status"] != "linked":
         return dict(status="held", reason=entry["status"], materials=[])
     if entry["comparison"] != "matched":
