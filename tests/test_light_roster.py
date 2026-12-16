@@ -46,6 +46,7 @@ class RosterTest(unittest.TestCase):
         self.assertEqual(saved["outside_roster"], [codes[0]])
         self.assertEqual(saved["missing_listed"], [codes[1]])
         self.assertEqual(saved["unresolved"], {days[1]: [codes[1]]})
+        self.assertFalse((self.root / "study").exists())
         self.assertEqual((saved["overlap"], saved["excluded"], saved["usable"]), (1, 2, 29))
         self.assertEqual(self.check()[-1]["status"], "review")
 
