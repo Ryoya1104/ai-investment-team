@@ -672,3 +672,12 @@ python team_focus_followup.py --from-month $fromMonth --as-of $asOf --folder $mo
 同じモデル・同じ選択肢順で、当初と同文反復のどちらでも同じ懸念を選んだ場合が比較の出発点です。懸念ごとに一部でも留保に変化（`any`）、そのうち両モデルの両順で誰も重点に選ばない（`absent`）、さらに次の確認でも選ばない（`neither`）を区別します。同じ候補日・会社・懸念の重複をまとめています。3群には重なりがあります。集計は回答の変化で、重点に選ばれなかった懸念も保存しています。
 
 観測では当初と同じ方向か、反対の方向になったかを調べます。期間途中の日足不足、未到来、開示なし、注記の確認が必要な場合は分けます。高値など基準自体が日々変わる項目があります。方向の維持は必ずしも株価下落や懸念の的中を意味しません。
+
+### 重点から外れた論点の画面
+
+```powershell
+python team_focus_followup_view.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --out (Join-Path $monthly "objections-chart.html")
+python team_focus_followup_view.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --snapshot $snapshot --archive $archive --out (Join-Path $monthly "objections.html")
+```
+
+あらかじめ質問変更後の確認を保存します。同文の反復でも元の懸念を重視した回答のうち、どのモデルと選択肢順で留保へ変わったかを見ます。重点に残らず、次の確認からも外れた論点を先に表示します。応答の内容と後日確認した結果を区別し、株価の上昇・下落や売買の良否の指標には使いません。
