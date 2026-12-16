@@ -527,3 +527,15 @@ python team_anchor_dialogue_view.py --input $inputFile --folder $out --horizon 1
 ```
 
 同じ期間の対話が終わってから、個人用の新しいファイル名を指定します。会社別に、日足から照合した二つの高値と、各質問で実際に提示した範囲を分けています。強気と弱気が最初に独立して回答した後、強気の見方を弱気に、次に弱気の再検討を強気に示しています。最終日の資料だけでは経過が分からない場合があるため、初めの条件での保留を、後に判明した状態と比較して不正解にしません。
+
+### 統括が先に確認したい論点の変化
+
+```powershell
+python team_focus_trial.py --input $inputFile --folder $out --limit 0 --inspect
+python team_focus_trial.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --limit 0 --inspect
+python team_focus_trial.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --archive $archive --snapshot $snapshot --limit 0 --inspect
+```
+
+初回の議論の完了と、各統括への元の依頼が同じ資料から復元できるかを確認します。実測では当初の統括まで完了した入力、月初では対応する確定済みの試行を使います。追加する場合、`--inspect` を外し、`--limit` で表示件数以内の上限と `--codex` で当初の実行ファイルを指定します。月初は `--through` で区切れます。依頼が保留なら、新しい回答で置き換えず保留の原因を確認します。全て保存済みなら `--limit 0` で再生できます。
+
+同文の反復と、仮説の見直し条件と最も重い懸念の両方が残ると明示した質問を比べます。1日につき2モデル、選択肢の2通り、2条件で最大8依頼です。主な比較は、少なくとも一方のモデルで順序を変えたときに「次の確認」が異なる会社の件数です。先に見る論点は強気の見直し、重視した懸念、別の懸念、留保を区別します。初回と同文反復の差もあり、順序の影響と回答そのもののばらつきは完全には分けられません。利益や売買条件の良し悪しは評価しません。
