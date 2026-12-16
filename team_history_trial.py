@@ -20,7 +20,8 @@ import team_session as trial
 import team_synthesis
 
 
-def examine(cases, call):
+def examine(cases, call, *, notes=None):
+    notes = notes or {}
     if not cases:
         return dict(state="no_candidates")
     first = ex.review(cases, lambda job: call("peer" if job["name"] in ("bear", "risk") else "original", job))
@@ -29,11 +30,11 @@ def examine(cases, call):
     if first["lead"] != ex.SKIP or first["single"] != ex.SKIP:
         raise ValueError("過去の研究で優先対象を選べません")
     base = dict(comparison=first)
-    issues = team_cross.targets(cases, base, {})
+    issues = team_cross.targets(cases, base, notes)
     dialogue = team_dialogue.discuss(cases, issues, call)
     if dialogue["state"] == "held":
         return dict(state="held", stopped_at="dialogue", initial=first, dialogue=dialogue)
-    material, debate = team_synthesis.packet(cases, base, {}, dialogue, light=True)
+    material, debate = team_synthesis.packet(cases, base, notes, dialogue, light=True)
     study = team_synthesis.study(material, debate, call)
     return dict(state="held" if study["state"] == "held" else "complete",
                 initial=first, dialogue=dialogue, test=study)
@@ -77,10 +78,14 @@ class Baseline:
 
 
 def day_trial(folder, packet, execution, limit=0, runner=None, baseline=None, *, guard=False):
-    day = packet["date"]
     cases = ex.public_cases(packet["rows"], include_flat=True, defer_rebound=guard or baseline is not None)
     if any(c["gate"] != "unknown_schedule" or set(c["missing"]) != {"fundamental", "news"} for c in cases.values()):
         raise ValueError("過去の日足以外の情報を検出しました")
+    return run_day(folder, packet, execution, cases, min(limit, history.MAX_REQUESTS), runner, baseline, guard)
+
+
+def run_day(folder, packet, execution, cases, limit, runner, baseline, guard, *, notes=None):
+    day = packet["date"]
     spec = dict(date=day, execution=digest(execution), packet=digest(packet), cases=digest(cases))
     plans = [dict(spec, kind="historical", model=model) for model in history.MODELS]
 
@@ -104,7 +109,7 @@ def day_trial(folder, packet, execution, limit=0, runner=None, baseline=None, *,
                 code = hashlib.sha256(record.read_bytes()).hexdigest() if record.exists() else None
                 raise RecordedFailure(dict(actor=actor, job=job["name"], response_sha=code)) from err
         try:
-            result = examine(cases, once)
+            result = examine(cases, once, notes=notes)
         except RecordedFailure as e:
             result = dict(state="held", stopped_at="runner", failure=e.args[0])
         if guard or baseline is not None:
@@ -112,7 +117,7 @@ def day_trial(folder, packet, execution, limit=0, runner=None, baseline=None, *,
         return result
 
     return team_extension.paired(folder, *plans, "historical", spec, experiment,
-                                 min(limit, history.MAX_REQUESTS), runner)
+                                 limit, runner)
 
 
 def conduct(folder, source, settings=None, limit=0, runner=None, *, through=None, seal=False, guarded=False):

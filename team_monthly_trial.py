@@ -46,6 +46,11 @@ def load(folder, start, end, prior):
 
 
 def conduct(folder, inputs, settings=None, limit=0, runner=None, *, through=None, seal=False, progress=None):
+    return run(folder, inputs, settings, limit, runner, through, seal, progress,
+               daily_limit=history.MAX_REQUESTS, run_day=trial.day_trial)
+
+
+def run(folder, inputs, settings, limit, runner, through, seal, progress, *, daily_limit, run_day):
     source, past, required = inputs
     day = source["date"]
     stages = sorted(source["packets"])
@@ -54,7 +59,7 @@ def conduct(folder, inputs, settings=None, limit=0, runner=None, *, through=None
     if (sorted(past) != source["overlap"] or not source["settings"]["rebound_guard"]
             or not all(source["packets"][d]["date"] == d for d in stages)):
         raise ValueError("日付と検査条件を照合できません")
-    if type(limit) is not int or not 0 <= limit <= (len(stages)-len(past))*history.MAX_REQUESTS:
+    if type(limit) is not int or not 0 <= limit <= (len(stages)-len(past))*daily_limit:
         raise ValueError("新規依頼の上限が不正です")
     path = folder / "execution" / (day + ".json")
     sealed = (folder / "sealed" / path.name).exists()
@@ -80,8 +85,8 @@ def conduct(folder, inputs, settings=None, limit=0, runner=None, *, through=None
             current = folder / "sessions" / day / d
             if fresh == limit and not (current / "historical" / "protocol" / (d + ".json")).exists():
                 break
-            report, added = trial.day_trial(current, source["packets"][d], execution, limit-fresh,
-                                             runner, guard=True)
+            report, added = run_day(current, source["packets"][d], execution, min(limit-fresh, daily_limit),
+                                    runner, guard=True)
         fresh += added
         results[d] = report
         if progress:

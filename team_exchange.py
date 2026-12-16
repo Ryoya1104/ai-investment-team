@@ -109,9 +109,25 @@ def decision_basis(case, side):
             APPRAISE[2]: [*observations(case), SKIP]}[side]
 
 
+# 後日取得した決算を公表時刻で絞る試験だけで使用する。要約を自由記述で渡さない。
+COMPARISON_GAPS = {
+    "basis_changed": "前年と連結・単体の区分または会計基準が異なり比較不可",
+    "restated": "遡及修正があり前年との比較を保留",
+    "ambiguous": "同時刻の発表が複数あり比較を保留",
+    "no_statement": "比較する決算短信を確認できない",
+    "missing_amounts": "実績の金額を確認できない",
+    "invalid_prior": "前年の比較資料に不備",
+    "invalid_statement": "当期の決算資料を照合できない",
+}
+
+
 def pack(case):
-    return dict(比較=observations(case), 不足={k: GAPS[v] for k, v in case["missing"].items()},
-                仮条件=SCREENS[case["gate"]])
+    gaps = {k: GAPS[v] for k, v in case["missing"].items()}
+    if case.get("comparison_gap"):
+        if "fundamental" not in gaps:
+            raise ValueError("比較できない業績と比較値が混在しています")
+        gaps["fundamental"] = COMPARISON_GAPS[case["comparison_gap"]]
+    return dict(比較=observations(case), 不足=gaps, 仮条件=SCREENS[case["gate"]])
 
 
 def fields(options):
