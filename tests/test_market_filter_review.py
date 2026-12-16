@@ -1,7 +1,7 @@
 from dataclasses import replace
 import unittest
 
-from market_filter_review import PARTS, attribution, experiment, summarize
+from market_filter_review import PARTS, attribution, experiment, income_summary, summarize, with_income
 from signal_outcomes import experiment as outcomes
 from swing.account import Account, Trade
 from swing.backtest import BENCHMARK_CODE
@@ -49,6 +49,51 @@ class MarketFilterTest(unittest.TestCase):
         self.assertEqual(summarize([result]), dict(status="no_fills", missing=1))
         with self.assertRaises(ValueError):
             summarize([])
+        self.assertEqual(income_summary([result]), dict(status="no_fills"))
+
+    def test_dividend_difference_on_excluded_and_retained_trades(self):
+        a, b = "10000", "10010"
+        end = "2025-01-08"
+
+        def held(fills):
+            return Account(300000, [(self.end, 300000), (end, 300000)],
+                           [Trade(code, self.d, qty, IfdResult(code, True, self.end, 100, end, 100, "open"))
+                            for code, qty in fills])
+
+        base, gated = held([(a, 100), (b, 100)]), held([(b, 200)])
+        rows = {(self.d, code): {} for code in (a, b)}
+        price = attribution(rows, {(self.d, b): {}}, base, gated)
+        pay = {a: {end: 5}, b: {self.end: 999, end: 2}}
+        total = with_income(base, gated, pay, price)
+        self.assertEqual((total["base_income"], total["filtered_income"]), (700, 400))
+        self.assertEqual(total["income_delta"], -300)
+        self.assertAlmostEqual(total["delta"], price["delta"] - 300)
+        self.assertEqual(base.last, 300000)
+        self.assertEqual(gated.last, 300000)
+        for missing in (a, b):
+            with self.assertRaises(ValueError):
+                with_income(base, gated, {c: p for c, p in pay.items() if c != missing}, price)
+        with self.assertRaises(ValueError):
+            with_income(base, gated, pay, dict(price, delta=999))
+
+    def test_cash_option_preserves_all_price_results_and_partial_coverage_is_rejected(self):
+        market = make_market(12, 230, seed=21)
+        days = [r.date for r in market[BENCHMARK_CODE]]
+        start, end = days[90], days[-1]
+        cash = dict(start=start, end=end, source="架空", as_of=end, basis="unadjusted_cash",
+                    payments={c: [] for c in market},
+                    coverage={c: dict(state="none", url="https://example.org/test", note="架空")
+                              for c in market})
+        result = experiment(market, start, end, paths=3, cash=cash)
+        price = experiment(market, start, end, paths=3)
+        self.assertEqual(result["summary"], price["summary"])
+        self.assertAlmostEqual(result["with_income"]["medians"]["delta"], price["summary"]["median_delta"])
+        for row, control in zip(result["paired"], price["paired"]):
+            total = row.pop("with_income")
+            self.assertEqual(row, control)
+            self.assertAlmostEqual(total["delta"], row["delta"])
+        with self.assertRaises(ValueError):
+            experiment(market, start, end, paths=3, cash=dict(cash, coverage={}))
 
     def test_same_kept_signals_and_reference_windows_without_future_data(self):
         data = make_market(12, 230, seed=21)

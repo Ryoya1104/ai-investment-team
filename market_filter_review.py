@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import math
+from functools import partial
+from pathlib import Path
 from statistics import mean, median
 
+from dividend_replay import paired_account, verified
 from signal_outcomes import averages, references, settlements
+from swing import dividends
 from swing.backtest import BENCHMARK_CODE
 from swing.compare import WIDTH, checked_account, portfolios
-from swing.forward import COSTS, PATHS
+from swing.forward import COSTS, PATHS, digest
 from swing.loss_study import market_gate
-from weekly_review import command, prepare
+from weekly_review import execute, prepare, source_parser
 from weekly_trials import SEED, intraday_path
 
 PARTS = ("excluded", "unlocked", "lost", "shared")
@@ -63,10 +67,35 @@ def summarize(rows):
                 worse=sum(r["delta"] < -1e-6 for r in rows))
 
 
-def experiment(market, start, end, *, paths=PATHS):
+def with_income(base, gated, payments, price):
+    a, b = (paired_account(account, payments) for account in (base, gated))
+    for key, item in (("base", a), ("filtered", b)):
+        if not math.isclose(item["price"]["profit"], price[key], abs_tol=1e-6):
+            raise ValueError("対応する価格損益が違います")
+    income = b["income"] - a["income"]
+    delta = b["total"]["profit"] - a["total"]["profit"]
+    if not math.isclose(delta, price["delta"] + income, abs_tol=1e-6):
+        raise ValueError("配当込み損益の差と内訳が違います")
+    return dict(base=a["total"]["profit"], filtered=b["total"]["profit"], delta=delta,
+                base_income=a["income"], filtered_income=b["income"], income_delta=income,
+                drawdown_delta=b["total"]["drawdown"] - a["total"]["drawdown"])
+
+
+def income_summary(rows):
+    if any(not r["base_fills"] or not r["filtered_fills"] for r in rows):
+        return dict(status="no_fills")
+    cash = [r["with_income"] for r in rows]
+    return dict(status="complete", medians={k: median(r[k] for r in cash) for k in cash[0]},
+                means={k: mean(r[k] for r in cash) for k in cash[0]},
+                better=sum(r["delta"] > 1e-6 for r in cash), worse=sum(r["delta"] < -1e-6 for r in cash),
+                losses={key: sum(r[key] < -1e-6 for r in cash) for key in ("base", "filtered")})
+
+
+def experiment(market, start, end, *, paths=PATHS, cash=None):
     if type(paths) is not int or paths <= 0:
         raise ValueError("正の経路数が必要です")
     data, days, stamp = prepare(market, start, end)
+    payments = verified(cash, days, set(data)) if cash is not None else None
     original = portfolios(data, days)[WIDTH]
     filtered = market_gate(data[BENCHMARK_CODE], original)
     all_rows = references(data, days, original)
@@ -81,16 +110,29 @@ def experiment(market, start, end, *, paths=PATHS):
         order = intraday_path(i)
         base = checked_account(data, original, order, days, available, None)
         gated = checked_account(data, filtered, order, days, available, None)
-        rows.append(attribution(all_rows, kept, base, gated))
+        row = attribution(all_rows, kept, base, gated)
+        if payments is not None:
+            row["with_income"] = with_income(base, gated, payments, row)
+        rows.append(row)
+    extra = dict(payouts=digest(cash), with_income=income_summary(rows)) if payments is not None else {}
     return dict(start=start, date=end, data=stamp, stage="retrospective", model_calls=0,
                 bps=COSTS.slippage_bps, seed=SEED, paths=paths, sessions=len(days),
                 kept=averages(list(kept.values())), rejected=averages(rejected),
                 passed_days=sorted(passed), rejected_days=sorted({v["signal"] for v in rejected}),
-                summary=summarize(rows), paired=rows)
+                summary=summarize(rows), paired=rows, **extra)
 
 
 def main(argv=None):
-    result = command(experiment, __doc__, argv)
+    parser = source_parser(__doc__)
+    parser.add_argument("--dividends", type=Path)
+    args = parser.parse_args(argv)
+    if args.demo and args.dividends:
+        parser.error("デモに外部の配当資料を指定できません")
+    try:
+        cash = dividends.load_payments(args.dividends) if args.dividends else None
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    result = execute(partial(experiment, cash=cash), parser, args)
     print("事後検証", result["start"], result["date"], result["paths"], "経路")
     for label, key in (("通過", "kept"), ("見送り", "rejected")):
         row = result[key]["5"]
@@ -98,6 +140,8 @@ def main(argv=None):
     summary = result["summary"]
     if summary["status"] == "complete":
         print(f"価格損益の差の中央値 {summary['median_delta']:+,.0f}円")
+        if "with_income" in result:
+            print(f"配当込みの差の中央値 {result['with_income']['medians']['delta']:+,.0f}円")
     else:
         print("約定がない経路があり比較保留")
 
