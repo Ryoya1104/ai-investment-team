@@ -10,7 +10,7 @@
 
 [ChatGPTの契約枠での比較試験](docs/TRIAL_AI_CALLS.md)では、`python team_examples.py --demo` で架空の対照例を点検する。実在候補は `team_inputs.py` で端末に固定し、`team_session.py` からモデルに匿名の比較方向と定型の確認結果だけを渡す。新規上限を明示し、保存版は上限0で再現する。試験は日次取得から独立しており発注しない。
 
-実在の研究候補で比較が終わったら、`python team_dashboard.py --input <固定資料> --folder <試験の出力先> --repeat --out <端末内の新しいHTMLファイル>` で、単独とチームの違い、根拠、未解決点、優先の扱いを読み直せる。弱気の再試行が未実施なら `--repeat` を省く。外部通信・モデルの呼び出しは行わない。
+実在の研究候補で比較が終わったら、`python team_dashboard.py --input <固定資料> --folder <試験の出力先> --repeat --out <端末内の新しいHTMLファイル>` で、単独とチームの違い、根拠、未解決点、優先の扱いを読み直せる。弱気の再試行が未実施なら `--repeat` を省く。注記の対照と論点別の追加検討まで終わっていれば `--extended` を付ける。外部通信・モデルの呼び出しは行わない。
 
 日次レポートは端末内の `%LOCALAPPDATA%\Autovest\jquants-light\latest.html` を開く。実在の研究候補で5担当の準備状況を確認するには `python light_team_check.py --out <端末内の新しいHTMLファイル>` を使用する。AIは呼び出さない。詳細は[取得状況と比較研究](docs/DATA_PULL.md)を参照。
 

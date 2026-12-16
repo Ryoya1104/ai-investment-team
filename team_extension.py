@@ -36,7 +36,7 @@ def conduct(out, plan, first, name, spec, experiment, limit=0, runner=None):
     team_session.fixed(folder / "protocol", day, record, bool(limit))
     finished = folder / "result" / (day + ".json")
     key = dict(plan, extension=digest(record))
-    session = team_session.Session(folder, key, 0 if finished.exists() else limit, runner)
+    session = team_session.Session(folder, key, 0 if finished.exists() or runner is None else limit, runner)
     try:
         result = experiment(session)
     except team_session.Pending as e:
