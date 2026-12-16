@@ -112,6 +112,20 @@ def check_access(client, today):
     return day
 
 
+def interactive_input():
+    if not sys.stdin or not sys.stdin.isatty():
+        return False
+    if os.name != "nt":
+        return True
+    # WindowsではNULもisatty()が真。getpassがコンソール入力を待つ前に区別する。
+    import ctypes
+    import msvcrt
+
+    handle = ctypes.c_void_p(msvcrt.get_osfhandle(sys.stdin.fileno()))
+    mode = ctypes.c_ulong()
+    return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-access", action="store_true", help="利用開始後のみ。公式APIに接続")
@@ -123,7 +137,7 @@ def main(argv=None):
             print(f"事前点検 合格（架空{count}銘柄・{days}営業日）")
             print("中断後の再開・復元・決算の再取得を確認。通信・課金・発注なし。実配信は未確認です。")
             return 0
-        if not sys.stdin.isatty():
+        if not interactive_input():
             raise ValueError("対話端末で実行してください")
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
