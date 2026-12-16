@@ -7,6 +7,7 @@ from datetime import datetime
 from html import escape
 
 import light_fins
+import light_earnings_view
 import light_study
 from light_roster import read_snapshot
 from light_windows import root_dir
@@ -109,6 +110,7 @@ def research(root, run, day):
     {candidate_table(study)}
     <p><small>60日高値比は当日を除く過去60日の高値との差。出来高比は直近20日の平均との比較。
     資料対象は最大{study['cap']}社。未作成の数値は「—」と表示します。</small></p></section>
+    {light_earnings_view.render(root, run, study, events.get("links"))}
     <h2>除外した理由</h2><section>
     <p>除外した{audit['excluded']}社のうち、約定がない日を含むのは{len(audit['no_trade'])}社、
     当時の上場一覧にない日を含むのは{len(audit['outside_roster'])}社です。重複は{audit['overlap']}社です。</p>
@@ -123,11 +125,14 @@ def body(root):
     stamp = datetime.fromisoformat(run["finished"])
     if not any(e["date"] == day and e["kind"] == "prices" for e in run["events"]):
         raise ValueError("対象日が異なります")
-    data = light_fins.as_of(root, day, stamp)
+    try:
+        data = light_fins.as_of(root, day, stamp)
+    except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError, OverflowError):
+        data = None
     message = "決算を確認できていません。"
     if data:
         slot = "夕方" if data["slot"] == "evening" else "夜間以降"
-        message = f"決算は{slot}に{len(data['rows'])}件取得。"
+        message = f"決算・予想修正などの開示は{slot}に{len(data['rows'])}件取得。"
         if data["status"] != "observed":
             message += " 最新版は未確認です。"
     stopped = sum(row["state"] == "history_shortfall" for row in rows)
@@ -156,7 +161,7 @@ def publish(root):
         tmp.write_text(f"""<!doctype html><html lang="ja"><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-        <title>AUTOVEST｜日足の比較研究</title><style>{CSS}</style>
+        <title>AUTOVEST｜日足と決算の比較研究</title><style>{CSS}{light_earnings_view.CSS}</style>
         <main><header><strong>AUTOVEST</strong><small>個人用　／　日本時間</small></header>
         {content}<footer>研究用の機械的な抽出です。AIの評価・外部送信・発注はしていません。
         数値や資料は個人利用に限ります。再読み込みで保存済みの最新版を表示します。</footer></main></html>""", encoding="utf8")

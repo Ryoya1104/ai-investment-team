@@ -10,10 +10,13 @@ from pathlib import Path
 
 import light_day
 import light_fins
+import light_history
+import light_links
 import light_roster
 import light_study
 import light_review
 from light_windows import load_client, root_dir
+from swing.forward import digest
 from swing.jquants import business_days
 from swing.local_day import JST
 from swing.record_store import save_once
@@ -143,6 +146,38 @@ def run(client, root: Path, first: date, *, clock=now, min_stocks=1000):
     return events
 
 
+def earnings(client, root, events, clock, elapsed):
+    """銘柄別の照会は最新日だけ。過去の未実行日を当時の確認済みにしない。"""
+    if not events:
+        return
+    day = max(e["date"] for e in events)
+    current = {e["kind"]: e for e in events if e["date"] == day}
+    check = current.get("roster", {})
+    if (check.get("status") != "checked" or "study" not in check
+            or current.get("prices", {}).get("status") not in ("saved", "received", "history_shortfall")):
+        return
+    event = dict(date=day, kind="links")
+    try:
+        # 既存タスクの上限60分より早く新規通信を止め、取得済みの分と未確認を記録する。
+        light_history.refresh(client, root, day, clock=clock,
+                              can_request=lambda: time.monotonic() - elapsed < 50 * 60)
+        record = light_links.freeze(root, day, clock)
+        rows = record["entries"]
+        if record["created"] != check["study"]["created"] or len(rows) != check["study"]["candidates"]:
+            raise ValueError("当日の候補と決算資料が一致しません")
+        states = {r["status"] for r in rows}
+        status = "partial" if states - {"linked"} else "checked"
+        if states & {"error", "invalid", "pending"}:
+            status = "error"
+        event.update(status=status, reviewed=record["reviewed"], sha256=digest(record),
+                     linked=sum(r["status"] == "linked" for r in rows),
+                     matched=sum(r.get("comparison") == "matched" for r in rows))
+    except Exception as exc:
+        event.update(status="error", error=type(exc).__name__)
+    event["checked"] = clock().astimezone(JST).isoformat()
+    events.append(event)
+
+
 def job(root, *, factory=load_client, clock=now):
     start = clock().astimezone(JST)
     elapsed = time.monotonic()
@@ -155,6 +190,7 @@ def job(root, *, factory=load_client, clock=now):
         client = factory()
         events = run(client, root, first, clock=clock)
         rec["events"] = events
+        earnings(client, root, events, clock, elapsed)
         if any(e["status"] == "error" for e in events):
             rec["status"] = "error"
         elif any(e["status"] == "review" for e in events):
@@ -163,6 +199,8 @@ def job(root, *, factory=load_client, clock=now):
             rec["status"] = "history_shortfall"
         elif any(e["status"] == "empty" for e in events):
             rec["status"] = "empty_unconfirmed"
+        elif any(e["status"] == "partial" for e in events):
+            rec["status"] = "review"
         else:
             rec["status"] = "ok" if events else "not_due"
     except Exception as exc:

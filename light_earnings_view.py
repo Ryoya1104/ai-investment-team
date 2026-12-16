@@ -1,0 +1,180 @@
+"""候補別の決算を、日次レポートの受信記録と対応付けて表示する。"""
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from html import escape
+
+import light_links
+from light_fins import local
+from swing.fundamentals import PERIOD_JA
+
+CSS = """
+.earnings article{padding:18px 0;border-top:1px solid #ccdce1;overflow-wrap:anywhere}
+.earnings article:last-child{padding-bottom:0}
+.earnings h3{font-size:18px;margin:0}
+.earnings h3 small{font-weight:400;margin-left:.6em}
+.earnings .facts{display:grid;grid-template-columns:repeat(4, minmax(0,1fr));gap:10px;margin-top:12px}
+.facts div{background:#f1f6f7;padding:10px 12px;border-radius:6px;font-variant-numeric:tabular-nums}
+.facts b,.facts small{display:block}.facts b{font-size:19px;color:#173748}
+.earnings summary{color:#075e58;font-size:14px}
+.earnings .note{font-size:14px;background:#fff6e6;padding:5px 10px;border-radius:4px}
+.earnings .source{font-size:14px;color:#486174}
+@media(max-width:800px){.earnings .facts{grid-template-columns:repeat(2, minmax(0,1fr))}}
+@media(max-width:440px){.facts b{font-size:16px}.facts div{padding:8px}.facts small{font-size:13px}}
+@media print{.earnings article{break-inside:avoid}}
+"""
+
+STATUS = {
+    "pending": "この時間帯の履歴は未取得です。", "error": "履歴を取得できませんでした。",
+    "empty": "銘柄別の履歴が空です。", "invalid": "履歴の形式を確認できません。",
+    "conflict": "日付別と銘柄別の当日開示を照合できません。",
+    "no_statement": "履歴に対象の決算短信がありません。",
+    "ambiguous": "同時刻の複数の決算を区別できません。",
+    "invalid_statement": "決算の期間・形式・数値を確認できません。",
+    "missing_amounts": "最新決算の実績額は未確認です。",
+}
+REASONS = {
+    "no_period": "事業年度と累計期間が一致する前年同期の開示なし",
+    "restated": "遡及修正あり", "basis_changed": "連結・単体または会計基準が異なる",
+    "ambiguous": "前年同期に同時刻の開示が複数", "invalid_prior": "前年の期間・数値の確認が必要",
+}
+CHANGES = {
+    "MatChgSub": "重要な子会社の異動", "SigChgInC": "連結範囲の重要な変更",
+    "ChgByASRev": "基準改正に伴う会計方針変更", "ChgNoASRev": "その他の会計方針変更",
+    "ChgAcEst": "会計上の見積もりの変更", "RetroRst": "遡及修正",
+}
+LABELS = {"Sales": "売上高", "OP": "営業利益", "NP": "純利益"}
+
+
+def amount(value):
+    if value is None:
+        return "データなし"
+    if abs(value) >= 100_000_000:
+        return f"{Decimal(value) / 100_000_000:,.2f}億円"
+    if abs(value) >= 10_000:
+        return f"{Decimal(value) / 10_000:,.2f}万円"
+    return f"{value:,}円"
+
+
+def movement(entry, key):
+    now = entry["current"][key]
+    if now is None:
+        return "未収録"
+    if not entry["previous"]:
+        return "前年比は保留"
+    delta = entry["changes"][key]
+    if delta["delta"] is None:
+        return "前年値なし"
+    if delta["pct"] is not None:
+        return f'前年同期比 {Decimal(delta["pct"]):+.2f}%'
+    base = entry["previous"][key]
+    if key != "Sales" and base < 0:
+        if now > 0:
+            return "黒字転換"
+        if now < 0 and delta["delta"] != 0:
+            return "赤字縮小" if delta["delta"] > 0 else "赤字拡大"
+    return "前年差 " + ("+" if delta["delta"] > 0 else "") + amount(delta["delta"])
+
+
+def title(doc):
+    kind = doc["DocType"]
+    if "FinancialStatements" in kind:
+        return "決算短信"
+    return {"DividendForecastRevision": "配当予想修正",
+            "EarnForecastRevision": "業績予想修正"}.get(kind, "その他の開示")
+
+
+def exact(row, label):
+    figures = "　".join(f"{name} {row[k]:,}円" if row[k] is not None else f"{name} データなし"
+                       for k, name in LABELS.items())
+    return (f'<p><b>{label}　{escape(row["CurPerSt"])} 〜 {escape(row["CurPerEn"])}</b><br>'
+            f'{figures}<br>公表 {escape(row["DiscDate"])} {escape(row["DiscTime"])}　'
+            f'開示番号 {escape(row["DiscNo"])}</p>')
+
+
+def evidence(entry):
+    prior = entry["previous"]
+    before = exact(prior, "前年同期") if prior else ""
+    delta = ""
+    if prior:
+        differences = "　".join(f"{name} {entry['changes'][k]['delta']:+,}円"
+                               for k, name in LABELS.items() if entry["changes"][k]["delta"] is not None)
+        if differences:
+            delta = f"<p>前年差　{differences}</p>"
+    received = local(datetime.fromisoformat(entry["received"]))
+    return (f'<details><summary>金額の内訳と出典</summary><div class="source">'
+            f'{exact(entry["current"], "直近")}{before}{delta}'
+            f'銘柄別の履歴を受信 {received:%Y-%m-%d %H:%M:%S}　'
+            f'記録 {escape(entry["sha256"][:12])}</div></details>')
+
+
+def card(candidate, entry):
+    code = escape(entry["code"])
+    today = entry["disclosures"]
+    day_text = "当日分は未確認" if today is None else (
+        "当日の開示なし" if not today else "当日 " + "・".join(title(r) for r in today))
+    heading = f'<h3>{escape(candidate["name"] or code)}<small>{code}　{day_text}</small></h3>'
+    if entry["status"] != "linked":
+        return f'<article>{heading}<p class="note">{STATUS[entry["status"]]}</p></article>'
+    row = entry["current"]
+    kind = PERIOD_JA.get(row["CurPerType"], row["CurPerType"] + "累計")
+    _, scope, standard = row["DocType"].split("_")
+    basis = "連結" if scope == "Consolidated" else "単体"
+    label = {"JP": "日本基準", "US": "米国基準", "Foreign": "外国基準"}.get(standard, standard)
+    metrics = "".join(f'<div><small>{name}</small><b>{amount(row[k])}</b>'
+                      f'<small>{movement(entry, k)}</small></div>' for k, name in LABELS.items())
+    margin = row["margin_pct"] + "%" if row["margin_pct"] is not None else "データなし"
+    prior = entry["previous"]
+    note = "営業利益 ÷ 売上高"
+    if prior and prior["margin_pct"] is not None:
+        note = f'前年同期 {prior["margin_pct"]}%'
+    warnings = []
+    if not prior:
+        warnings.append("前年比は保留　" + REASONS[entry["comparison"]])
+    if row["flags"]:
+        warnings.append("当期の開示に記載　" + "、".join(CHANGES[k] for k in row["flags"]))
+    if entry["subsequent"]:
+        extra = "、".join(f'{escape(r["DiscDate"])} {title(r)}' for r in entry["subsequent"])
+        warnings.append(f"直近決算と同時刻以降の別の開示　{extra}")
+    notices = "".join(f'<p class="note">{msg}</p>' for msg in warnings)
+    return f"""<article>{heading}
+    <small>{escape(row["CurPerEn"])}までの{escape(kind)}　{basis}・{escape(label)}　｜
+    公表 {escape(row["DiscDate"])} {escape(row["DiscTime"][:5])}</small>
+    <div class="facts">{metrics}<div><small>営業利益率</small><b>{margin}</b><small>{note}</small></div></div>
+    {notices}{evidence(entry)}</article>"""
+
+
+def render(root, run, study, event):
+    if not study["candidates"]:
+        return ""
+    header = "<h2>候補ごとの決算</h2>"
+    if not event or "reviewed" not in event:
+        return header + "<aside>この回の決算照合は未確認です。</aside>"
+    try:
+        reviewed = local(datetime.fromisoformat(event["reviewed"]))
+        start = local(datetime.fromisoformat(run["started"]))
+        finish = local(datetime.fromisoformat(run["finished"]))
+        if not start <= reviewed <= finish:
+            raise ValueError("今回の確認時刻が一致しません")
+        data = light_links.read(root, study["date"], event["reviewed"], event["sha256"])
+        entries = data["entries"]
+        if [e["code"] for e in entries] != [c["code"] for c in study["candidates"]]:
+            raise ValueError("候補が異なります")
+        count = sum(e["status"] == "linked" for e in entries)
+        matched = sum(e.get("comparison") == "matched" for e in entries)
+        observed = data["daily"]["status"] == "observed"
+        if observed and all(e["disclosures"] is not None for e in entries):
+            hits = sum(bool(e["disclosures"]) for e in entries)
+            day = f'当日開示 {data["daily"]["count"]}件のうち候補に該当するのは{hits}社です。'
+        else:
+            day = "当日開示は未確認です。銘柄別の履歴で確認できた範囲を表示します。"
+        cards = "".join(card(c, e) for c, e in zip(study["candidates"], entries))
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError, IndexError):
+        return header + "<aside>決算と参照元の一致を確認できません。決算の表示を保留しました。</aside>"
+    return f"""{header}<section class="earnings">
+    <b>直近決算 {count} / {len(entries)}社　｜　前年同期が一致 {matched}社</b>
+    <p>{day}<br><small>照合 {reviewed:%Y-%m-%d %H:%M:%S}　日足での抽出後に確認した参考情報です。</small></p>
+    {cards}
+    <small>出典はJ-Quantsの決算サマリー。前年同期比は開示履歴から計算し、当期短信の前年値と異なる場合があります。
+    前年が0以下のときは増減率を出しません。金額は表示用に丸めています。</small></section>"""

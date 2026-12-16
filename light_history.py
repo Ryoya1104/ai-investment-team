@@ -124,7 +124,7 @@ def lookup(root, day, code, cutoff, first):
     return data
 
 
-def refresh(client, root, day, *, clock):
+def refresh(client, root, day, *, clock, can_request=lambda: True):
     start = local(clock())
     study = candidates(root, day, start)
     first, _, _ = context(root, study, start)
@@ -133,6 +133,9 @@ def refresh(client, root, day, *, clock):
         code = item["code"]
         data = lookup(root, day, code, start, first)
         if not data or data["status"] != "observed":
+            if not can_request():
+                statuses[code] = "pending"
+                continue
             data = capture(client, root, day, code, clock=clock)
         statuses[code] = data["status"]
     return statuses
