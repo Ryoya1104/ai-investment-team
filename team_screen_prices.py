@@ -164,6 +164,11 @@ def checked(path):
 
 def validated(args):
     folder, spec, source, _ = screen.inputs(args)
+    selected, actual = paired(folder, spec, source)
+    return folder, selected, actual
+
+
+def paired(folder, spec, source):
     file = spec["date"]+".json"
     selected = checked(folder / "screen-history" / file)
     actual = checked(folder / "screen-prices" / file)
@@ -185,7 +190,7 @@ def validated(args):
             if (item["etf"] != expected["benchmark_pct"] or
                     {k: item["candidates"][v["code"]] for k, v in company.items()} != expected["companies"]):
                 raise ValueError("月初の価格と照合できません")
-    return folder, selected, actual
+    return selected, actual
 
 
 def evaluate(folder, spec, source, hashes, *, save=False, progress=None):
