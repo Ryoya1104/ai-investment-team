@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 from html import escape
 
+import light_archive
 import light_fins
 import light_health
 import light_earnings_view
@@ -28,6 +29,7 @@ td,th{padding:11px 8px;white-space:nowrap;border-bottom:1px solid #e1e8eb}
 th{color:#4b6475;font-size:13px;font-weight:600}td:first-child,th:first-child{text-align:left}
 td b{color:#075e58}td small{display:block}.scroll{overflow-x:auto}footer{margin:24px 0}
 summary{cursor:pointer;font-weight:600}details{padding:8px 0}
+a{color:#075e58;text-underline-offset:3px;font-weight:600}
 @media(max-width:700px){dl{grid-template-columns:repeat(2,1fr)}section{padding:12px}main{padding:18px 4%}header{flex-wrap:wrap;gap:4px}dl div{padding:12px}dd{font-size:23px}}
 @media print{body{background:white}dl div,dt{background:white;color:#173748}.scroll{overflow:visible}table{font-size:11px}th,td{padding:6px 3px}}"""
 
@@ -136,8 +138,8 @@ def timing_report(root, stamp):
     夜間分は翌日16時45分を過ぎて取得した場合に後日回収と表示します。</small></details>"""
 
 
-def body(root):
-    run, rows = history(root)
+def body(root, snapshot=None):
+    run, rows = snapshot if snapshot is not None else history(root)
     if not run or not run.get("events") or not rows:
         return "<aside>最新の実行で対象日を確認できません。候補は非表示です。</aside>"
     day = rows[0]["day"]
@@ -168,23 +170,56 @@ def body(root):
     {timing_report(root, stamp)}</section>"""
 
 
+def page(content, saved=None):
+    note = "再読み込みで保存済みの最新版を表示します。"
+    if saved:
+        at, slot = saved
+        content = (f'<aside><b>保存版　{light_archive.SLOTS[slot]}</b>　'
+                   f'照合 {at:%Y-%m-%d %H:%M:%S}　<a href="../latest.html">最新レポートへ戻る</a></aside>'
+                   + content)
+        note = "これは上記の確認時点で保存した資料です。"
+    return f"""<!doctype html><html lang="ja"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+        <title>AUTOVEST｜日足と決算の比較研究</title><style>{CSS}{light_earnings_view.CSS}</style>
+        <main><header><strong>AUTOVEST</strong><small>個人用　／　日本時間</small></header>
+        {content}<footer>研究用の機械的な抽出です。AIの評価・外部送信・発注はしていません。
+        数値や資料は個人利用に限ります。{note}</footer></main></html>"""
+
+
+def previous(root, snapshot, content):
+    run, rows = snapshot
+    if not run or not rows:
+        return ""
+    try:
+        day = rows[0]["day"]
+        ref = light_archive.reference(root, run, day) if run.get("events") else None
+        if ref:
+            light_archive.archive(root, day, *ref, page(content, ref))
+        entries = light_archive.index(root, [r["day"] for r in rows])
+        if not entries:
+            return ""
+        links = table(["対象日", *light_archive.SLOTS.values()], entries)
+        return f"""<h2>保存版を見返す</h2><section>
+        <small>各時間帯で最後に保存した資料です。照合時刻を押すと開きます。「—」は保存版なし。</small>
+        {links}</section>"""
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError):
+        return "<aside>保存版の作成または照合を保留しました。</aside>"
+
+
 def publish(root):
     error = None
     try:
-        content = body(root)
+        snapshot = history(root)
+        content = body(root, snapshot)
+        content += previous(root, snapshot, content)
     except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError, OverflowError) as exc:
         content = "<aside>データの照合に失敗しました。候補は非表示です。実行記録を確認してください。</aside>"
         error = exc
     path = root / "latest.html"
     tmp = root / f"{uuid.uuid4().hex}.tmp"
     try:
-        tmp.write_text(f"""<!doctype html><html lang="ja"><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width,initial-scale=1">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-        <title>AUTOVEST｜日足と決算の比較研究</title><style>{CSS}{light_earnings_view.CSS}</style>
-        <main><header><strong>AUTOVEST</strong><small>個人用　／　日本時間</small></header>
-        {content}<footer>研究用の機械的な抽出です。AIの評価・外部送信・発注はしていません。
-        数値や資料は個人利用に限ります。再読み込みで保存済みの最新版を表示します。</footer></main></html>""", encoding="utf8")
+        tmp.write_text(page(content), encoding="utf8")
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
