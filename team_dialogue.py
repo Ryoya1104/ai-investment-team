@@ -7,7 +7,6 @@ import team_cross as cross
 import team_exchange as ex
 import team_extension
 import team_peer
-import team_session as trial
 
 RELATED = ["主張の中核", "補助材料", "別の論点", "関係不明"]
 EFFECT = ["仮説を弱める", "裏付け不足", "中立", "影響不明"]
@@ -97,34 +96,10 @@ def evaluate(out, plan, cases, first, notes, peer_name, limit=0, runner=None):
     if previous["state"] != "complete":
         raise ValueError("比較するモデルの初回回答がそろっていません")
     records = cross.targets(cases, first, notes)
-    folder, day = out / "dialogue", plan["date"]
-    spec = dict(date=day, version=1, original=digest(first), peer=digest(previous),
+    spec = dict(date=plan["date"], version=1, original=digest(first), peer=digest(previous),
                 models=[plan["model"], peer_name], targets=digest(records), changes_priority=False)
-    trial.fixed(folder / "protocol", day, spec, bool(limit))
-    sessions = {role: trial.Session(folder / role, dict(p, dialogue=digest(spec)), limit, runner)
-                for role, p in (("original", plan), ("peer", alternate))}
-    logs = []
-    complete = (folder / "result" / (day + ".json")).exists()
-
-    def call(role, job):
-        current = sessions[role]
-        remaining = limit - sum(s.fresh for s in sessions.values())
-        current.limit = current.fresh + (0 if complete else remaining)
-        text = current(job)
-        logs.append(dict(current.logs[-1], actor=role))
-        return text
-
-    try:
-        result = discuss(cases, records, call)
-    except trial.Pending as e:
-        if complete:
-            raise ValueError("完了した対話の試行記録がありません") from e
-        result = dict(state="held", stopped_at=str(e))
-    else:
-        record = dict(result, date=day, protocol=digest(spec), logs=logs)
-        trial.fixed(folder / "result", day, dict(record, checksum=digest(record)), bool(limit))
-        result = record
-    return result, sum(s.fresh for s in sessions.values())
+    return team_extension.paired(out, plan, alternate, "dialogue", spec,
+                                 lambda call: discuss(cases, records, call), limit, runner)
 
 
 def main(argv=None):

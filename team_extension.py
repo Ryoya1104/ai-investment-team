@@ -48,6 +48,36 @@ def conduct(out, plan, first, name, spec, experiment, limit=0, runner=None):
     return data, session.fresh
 
 
+def paired(out, plan, alternate, name, spec, experiment, limit=0, runner=None):
+    """モデルごとの記録を分離し、2モデル合計の上限まで実行する。"""
+    folder, day = out / name, plan["date"]
+    team_session.fixed(folder / "protocol", day, spec, bool(limit))
+    sessions = {role: team_session.Session(folder / role, {**p, name: digest(spec)}, limit, runner)
+                for role, p in (("original", plan), ("peer", alternate))}
+    logs = []
+    complete = (folder / "result" / (day + ".json")).exists()
+
+    def call(role, job):
+        current = sessions[role]
+        remaining = limit - sum(s.fresh for s in sessions.values())
+        current.limit = current.fresh + (0 if complete else remaining)
+        text = current(job)
+        logs.append(dict(current.logs[-1], actor=role))
+        return text
+
+    try:
+        result = experiment(call)
+    except team_session.Pending as e:
+        if complete:
+            raise ValueError("完了した対話の試行記録がありません") from e
+        result = dict(state="held", stopped_at=str(e))
+    else:
+        record = dict(result, date=day, protocol=digest(spec), logs=logs)
+        team_session.fixed(folder / "result", day, dict(record, checksum=digest(record)), bool(limit))
+        result = record
+    return result, sum(s.fresh for s in sessions.values())
+
+
 def arguments(doc, argv):
     parser = argparse.ArgumentParser(description=doc)
     mode = parser.add_mutually_exclusive_group(required=True)
