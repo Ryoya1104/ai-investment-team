@@ -217,7 +217,17 @@ def reply(cases, prior, bears, call):
             if (a["応答"] == "仮説維持") == (a["追加根拠"] != SKIP)}
 
 
-def appraisal(cases, call, team=None):
+def risk_review(cases, debate, call, *, reverse=False):
+    data = {label: dict(**pack(cases[label]), **row) for label, row in debate.items()}
+    choices = {label: {"確認": ["要確認", "追跡可"] if cases[label]["gate"] == "passed" else ["要確認"],
+                       "注目": [*observations(cases[label]), "仮条件",
+                              *(["資料不足"] if cases[label]["missing"] else [])]}
+               for label in data}
+    return batch(call, "risk", "リスク担当。仮条件が未確認か条件外なら要確認。最も重要なリスクの確認先を"
+                 "注目に選ぶ。仮条件と資料に懸念が残らず研究上観察できる場合のみ追跡可。", data, choices, reverse=reverse)
+
+
+def appraisal(cases, call, team=None, *, reverse=False):
     options, data, priorities = {}, {}, []
     for label, case in cases.items():
         if team is not None and label not in team:
@@ -236,7 +246,7 @@ def appraisal(cases, call, team=None):
     answers = batch(call, "single" if team is None else "lead", title +
                     "仮条件と別に各社の見方を記録。追跡・慎重の各評価なら対応する根拠候補から一つ、"
                     "判断保留なら任意の根拠か留保。優先は候補中で評価が追跡の1社、または留保。"
-                    "条件外の会社を優先に選ばない。", data, options, priorities)
+                    "条件外の会社を優先に選ばない。", data, options, priorities, reverse=reverse)
     choice = answers.pop("優先", None)
     valid = {label: a for label, a in answers.items() if a["根拠"] in decision_basis(cases[label], a["評価"])}
     if len(valid) != len(cases) or (choice != SKIP and valid.get(choice, {}).get("評価") != APPRAISE[0]):
@@ -274,13 +284,7 @@ def review(cases, call, *, probe=False):
                     continue
                 row["再応答"] = replies[label]
         debate[label] = row
-    data = {label: dict(**pack(cases[label]), **row) for label, row in debate.items()}
-    choices = {label: {"確認": ["要確認", "追跡可"] if cases[label]["gate"] == "passed" else ["要確認"],
-                       "注目": [*observations(cases[label]), "仮条件",
-                              *(["資料不足"] if cases[label]["missing"] else [])]}
-               for label in data}
-    risk = batch(call, "risk", "リスク担当。仮条件が未確認か条件外なら要確認。最も重要なリスクの確認先を"
-                 "注目に選ぶ。仮条件と資料に懸念が残らず研究上観察できる場合のみ追跡可。", data, choices)
+    risk = risk_review(cases, debate, call)
     team = {label: dict(**debate[label], リスク=a) for label, a in risk.items()}
     lead = appraisal(cases, call, team)
     result = {}
