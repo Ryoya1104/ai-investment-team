@@ -47,7 +47,8 @@ class EarningsViewTest(unittest.TestCase):
     def test_frozen_data_and_price_only_when_history_is_unverifiable(self):
         self.api._get.return_value = [filing(Code="30000", DiscDate=DAY)]
         light_fins.capture(self.api, self.root, DAY, clock=self.clock)
-        self.api._get.return_value = [filing(SigChgInC="true", DiscNo="<tag>"), prior()]
+        plan = dict(Code=CODE, PubDate="2026-03-01", SchDate="2026-04-30", FQName="FY", FYE="0331")
+        self.api._get.side_effect = [[filing(SigChgInC="true", DiscNo="<tag>"), prior()], [plan]]
         run = self.job()
         event = run["events"][-1]
         self.assertEqual((event["status"], event["linked"], event["matched"]), ("checked", 1, 1))
@@ -55,12 +56,12 @@ class EarningsViewTest(unittest.TestCase):
         self.assertEqual(event["packet"]["counts"]["fundamental"], 1)
         self.at += timedelta(seconds=1)
         self.job()
-        self.assertEqual(self.api._get.call_count, 2)
+        self.assertEqual(self.api._get.call_count, 3)
         with patch("urllib.request.urlopen") as network:
             path = light_review.publish(self.root)
             text = path.read_text(encoding="utf8")
             for term in ("候補に該当するのは0社", "連結範囲の重要な変更", "黒字転換", "前年同期比 +66.67%",
-                         "比較資料 1件", "業績担当の保留 0件", "対象と数値が一致",
+                         "比較資料 1件", "業績担当の保留 0件", "対象と数値が一致", "2026-04-30",
                          "公表 2026-02-02", "開示番号 &lt;tag&gt;", "架空会社&lt;script&gt;"):
                 self.assertIn(term, text)
             self.assertNotIn("<script>", text)
@@ -81,7 +82,7 @@ class EarningsViewTest(unittest.TestCase):
             network.assert_not_called()
 
     def test_network_error_retry_and_overnight_delay(self):
-        self.api._get.side_effect = [OSError("private-detail"), [filing(Sales="")], []]
+        self.api._get.side_effect = [OSError("private-detail"), [], [filing(Sales="")], []]
         failed = self.job()
         self.assertEqual(failed["status"], "error")
         self.assertNotIn("private-detail", str(failed))
@@ -101,9 +102,10 @@ class EarningsViewTest(unittest.TestCase):
 
     def test_latest_date_only_and_skip_when_unchecked_or_out_of_time(self):
         rows = events() + events("2026-03-13")
-        self.api._get.return_value = [filing()]
+        self.api._get.side_effect = [[filing()], []]
         light_schedule.earnings(self.api, self.root, rows, self.clock, time.monotonic())
-        self.api._get.assert_called_once_with("/fins/summary", {"code": CODE})
+        self.api._get.assert_any_call("/fins/summary", {"code": CODE})
+        self.api._get.assert_any_call("/fins/earnings-date", {"code": CODE})
         self.assertEqual((rows[-1]["date"], rows[-1]["linked"]), (DAY, 1))
         rows = [dict(kind="prices", date=DAY, status="error")] + events("2026-03-13")
         light_schedule.earnings(self.api, self.root, rows, self.clock, time.monotonic())
@@ -112,7 +114,7 @@ class EarningsViewTest(unittest.TestCase):
         rows = events()
         light_schedule.earnings(self.api, self.root, rows, self.clock, time.monotonic() - 3001)
         self.assertEqual(rows[-1]["status"], "error")
-        self.assertEqual(self.api._get.call_count, 1)
+        self.assertEqual(self.api._get.call_count, 2)
 
     def test_amount_units(self):
         self.assertEqual(view.amount(100000000), "1.00億円")

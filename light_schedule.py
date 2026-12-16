@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import light_day
+import light_dates
 import light_fins
 import light_history
 import light_links
@@ -162,8 +163,14 @@ def earnings(client, root, events, clock, elapsed):
     event = dict(date=day, kind="links")
     try:
         # 既存タスクの上限60分より早く新規通信を止め、取得済みの分と未確認を記録する。
-        light_history.refresh(client, root, day, clock=clock,
-                              can_request=lambda: time.monotonic() - elapsed < 50 * 60)
+        def can_request():
+            return time.monotonic() - elapsed < 50 * 60
+
+        light_history.refresh(client, root, day, clock=clock, can_request=can_request)
+        try:
+            light_dates.refresh(client, root, day, clock=clock, can_request=can_request)
+        except Exception as exc:
+            event["dates_error"] = type(exc).__name__
         record = light_links.freeze(root, day, clock)
         rows = record["entries"]
         if record["created"] != check["study"]["created"] or len(rows) != check["study"]["candidates"]:
@@ -178,6 +185,11 @@ def earnings(client, root, events, clock, elapsed):
         packet = light_packet.freeze(root, day, record["reviewed"], event["sha256"])
         event["packet"] = dict(sha256=digest(packet), counts=light_packet.counts(packet),
                                targets=len(packet["inputs"]["candidates"]))
+        if "dates_error" not in event:
+            try:
+                event["dates"] = light_dates.counts(light_dates.attach(root, record))
+            except Exception as exc:
+                event["dates_error"] = type(exc).__name__
     except Exception as exc:
         event.update(status="error", error=type(exc).__name__)
     event["checked"] = clock().astimezone(JST).isoformat()

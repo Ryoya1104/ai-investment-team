@@ -6,6 +6,7 @@ from decimal import Decimal
 from html import escape
 
 import light_changes
+import light_dates
 import light_finance
 import light_links
 import light_packet
@@ -152,14 +153,31 @@ def financials(info):
             f'直近通期の公表ROE {annual}<br>会社予想・{target}通期営業利益 {forecast}</p>')
 
 
-def card(candidate, entry, info):
+def dates_text(plan):
+    if not plan or plan["status"] not in ("observed", "empty"):
+        return '<p class="source">発表予定の取得・照合は未確認です。</p>'
+    lines = []
+    for row in plan.get("upcoming", []) + plan.get("undecided", []):
+        name = {"1Q": "第1四半期", "2Q": "第2四半期", "3Q": "第3四半期", "FY": "通期"}[row["FQName"]]
+        scheduled = row["SchDate"] or "未定"
+        changed = f'　以前の予定 {row["previous"]}' if row["previous"] else ""
+        lines.append(f'決算発表予定　<b>{scheduled}</b>　{name}（{row["PubDate"]}公表）{changed}')
+    if not lines:
+        lines.append("次回の決算発表日は取得した履歴から確認できません。")
+    if plan.get("match"):
+        lines.append(f'直近決算は {plan["match"]} 公表の予定日と一致')
+    received = local(datetime.fromisoformat(plan["received"]))
+    return '<p class="source">' + "<br>".join(lines) + f'　<small>予定を確認 {received:%m/%d %H:%M}</small></p>'
+
+
+def card(candidate, entry, info, plan):
     code = escape(entry["code"])
     today = entry["disclosures"]
     day_text = "当日分は未確認" if today is None else (
         "当日の開示なし" if not today else "当日 " + "・".join(title(r) for r in today))
     heading = f'<h3>{escape(candidate["name"] or code)}<small>{code}　{day_text}</small></h3>'
     if entry["status"] != "linked":
-        return f'<article>{heading}<p class="note">{STATUS[entry["status"]]}</p></article>'
+        return f'<article>{heading}<p class="note">{STATUS[entry["status"]]}</p>{dates_text(plan)}</article>'
     row = entry["current"]
     kind = PERIOD_JA.get(row["CurPerType"], row["CurPerType"] + "累計")
     _, scope, standard = row["DocType"].split("_")
@@ -185,7 +203,7 @@ def card(candidate, entry, info):
     <small>{escape(row["CurPerEn"])}までの{escape(kind)}　{basis}・{escape(label)}　｜
     公表 {escape(row["DiscDate"])} {escape(row["DiscTime"][:5])}</small>
     <div class="facts">{metrics}<div><small>営業利益率</small><b>{margin}</b><small>{note}</small></div></div>
-    {financials(info)}{notices}{evidence(entry, info)}</article>"""
+    {financials(info)}{dates_text(plan)}{notices}{evidence(entry, info)}</article>"""
 
 
 def changes(root, data, study):
@@ -248,6 +266,18 @@ def preparation(root, event, study):
     </details>"""
 
 
+def schedules(root, data, event):
+    if "dates" not in event or "dates_error" in event:
+        return {}
+    try:
+        plans = light_dates.attach(root, data)
+        if light_dates.counts(plans) != event["dates"]:
+            return {}
+        return plans
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError, IndexError):
+        return {}
+
+
 def render(root, run, study, event):
     if not study["candidates"]:
         return ""
@@ -272,7 +302,8 @@ def render(root, run, study, event):
             day = f'当日開示 {data["daily"]["count"]}件のうち候補に該当するのは{hits}社です。'
         else:
             day = "当日開示は未確認です。銘柄別の履歴で確認できた範囲を表示します。"
-        cards = "".join(card(c, e, light_finance.details(root, data, e))
+        plans = schedules(root, data, event)
+        cards = "".join(card(c, e, light_finance.details(root, data, e), plans.get(e["code"]))
                         for c, e in zip(study["candidates"], entries))
     except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError, IndexError):
         return header + "<aside>決算と参照元の一致を確認できません。決算の表示を保留しました。</aside>"
@@ -284,4 +315,5 @@ def render(root, run, study, event):
     {cards}
     <small>出典はJ-Quantsの決算サマリー。前年同期比は開示履歴から計算し、当期短信の前年値と異なる場合があります。
     前年が0以下のときは増減率を出しません。金額は表示用に丸めています。
-    会社予想は実績と分けて表示します。予想の空欄から据え置き・撤回・未定は判断できません。</small></section>"""
+    会社予想は実績と分けて表示します。予想の空欄から据え置き・撤回・未定は判断できません。
+    決算発表予定は対象日までの公表分です。日程は変更される場合があります。</small></section>"""

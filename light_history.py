@@ -53,12 +53,16 @@ def validate(rows, code, received):
 
 
 def capture(client, root, day, code, *, clock):
+    return capture_code(client, root, day, code, clock, "fins-history", "/fins/summary", validate)
+
+
+def capture_code(client, root, day, code, clock, directory, endpoint, validator):
     check_key(day, code)
     start = local(clock())
     if start.date().isoformat() < day:
         raise ValueError("候補日より前には取得できません")
     try:
-        rows = client._get("/fins/summary", {"code": code})
+        rows = client._get(endpoint, {"code": code})
     except (OSError, RuntimeError, ValueError, TypeError, KeyError):
         rows, status = [], "error"
     else:
@@ -68,20 +72,24 @@ def capture(client, root, day, code, *, clock):
         raise ValueError("受信時刻が逆転しました")
     if status == "observed":
         try:
-            validate(rows, code, received)
+            validator(rows, code, received)
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             rows, status = [], "invalid"
     data = dict(date=day, code=code, started=start.isoformat(), received=received.isoformat(),
                 status=status, rows=rows)
-    folder = root / "fins-history" / day / code / stamp_id(received)
+    folder = root / directory / day / code / stamp_id(received)
     save_once(folder, day, dict(data, checksum=digest(data)), indent=None)
     return data
 
 
 def as_of(root, day, code, cutoff):
+    return stored_code(root, day, code, cutoff, "fins-history", validate)
+
+
+def stored_code(root, day, code, cutoff, directory, validator):
     check_key(day, code)
     limit = local(cutoff)
-    folder = root / "fins-history" / day / code
+    folder = root / directory / day / code
     path = max((p for p in folder.glob(f"*/{day}.json") if p.parent.name <= stamp_id(limit)),
                default=None)
     if path is None:
@@ -95,7 +103,7 @@ def as_of(root, day, code, cutoff):
             or stamp_id(received) != path.parent.name):
         raise ValueError("決算履歴の取得時刻が一致しません")
     if data["status"] == "observed":
-        validate(data["rows"], code, received)
+        validator(data["rows"], code, received)
     elif data["status"] not in {"empty", "error", "invalid"} or data["rows"] != []:
         raise ValueError("取得状況が不正です")
     return data
