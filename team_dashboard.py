@@ -18,6 +18,7 @@ import team_note_probe
 from team_inputs import load, private_folder
 import team_notes
 import team_price_view
+import team_quality_view as quality_view
 import team_repeat
 import team_session
 from swing.forward import JST, digest
@@ -202,7 +203,7 @@ def volume_note(case):
             '前日と終値が変わらなかった日も含まれます。元の対話の文面は当時のままです。</div>')
 
 
-def company(label, record, case, row, details, repeated, extra, comparison=None):
+def company(label, record, case, row, details, repeated, extra, comparison=None, audit=None):
     title = esc(record["name"])
     caution = exclusion(case, row)
     attention = risk_reason(case, row, details)
@@ -220,6 +221,7 @@ def company(label, record, case, row, details, repeated, extra, comparison=None)
       {volume_note(case)}
       {note_box(details)}
       {extension_section(label, case, extra)}
+      {quality_view.discussion(audit, label)}
       {comparison_view.company(label, case, row, extra[0], comparison) if comparison else ""}
       <details><summary>5担当の根拠と資料の不足</summary>{experts}
       <p class="muted">トレンド・高値突破・逆張りは同じ日足、業績と開示は同じ決算群です。逆張りは研究用です。</p></details>
@@ -235,7 +237,7 @@ def metrics(stats):
     return table(["方法", "対象", "6回すべて一致", "同じ順序でも変化", "順序別の最多が違う", "最多同数"], rows)
 
 
-def methodology(usage, plan, repeated, budget, key, extra, comparison=None):
+def methodology(usage, plan, repeated, budget, key, extra, comparison=None, audit=None):
     logs = usage + (repeated["logs"] if repeated else [])
     counts = f"反証の再試行{len(logs)-len(usage)}回"
     if extra:
@@ -248,8 +250,14 @@ def methodology(usage, plan, repeated, budget, key, extra, comparison=None):
         dialogue = comparison["dialogue"]["logs"]
         second_count = len(peer) + sum(log["actor"] == "peer" for log in dialogue)
         logs += peer + dialogue
-        model = f'A　{model}（{len(logs)-second_count}回） ／ B　{esc(comparison["model"])}（{second_count}回）'
         counts += f'、別モデルとの比較{len(peer)}回、対話{len(dialogue)}回'
+        if audit:
+            for stage, title in (("evidence", "事実確認"), ("synthesis", "統括の対照")):
+                more = audit[stage]["logs"]
+                second_count += sum(log["actor"] == "peer" for log in more)
+                logs += more
+                counts += f"、{title}{len(more)}回"
+        model = f'A　{model}（{len(logs)-second_count}回） ／ B　{esc(comparison["model"])}（{second_count}回）'
     service = esc(plan["settings"]["cli"])
     elapsed = sum(log["ms"] for log in logs) / 1000
     count = len(logs)
@@ -276,7 +284,7 @@ def methodology(usage, plan, repeated, budget, key, extra, comparison=None):
     <dt>資料の指紋</dt><dd>{esc(key[:16])}</dd></dl></details></section>"""
 
 
-def render(source, cases, plan, result, details, repeated=None, extra=None, comparison=None, prices=""):
+def render(source, cases, plan, result, details, repeated=None, extra=None, comparison=None, prices="", audit=None):
     report = source["report"]
     data, usage = result["comparison"], result["logs"]
     rows, summary = report["rows"], data["rows"]
@@ -292,10 +300,11 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
         risk = row["リスク"]["確認"]
         overview.append([first, row["単独"]["評価"], row["統括"]["評価"], ex.SCREENS[case["gate"]],
                          tag(risk, "hold" if risk == "要確認" else ""), risk_reason(case, row, ref)])
-        companies.append(company(label, origin, case, row, ref, repeated, extra, comparison))
+        companies.append(company(label, origin, case, row, ref, repeated, extra, comparison, audit))
     grid = table(["会社・証券コード", "単独", "統括", "仮条件", "リスク", "確認点"], overview)
     caution = ("日足の連続率が基準未満のため、通常の候補作成は停止中です。" if report["stopped"] else "")
     model_link = '<a href="#models">2モデルの比較</a>' if comparison else ""
+    audit_link = '<a href="#audit">議論の効果を検討</a>' if audit else ""
     price_link = '<a href="#prices">その後の値動き</a>' if prices else ""
     css = Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
     heading = "今回は優先候補なし" if lead == SKIP else "優先して検証する候補"
@@ -305,7 +314,7 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
     <title>AI投資チームの検証記録｜{esc(report["day"])}</title><style>{css}</style></head>
     <body><main id="top"><header><div class="brand"><i class="mark"></i>AUTOVEST</div>
     <small>AI投資チーム　／　個人用の研究記録</small></header>
-    <nav><a href="#list">会社別の比較</a><a href="#debate">議論を読む</a>{model_link}{price_link}<a href="#method">検証方法</a></nav>
+    <nav><a href="#list">会社別の比較</a><a href="#debate">議論を読む</a>{model_link}{audit_link}{price_link}<a href="#method">検証方法</a></nav>
     <section class="hero"><div class="kicker">対象日 {esc(report["day"])}　｜　資料の照合 {cutoff:%m/%d %H:%M}（日本時間）</div>
     <h1>{heading}</h1><p><b>単独　{priority_text(single, rows)}　→　チーム　{priority_text(lead, rows)}</b></p>
     <p>{reason(data, cases, details)}</p>
@@ -318,14 +327,17 @@ def render(source, cases, plan, result, details, repeated=None, extra=None, comp
     {grid}<small>決算関連開示は直近7暦日。確認できなかった資料を悪材料として数えていません。</small></section>
     {extension_summary(extra, rows)}
     {comparison_view.summary(comparison, plan, rows)}
+    {quality_view.summary(audit, rows)}
     <div id="debate">{"".join(companies)}</div>
     {prices}
-    {methodology(usage, plan, repeated, source["budget"], report["source"], extra, comparison)}
+    {methodology(usage, plan, repeated, source["budget"], report["source"], extra, comparison, audit)}
     <footer><span>資料　J-Quants 日足・決算サマリー・決算発表予定</span><a href="#top">先頭に戻る</a></footer>
     </main></body></html>"""
 
 
-def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices=False):
+def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices=False, quality=False):
+    if quality and not peer_model:
+        raise ValueError("統括の対照には比較先のモデル名が必要です")
     if peer_model is not None and not extended:
         raise ValueError("モデル間の対話には追加点検が必要です")
     source = load(path)
@@ -342,7 +354,7 @@ def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices
         if repeated["state"] != "complete":
             raise ValueError("繰り返し検査が未完了です")
     details = team_notes.restore(root, source["report"])
-    extra = comparison = None
+    extra = comparison = audit = None
     if extended:
         flags = {k: v["notes"] for k, v in details.items()}
         data = team_note_probe.extract(cases, flags)
@@ -353,9 +365,11 @@ def build(root, path, folder, repeat, *, extended=False, peer_model=None, prices
         extra = cross, notes
         if peer_model is not None:
             comparison = comparison_view.replay(folder, plan, cases, result, flags, peer_model)
+            if quality:
+                audit = quality_view.replay(folder, plan, cases, result, flags, peer_model)
     outcomes = (team_price_view.build(root, team_forward.ledger_path(), source, plan, result, datetime.now(JST))
                 if prices else "")
-    return render(source, cases, plan, result, details, repeated, extra, comparison, outcomes)
+    return render(source, cases, plan, result, details, repeated, extra, comparison, outcomes, audit)
 
 
 def main(argv=None):
@@ -365,6 +379,7 @@ def main(argv=None):
     parser.add_argument("--repeat", action="store_true")
     parser.add_argument("--extended", action="store_true")
     parser.add_argument("--peer-model", help="比較先の指定モデル名。--extended が必要")
+    parser.add_argument("--quality", action="store_true", help="事実確認と統括の対照。比較先モデルの指定が必要")
     parser.add_argument("--prices", action="store_true", help="初回の事前登録を照合し、後日の価格比較を別に表示")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -372,7 +387,7 @@ def main(argv=None):
     if args.out.suffix.lower() != ".html":
         parser.error("新しいHTMLファイルを指定してください")
     html = build(root_dir(), args.input, args.folder, args.repeat, extended=args.extended,
-                 peer_model=args.peer_model, prices=args.prices)
+                 peer_model=args.peer_model, prices=args.prices, quality=args.quality)
     with args.out.open("x", encoding="utf-8") as stream:
         stream.write(html)
     print("研究用の確認画面を保存しました。AIの新規呼び出し 0回")
