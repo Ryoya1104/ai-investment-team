@@ -74,7 +74,7 @@ def verify_original(root, reg):
         raise ValueError("元の候補と銘柄の対応を確認できません")
 
 
-def evaluate(root, ledger, day, clock, *, save=False):
+def evaluate(root, ledger, day, clock, *, save=False, observe=None):
     reg = team_forward.load(ledger / (day + ".json"))
     verify_original(root, reg)
     current = clock()
@@ -104,6 +104,8 @@ def evaluate(root, ledger, day, clock, *, save=False):
             save_once(folder, day, result, indent=2)
         if path.exists() and digest(read(path)) != digest(result):
             raise ValueError("過去の採点結果と再計算が一致しません")
+        if observe is not None:
+            observe(reg, horizon, market)
         results[horizon] = result
     return reg, results
 
