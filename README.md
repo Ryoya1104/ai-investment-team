@@ -6,7 +6,7 @@
 
 ## 今の段階
 
-[開発計画](docs/ROADMAP.md)に沿って、利益と本人の手間を両方測る。現時点では研究・模擬運用の準備段階。追加契約は行わず、[楽天RSSのローカル取り込み](docs/DATA_PULL.md)とJ-Quants無料版の過去検証を分ける。日次準備の動作確認は `python -m swing.local_day --demo`。実機での値の照合と利益の検証は未完了。
+[開発計画](docs/ROADMAP.md)に沿って、利益と本人の手間を両方測る。現時点では研究・模擬運用の準備段階。[J-Quants Lightでの日次準備](docs/DATA_PULL.md)は `python light_day.py --demo`、登録済みの楽天RSS試験とは別に扱う。AIは既存のChatGPT Proの利用枠に限定する。実配信の照合と利益の検証は未完了。
 
 ## 戦略の比較
 
