@@ -26,7 +26,8 @@ class Bar:
     al: float
     ac: float
     av: float = 0.0  # 調整後の出来高
-    factor: float = 1.0  # その日の調整係数（J-Quants の AdjFactor。分割の日だけ1以外）
+    factor: float = 1.0  # その日の価格調整係数
+    exrt: str | None = None  # V2の権利落種類。旧データとRSSは事由なし
 
 
 def _num(x) -> float | None:
@@ -48,12 +49,15 @@ def bar_from_jquants(row: dict) -> Bar | None:
     if None in (o, h, l, c):
         return None
     factor = _num(row.get("AdjFactor")) or 1.0
+    exrt = row.get("ExRT")
+    if exrt not in (None, "1", "2", "3") or ("ExRT" in row and exrt is None and factor != 1):
+        raise ValueError("日足の権利落種類と調整係数を確認してください")
     volume = _num(row.get("Vo")) or 0.0
     value = _num(row.get("Va"))
     if value is None:
         value = c * volume
     date = str(row.get("Date", ""))[:10]
-    return Bar(date, str(row.get("Code", "")), o, h, l, c, volume, value, o, h, l, c, volume, factor)
+    return Bar(date, str(row.get("Code", "")), o, h, l, c, volume, value, o, h, l, c, volume, factor, exrt)
 
 
 def readjust(series: list[Bar]) -> list[Bar]:
@@ -62,11 +66,14 @@ def readjust(series: list[Bar]) -> list[Bar]:
     ある日の調整後の値段 ＝ その日の値段 × それより後の日の調整係数の積。
     """
     out = []
-    cum = 1.0
+    cum = volume_factor = 1.0
     for b in reversed(series):
         out.append(Bar(b.date, b.code, b.o, b.h, b.l, b.c, b.volume, b.value,
-                       b.o * cum, b.h * cum, b.l * cum, b.c * cum, b.volume / cum if cum else b.volume, b.factor))
+                       b.o * cum, b.h * cum, b.l * cum, b.c * cum,
+                       b.volume / volume_factor, b.factor, b.exrt))
         cum *= b.factor
+        if b.exrt != "3":  # ライツイシューは価格だけを調整する
+            volume_factor *= b.factor
     out.reverse()
     return out
 

@@ -42,12 +42,30 @@ class DisclosureTest(unittest.TestCase):
         self.assertEqual(self.read(self.night + timedelta(minutes=10))["rows"][0]["OP"], "25")
 
     def test_invalid_or_missing_not_published(self):
-        for rows in ([], [self.row] * 2, [dict(self.row, DiscDate="2026-12-15")],
-                     [dict(self.row, DiscTime="18:01:00")], [dict(self.row, DiscNo="")]):
+        for i, rows in enumerate(([], [self.row] * 2, [dict(self.row, DiscDate="2026-12-15")],
+                                  [dict(self.row, DiscTime="18:01:00")], [dict(self.row, DiscNo="")])):
             self.client._get.return_value = rows
             with self.assertRaises(ValueError):
-                self.fetch(self.start)
+                self.fetch(self.start + timedelta(seconds=i))
         self.assertIsNone(self.read(self.night))
+
+    def test_night_failure_keeps_evening_for_audit_only(self):
+        self.fetch(self.start)
+        self.assertEqual(self.read(self.night)["status"], "pending")
+        self.client._get.return_value = []
+        with self.assertRaises(ValueError):
+            self.fetch(self.night)
+        self.assertEqual(self.read(self.night)["status"], "empty")
+        self.client._get.side_effect = OSError("offline")
+        with self.assertRaises(OSError):
+            self.fetch(self.night + timedelta(minutes=1))
+        self.assertEqual(self.read(self.night + timedelta(minutes=1))["status"], "error")
+        self.client._get.side_effect = None
+        self.client._get.return_value = [self.row]
+        self.fetch(self.night + timedelta(minutes=2))
+        self.assertEqual(self.read(self.night + timedelta(minutes=2))["status"], "observed")
+        self.assertEqual(self.read(self.night)["status"], "empty")
+        self.assertEqual(self.read(self.start)["status"], "observed")
 
     def test_invalid_time(self):
         for t in [self.start - timedelta(seconds=1), self.start.replace(tzinfo=None)]:
@@ -79,5 +97,6 @@ class DisclosureTest(unittest.TestCase):
                 self.assertEqual(fins.main(["--date", self.day, "--as-of", self.night.isoformat()]), 1)
                 fins.capture(self.client, self.root / "Autovest" / "jquants-light",
                              self.day, clock=lambda: self.start)
-                self.assertEqual(fins.main(["--date", self.day, "--as-of", self.night.isoformat()]), 0)
+                self.assertEqual(fins.main(["--date", self.day, "--as-of", self.start.isoformat()]), 0)
+                self.assertEqual(fins.main(["--date", self.day, "--as-of", self.night.isoformat()]), 2)
             api.assert_not_called()

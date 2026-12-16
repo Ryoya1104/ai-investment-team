@@ -57,6 +57,8 @@ def checked_bar(row):
     if any(isinstance(v, bool) or v is None or not math.isfinite(float(v)) or float(v) <= 0
            for v in numbers):
         raise ValueError(f"{row['Date']} 日足の数値または分割係数が不正です")
+    if float(row["AdjFactor"]) != 1 and not row.get("ExRT"):
+        raise ValueError(f"{row['Date']} 調整日の権利落種類が未確認です")
     b = bar_from_jquants(row)
     if (not b or not b.l <= min(b.o, b.c) <= max(b.o, b.c) <= b.h
             or not b.l * b.volume - 1 <= b.value <= b.h * b.volume + 1):
@@ -76,19 +78,22 @@ def daily_slice(client, root, day, target, codes, digest):
     else:
         rows = client._get("/equities/bars/daily", {"date": day})
     indexed = index_rows(rows, day)
-    if day == target and not codes.issubset(indexed):
-        raise ValueError("当日の日足が一部届いていません")
+    missing = sorted(codes - indexed.keys())
+    if day == target and missing:
+        raise ValueError(f"当日の日足が一部届いていません。行欠落 {len(missing)}件、先頭 {missing[0]}")
     active = {}
     for code, row in indexed.items():
         bar = checked_bar(row)
         if code in codes and bar:
             active[code] = bar
+    empty = sorted((codes & indexed.keys()) - active.keys())
     if BENCHMARK_CODE not in active or len(active) < len(codes) * 0.9:
-        raise ValueError(f"{day} 比較ETFまたは日足が不足しています")
+        raise ValueError(f"{day} 比較ETFまたは日足が不足しています。"
+                         f"空行 {len(empty)}件、行なし {len(missing)}件")
     if not cached:
         save_once(folder, day, {"date": day, "rows": rows}, indent=None)
     digest.update(hashlib.sha256(path.read_bytes()).digest())
-    return active
+    return active, empty, missing
 
 
 def collect(client, root, *, clock, min_stocks=1000):
@@ -112,17 +117,28 @@ def collect(client, root, *, clock, min_stocks=1000):
     complete = codes.copy()
     digest = hashlib.sha256()
     bars = []
+    gaps = {}
+    master_rows = sorted(master, key=lambda row: row["Code"])
     # 当日が未配信なら履歴の大量取得に進まない。
     for d in reversed(days):
-        quotes = daily_slice(client, root, d, day, codes, digest)
+        quotes, empty, missing = daily_slice(client, root, d, day, codes, digest)
+        if d == day:
+            master_path = save_once(root / "master", day, {"date": day, "rows": master_rows}, indent=None)
+        if empty or missing:
+            gaps[d] = {"no_trade": empty, "absent": missing}
         complete.intersection_update(quotes)
         bars.extend(quotes.values())
+    master_sha = hashlib.sha256(master_path.read_bytes()).hexdigest()
+    coverage = dict(date=day, expected=len(codes), usable=len(complete), gaps=gaps,
+                    master_sha256=master_sha, prices_sha256=digest.hexdigest())
+    save_once(root / "coverage", day, coverage, indent=None)
     if len(complete) < 0.9 * len(codes):
-        raise ValueError("連続した日足のある銘柄が不足しています")
+        raise ValueError(f"連続した日足のある銘柄が不足しています（{len(complete)}/{len(codes)}）。"
+                         f"coverage/{day}.json で空行と行なしを確認してください")
     market = group_by_code(b for b in bars if b.code in complete)
     result = prepare(market, day, len(codes))
     result.update(source="jquants-v2", history_start=days[0], sessions=len(days),
-                  prices_sha256=digest.hexdigest(),
+                  prices_sha256=digest.hexdigest(), master_sha256=master_sha,
                   excluded=sorted(codes - complete))
     if clock().astimezone(JST).date() != today:
         raise ValueError("取得中に日付が変わりました")
