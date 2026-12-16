@@ -70,13 +70,18 @@ def local_session(root, out, engine, weights, limit):
     return Session(out, brief, model, json.loads(settings), run, limit)
 
 
-def arguments(description, argv):
+def arguments(description, argv, *, review=False):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--demo", action="store_true", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--limit", type=int, required=True, help="今回の新規呼び出し上限。0は保存済みだけで再現")
+    if review:
+        parser.add_argument("--capital", type=int, required=True)
+        parser.add_argument("--risk-pct", type=float, required=True)
+        parser.add_argument("--positions", type=int, required=True)
+        parser.add_argument("--earnings-days", type=int, required=True)
     args = parser.parse_args(argv)
     if args.out.resolve().is_relative_to(Path(__file__).resolve().parent):
         parser.error("モデルの記録はリポジトリ外を指定してください")
