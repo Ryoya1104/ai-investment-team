@@ -68,7 +68,7 @@ def averages(rows):
     return result
 
 
-def reconcile(rows, account):
+def settlements(rows, account):
     """1候補は1分類。実際に模擬約定した分の円損益だけで口座を検算する。"""
     entries = {}
 
@@ -100,6 +100,11 @@ def reconcile(rows, account):
     ledger = breakdown(account, COSTS, None)
     if not math.isclose(ledger.net, sum(item.get("net", 0) for item in entries.values()), abs_tol=1e-6):
         raise ValueError("費用控除後の口座損益が一致しません")
+    return entries, ledger
+
+
+def reconcile(rows, account):
+    entries, ledger = settlements(rows, account)
     grouped = defaultdict(list)
     for key in rows:
         grouped[entries[key]["status"]].append(rows[key])
