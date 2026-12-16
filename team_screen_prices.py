@@ -93,18 +93,21 @@ def shifts(rowset, keys):
     return dict(days=len(rowset), means=means, steps=effect, gap=gap)
 
 
+def scope_days(scope, order, data, pending):
+    if scope.startswith("phase"):
+        return order[int(scope[-1])::HORIZON]
+    if scope == "full":
+        return order
+    return [d for d in order if (data.get(d) or pending[d])["monthly"] == (scope == "first")]
+
+
 def summarize(data, pending):
     order = sorted(set(data) | set(pending))
     if set(data) & set(pending) or order != list(data)+list(pending):
         raise ValueError("営業日が重複しているか判定順が異なります")
     results = {}
     for scope in SCOPES:
-        if scope.startswith("phase"):
-            dates = order[int(scope[-1])::HORIZON]
-        elif scope == "full":
-            dates = order
-        else:
-            dates = [d for d in order if (data.get(d) or pending[d])["monthly"] == (scope == "first")]
+        dates = scope_days(scope, order, data, pending)
         ready = [data[d] for d in dates if d in data]
         valid = [r for r in ready if all(r["groups"][s]["priced"] for s in STAGES)]
         complete = [r for r in valid if not r["absent"]]
@@ -157,6 +160,32 @@ def checked(path):
     if data["checksum"] != digest({k: v for k, v in data.items() if k != "checksum"}) or data["date"] != path.stem:
         raise ValueError("記録の指紋が異なります")
     return data
+
+
+def validated(args):
+    folder, spec, source, _ = screen.inputs(args)
+    file = spec["date"]+".json"
+    selected = checked(folder / "screen-history" / file)
+    actual = checked(folder / "screen-prices" / file)
+    scores = checked(folder / "scores" / file)
+    if (selected["source"] != digest(source) or actual["screen"] != digest(selected)
+            or actual["original"] != digest(scores) or scores["source"] != digest(source)
+            or selected["stage_names"] != list(STAGES) or actual["horizon"] != HORIZON
+            or actual["summary"] != summarize(actual["rows"], actual["pending"])
+            or list(selected["rows"]) != list(actual["rows"])+list(actual["pending"])):
+        raise ValueError("元の資料と段階別の比較が一致しません")
+    for day, item in actual["rows"].items():
+        groups = pools(selected["rows"][day])
+        if (item["monthly"] != (day in spec["dates"]) or set(groups["new"]) != set(item["candidates"])
+                or any(len(v) != item["groups"][k]["total"] for k, v in groups.items())):
+            raise ValueError("元の会社数・候補日を照合できません")
+        if item["monthly"]:
+            company = source["packets"][day]["rows"]
+            expected = scores["horizons"][str(HORIZON)]["daily"][day]
+            if (item["etf"] != expected["benchmark_pct"] or
+                    {k: item["candidates"][v["code"]] for k, v in company.items()} != expected["companies"]):
+                raise ValueError("月初の価格と照合できません")
+    return folder, selected, actual
 
 
 def evaluate(folder, spec, source, hashes, *, save=False, progress=None):
