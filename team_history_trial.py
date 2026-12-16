@@ -76,9 +76,9 @@ class Baseline:
         return record["response"]["text"], log
 
 
-def day_trial(folder, packet, execution, limit=0, runner=None, baseline=None):
+def day_trial(folder, packet, execution, limit=0, runner=None, baseline=None, *, guard=False):
     day = packet["date"]
-    cases = ex.public_cases(packet["rows"], include_flat=True, defer_rebound=baseline is not None)
+    cases = ex.public_cases(packet["rows"], include_flat=True, defer_rebound=guard or baseline is not None)
     if any(c["gate"] != "unknown_schedule" or set(c["missing"]) != {"fundamental", "news"} for c in cases.values()):
         raise ValueError("過去の日足以外の情報を検出しました")
     spec = dict(date=day, execution=digest(execution), packet=digest(packet), cases=digest(cases))
@@ -107,7 +107,7 @@ def day_trial(folder, packet, execution, limit=0, runner=None, baseline=None):
             result = examine(cases, once)
         except RecordedFailure as e:
             result = dict(state="held", stopped_at="runner", failure=e.args[0])
-        if baseline is not None:
+        if guard or baseline is not None:
             result.update(reused=reused, automatic=[k for k, v in cases.items() if v.get("defer_rebound")])
         return result
 
