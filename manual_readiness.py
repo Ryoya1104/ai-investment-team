@@ -9,7 +9,8 @@ import light_day
 import light_study
 from earnings_study import read
 from light_roster import read_snapshot
-from paper_book import moment
+from paper_book import RULES, moment
+from swing.order_slip import round_up
 from swing.forward import JST, digest
 from team_forward import sessions, stamp
 from swing.universe import stock_codes
@@ -140,10 +141,22 @@ def review(home, row, manual, at):
             return dict(result, state="unreviewed" if row["firms"] else "skip")
         # 旧方式・比較用の再集計・締切後の回答は流用しない。
         calendar = read(home/"calendar"/(day+".json"))
-        if (calendar.pop("checksum") != digest(calendar) or calendar["date"] != day
-                or sessions(day, calendar["sessions"])[0] != target
+        if calendar.pop("checksum") != digest(calendar) or calendar["date"] != day:
+            raise ValueError("営業日表が一致しません")
+        trading = sessions(day, calendar["sessions"])
+        if (trading[0] != target
                 or not moment(day, 20, 15) <= stamp(row["review"]["cutoff"]) <= stamp(row["recorded"]) <= at):
             raise ValueError("営業日・判定時刻が不正です")
-        return dict(result, **shortlist(row, manual, clean))
+        summary = shortlist(row, manual, clean)
+        card = summary["candidate"]
+        if card:
+            # 既存の試算と同じ開始価格。約定値連動の値幅指定には読み替えない。
+            stop, width = (Decimal(str(card[k])) for k in ("stop", "width"))
+            start = round_up(float(stop+width))
+            if Decimal(str(start)) != stop+width:
+                raise ValueError("追従開始価格の刻みを確認してください")
+            # 第5営業日は模擬運用の比較日。楽天の期限をここから自動決定しない。
+            card.update(trailStart=start, paperEnd=trading[RULES["days"]-1])
+        return dict(result, **summary)
     except (ArithmeticError, ValueError, OSError, TypeError, LookupError, AttributeError):
         return dict(state="error")

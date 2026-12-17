@@ -28,6 +28,17 @@ class ManualCheckTests(unittest.TestCase):
         return book.append(self.path,DAY,self.current()["version"] if version is None else version,
                            dict(action=action,code=code,price=price,fee=fee,until=until,day=day))
 
+    def test_evening_registration_stays_blocked_after_midnight(self):
+        self.add("pending")
+        tomorrow = "2026-12-18"
+        state = book.read(self.path, tomorrow)
+        self.assertEqual(state["status"], "pending")
+        self.assertTrue(state["blocked"])
+        with self.assertRaises(ValueError):
+            book.append(self.path, tomorrow, state["version"],
+                        dict(action="pending", code="123A", day=tomorrow, price="", fee="", until=""))
+        self.assertEqual(book.read(self.path, tomorrow)["count"], 1)
+
     def test_confirmation_expiry_pnl_and_stop(self):
         self.assertFalse(self.current()["blocked"])
         self.add("pending")

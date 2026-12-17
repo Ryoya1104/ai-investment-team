@@ -110,6 +110,29 @@ class ManualReadinessTests(unittest.TestCase):
             self.assertEqual(self.manual["count"], 4)
             network.assert_not_called()
 
+    def test_evening_card_uses_verified_trading_dates(self):
+        self.at = ready.moment(self.row["date"], 21, 5)
+        data = json.loads(self.calendar.read_text(encoding="utf8"))
+        data.pop("checksum")
+        for d in data["sessions"]:
+            if d["Date"] == "2026-01-12":
+                d["HolDiv"] = 0
+        self.calendar.write_text(json.dumps(dict(data, checksum=ready.digest(data))), encoding="utf8")
+        result = self.review()
+        self.assertEqual(result["target"], "2026-01-06")
+        card = result["candidate"]
+        self.assertEqual(card["paperEnd"], "2026-01-13")
+        self.assertNotIn("until", card)
+        self.assertEqual(card["trailStart"], card["stop"]+card["width"])
+        self.assertEqual(card["trailStart"], 1000)
+        self.at = ready.moment("2026-01-06", 9)
+        self.assertNotIn("candidate", self.review())
+
+    def test_evening_card_stops_if_trailing_price_requires_rounding(self):
+        self.row["firms"]["A"]["screen"]["width"] = 10.5
+        self.assertEqual(self.review()["state"], "error")
+        self.assertNotIn("candidate", self.review())
+
     def test_read_only_card_and_loss_limits(self):
         result = self.review()
         self.assertEqual(result["counts"], dict(lead=1, liquid=1, budget=1, risk=1))

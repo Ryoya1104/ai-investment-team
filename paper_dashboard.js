@@ -486,9 +486,27 @@ function readinessTitle(){
 function candidateCard(){
  const x=currentCard();
  if(!x)return "";
- return '<div class="warn"><b>照合候補　'+esc(x.code)+'　'+esc(x.name)+'</b>　当初順位 '+x.rank+'位　決算予定 '+date(x.schedule)+
-  '<p>現物100株　指値の試算 '+yen(x.limit)+'　初期損切り '+yen(x.stop)+'　追従幅 '+yen(x.width)+'</p>'+
-  '費用前 '+yen(x.gross)+'　想定損失 '+yen(x.loss)+'。下の欄で余力と手数料を確認してください。未発注です。</div>';
+ const day=data.readiness.target;
+ return `<div class="nightCard">
+ <h3>照合候補　${esc(x.code)}　${esc(x.name)}</h3>
+ <p>審査順位 ${x.rank}位　決算予定 ${date(x.schedule)}　現物100株・楽天の受付状況は未取得</p>
+ <div class="matchCards">
+ <div><b>買い指値の試算</b><strong>${yen(x.limit)}</strong><small>${date(day)} のみ</small></div>
+ <div><b>初期の損切り条件</b><strong>${yen(x.stop)} 以下</strong><small>成行での売りを想定</small></div>
+ <div><b>トレイリング開始</b><strong>${yen(x.trailStart)}</strong><small>高値から ${yen(x.width)} 下落</small></div>
+ </div>
+ <p>手数料を含める前の買付額 ${yen(x.gross)}　想定損失 ${yen(x.loss)}。価格指定の試算です。下の欄で余力と手数料を照合してください。</p>
+ <p>模擬運用の5営業日目は ${date(x.paperEnd)}。楽天の売り期限は別に確認します。期限が来ても自動で決済されません。</p>
+ ${x.schedule<=x.paperEnd?'<p class="warn">模擬保有期間中に決算予定があります。日付を再確認してください。</p>':""}
+ </div>`;
+}
+function nightlyNote(){
+ const m=data.manual;
+ if(m.unprotected)return "売り条件の有効性を確認できません。楽天で約定・保有と売り注文を確認してください。";
+ if(m.status==="pending")return "手続き中の記録があります。楽天の注文照会で買いと後続の売りを確認し、再登録しないでください。";
+ if(m.blocked)return "新規登録は保留。楽天の注文・約定・保有の照合を優先してください。";
+ if(!currentCard())return "新規の登録候補はありません。すでに登録した注文は楽天で確認してください。";
+ return "本人が楽天で買いと売りの条件を合わせて照合します。ここから注文は送信されません。";
 }
 function dailyFlow(){
  const v=data.readiness, m=v?.market, r=days.at(-1), s=r?.selection, c=v?.counts;
@@ -496,8 +514,10 @@ function dailyFlow(){
  const actual=r&&!r.mismatch?'<p>'+date(r.date)+' の模擬判断　<b>'+esc(r.order?"仮注文あり・転記不可":r.reason)+'</b></p>':"";
  const summary=s?'<p>'+(s.comparison?"同じ日の別試算（当時の審査とは別）":"当日の選考")+'　一次候補 '+s.items.length+'社 → 審査対象 '+s.items.filter(x=>x.label).length+'社</p>':"";
  return `<section class="box pad prep">
- ${head('<span id="manualTitle">'+readinessTitle()+'</span>',label("本人判断・口座未接続","orange"))}
- ${actual}
+ ${head('<span id="manualTitle">'+readinessTitle()+'</span>',label("本人が登録・口座未接続","orange"))}
+ <div class="nightBrief"><b>21時ごろ　楽天証券のリンク注文を確認</b>
+ <p id="nightStatus">${nightlyNote()}</p>
+ <small>営業日20:45に判定開始予定。更新日時と対象日を確認してください。登録済みの有効な条件は、PCを閉じても楽天側で監視されます。</small></div>
  <div id="manualCard">${candidateCard()}</div>
  ${m?`<p><b>10万円枠の日足　${m.qualified?"基準を充足":"不足のため停止"}</b>　${fmt(m.continuous)} / ${fmt(m.liquid)}社（${pct(m.continuous,m.liquid)}）</p>
  <p>当日の売買代金1億円以上の銘柄のうち、直近${m.sessions}営業日すべてに価格がある会社を審査します。対象の90%未満なら停止します。</p>
@@ -505,9 +525,10 @@ function dailyFlow(){
  <p>比較用ETFを含む全体は ${fmt(m.usable)} / ${fmt(m.expected)} 件（${pct(m.usable,m.expected)}）。${m.short?"全市場の基準90%まであと"+fmt(m.short)+"件。":"全市場の基準を充足。"}</p>
  <p>売買なしの日あり ${m.empty}社、上場一覧にない日あり ${m.absent}社、両方 ${m.both}社。上場中の日足行の欠落は監査で0件。</p></details>`:
  '<p class="warn">日足と確定記録を照合できるまで新規は保留です。</p>'}
+ ${actual}
  ${summary}
  ${c?'<p>費用前の参考件数　統括候補 '+c.lead+'社 → 売買代金1億円以上 '+c.liquid+'社 → 予算内 '+c.budget+'社 → 想定損失内 '+c.risk+'社</p>':""}
- <details open><summary>購入候補が決まるまで</summary>
+ <details><summary>購入候補が決まるまで</summary>
  <ol><li><b>株価で抽出</b>　20日平均の売買代金5,000万円以上などが条件。上昇トレンド入りか、出来高を伴う60日高値突破を探します。</li>
  <li><b>上位5社まで選ぶ</b>　決算まで3暦日以内・予定日不明・予算外などを除き、業績と値動きで順位を付けます。</li>
  <li><b>AIが審査</b>　分析が根拠を示し、反証が弱点を確認。統括が候補・保留・見送りを判定。重大な反証がある会社は候補にできません。</li>
@@ -519,7 +540,7 @@ function dailyFlow(){
 function prepLink(){
  const m=data.manual;
  if(!m)return "";
- return '<section class="box prepLink">'+icon("shield")+'<div><b>自動判定　'+yen(m.cap)+' 枠</b>'+
+ return '<section class="box prepLink">'+icon("shield")+'<div><b>夜のリンク注文確認　'+yen(m.cap)+' 枠</b>'+
  '<small><span id="manualTitle">'+readinessTitle()+'</span>　／　'+esc(m.state)+'　／　口座連携なし</small></div>'+
  '<button class="more" data-nav="5">確認する '+icon("right")+'</button></section>';
 }
@@ -531,8 +552,8 @@ function preparePage(){
  const checks=[
   "楽天で手数料コースと買付余力を確認した",
   "この枠の保有・注文中・取消待ちがなく、照合メモも一致した",
-  "現物100株・口座区分・銘柄・対象日と買いの期限を確認した",
-  "損切り・追従開始価格・追従幅・売りの有効期限を確認した",
+  "現物100株・特定または一般口座・銘柄・翌営業日のみの買い指値を確認した",
+  "売りの価格指定・初期条件・追従開始価格・追従幅と楽天の有効期限を確認した",
   "急落、通信障害、失効時に注文照会と対応ができる"
  ];
  const records=m.recent.map(x=>'<tr><td>'+date(x.day)+'</td><td>'+esc(x.code)+'</td><td>'+esc(x.label)+
@@ -548,6 +569,7 @@ function preparePage(){
  ${m.blocked?'<p class="warn">新規は保留。楽天で注文、保有、売り条件の状態を照合してください。'+(m.until?' 記録した期限 '+date(m.until)+'。期限当日は必ず再確認。':'')+'</p>':""}
  </section>
  <section class="box pad prep">${head("1社100株の費用・損失試算",label("現物・1社","blue"))}
+ <div id="linkExpiry">${currentCard()?'<label class="nightExpiry">楽天画面の売り有効期限<input type="date" id="pre-until" min="'+data.readiness.target+'"></label>':""}</div>
  <p>楽天の手数料コースは未確認です。PCサイトの「マイメニュー」→「国内株式」→「手数料コースの確認・変更」で現在のコースを確認してください。手数料が無料と確認できたときだけ 0 を入力します。</p>
  <div class="prepFields">${fields.map(([k,t])=>'<label>'+t+'<input id="pre-'+k+'" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="未入力"></label>').join("")}</div>
  <div id="calc" aria-live="polite"></div>
@@ -556,11 +578,11 @@ function preparePage(){
  ${checks.map(t=>'<label class="prepTick"><input type="checkbox">'+t+'</label>').join("")}
  <div id="steps"></div>
  <small>入力はこの画面限り。日付や表示を切り替えると消去されます。口座番号・ログイン情報・暗証番号は不要です。</small></section>
- <section class="box pad prep">${head("注文と売り条件を確認する順番")}
- <p><b>手続きの前</b>　楽天の現物取引・アルゴ注文の利用条件を本人が確認。iSPEEDのIFD（トレイリング）を使う場合、買いと売りの条件・期限をそれぞれ照合します。売りの期限と模擬の5日目決済は別です。</p>
- <p><b>注文状況が不明なとき</b>　新規の注文や再送を止め、楽天で確認できるまで「注文状態不明」と記録します。取消操作だけで未約定とは判断しません。</p>
- <p><b>買付後</b>　注文照会で約定数量と売り条件の有効性を確認。通信切断や不明な表示では再送せず、楽天の注文照会・約定履歴・保有残高を照合します。必要時は証券会社に確認してください。</p>
- <p><b>勤務中の備え</b>　楽天に登録済みの条件は楽天側で監視されます。執行・約定は保証されません。失効時や障害時に対応できなければ新規を見合わせます。</p>
+ <section class="box pad prep">${head("楽天証券での確認手順",label("本人が操作"))}
+ <p><b>夜の確認</b>　マーケットスピード II の「リンク注文」→「現物買い→現物売り（IFD）」で照合します。東証の翌営業日分を確認し、夜間PTSやNISAは使いません。登録の確定は実際の注文操作です。</p>
+ <p><b>買いと売り</b>　現物買いと、損切り・追従条件を含む売りを組み合わせます。売りは買いが全株約定してから発注されます。一部約定や売りの失効は放置せず、楽天の注文照会で確認します。</p>
+ <p><b>登録後</b>　買いの受付と後続の売り条件・期限を楽天で確認。成否不明なら再送せず、注文・約定・保有を照合します。売りの成立や損失額は保証されません。</p>
+ <p><b>勤務中</b>　楽天の監視に自宅PCの常時接続は不要です。AUTOVESTの日次更新にはPCの稼働が必要です。障害や失効時に対応できなければ新規は見合わせます。</p>
  </section><section class="box pad prep">${head("本人の照合メモ",label("最新12件"))}
  <p>Windowsのスタートメニュー「AUTOVEST 照合メモ」で「買い手続き中」を記録し、楽天の確認結果を順に追記します。反映後にこの画面を再読み込みしてください。実際と違う場合は楽天の表示を優先します。</p>
  ${records?'<div class="monthTable"><table><thead><tr><th>確認日</th><th>コード</th><th>内容</th><th>単価</th><th>手数料</th><th>確定損益</th></tr></thead><tbody>'+records+'</tbody></table></div>':empty("手入力の記録はありません。実口座の保有や注文の有無は未確認です。")}
@@ -598,7 +620,13 @@ function prepCalc(){
  output.className=problems.length?"warn":"blank";
  output.innerHTML+='<p>'+esc(problems.length?problems.join(" ・ "):"金額のみ基準内。口座状況は未照合で、注文は送信しません。")+'</p>';
  const n=document.querySelectorAll(".prepTick input:not(:checked)").length;
- document.getElementById("steps").textContent=n?"未確認 "+n+"項目":"自己確認済み。注文は行っていません。";
+ const expiry=document.getElementById("pre-until")?.value;
+ const issue=!card?"新規登録の対象なし。金額の試算のみです。":
+  problems.length?"費用・余力を照合してください。":
+  !expiry||expiry<data.readiness.target?"楽天の売り期限を対象日と照合してください。":
+  expiry<card.paperEnd?"売り期限は模擬の5営業日目より前です。失効後の保有に注意してください。":
+  expiry>card.paperEnd?"売り期限は模擬の5営業日目より後です。保有日数を別に確認してください。":"";
+ document.getElementById("steps").textContent=(n?"未確認 "+n+"項目。":card&&!issue?"自己確認済み。注文は行っていません。":"")+issue;
 }
 app.addEventListener("input",e=>{if(e.target.closest(".prep"))prepCalc()});
 function render(){
@@ -646,9 +674,12 @@ function refreshManualTitle(){
  const title=document.getElementById("manualTitle");
  if(title)title.textContent=readinessTitle();
  if(page===5){
+  const note=document.getElementById("nightStatus");
+  if(note)note.textContent=nightlyNote();
   const box=document.getElementById("manualCard");
   if(box&&box.innerHTML&&!currentCard()){
    box.replaceChildren();
+   document.getElementById("linkExpiry")?.replaceChildren();
    document.querySelectorAll(".prepFields input").forEach(e=>{e.value="";e.readOnly=false});
    document.querySelectorAll(".prepTick input").forEach(e=>e.checked=false);
   }

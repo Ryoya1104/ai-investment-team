@@ -333,3 +333,10 @@ footer{text-align:center;margin:27px 0}
  nav button{width:100%;justify-content:center;flex-direction:row;padding:8px 1px}
  .prep .warn b{display:block}
 }
+
+.nightBrief,.nightCard{margin:14px 0;padding:16px;border-radius:12px;background:#edf7f5;color:#123e40}
+.nightBrief> b{color:#00645d}.nightBrief small{line-height:1.65}
+.nightCard{background:#fff;border:1px solid #a4c9c5}.nightCard h3{margin:0;font-size:18px}
+.nightCard .matchCards{margin:12px 0}.nightCard .matchCards small{grid-column:1/-1}
+.nightExpiry{font-size:14px;font-weight:600;display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.nightExpiry input{font:inherit;padding:8px;border-radius:7px;border:1px solid #acbdcb}
