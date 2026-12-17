@@ -40,13 +40,13 @@ def check_series(series, gate):
             raise ValueError("日足の始値、高安、終値を照合できません")
 
 
-def sell(series, fill, initial, width, intraday, method, mark):
+def sell(series, fill, initial, width, intraday, method, mark, *, carry_locked=False):
     current = initial
     for index, b in enumerate(series[1:], 1):
         if b.factor != 1:
             return dict(state="unresolved", reason="split", day=b.date)
         if locked_limit(b) and b.c < series[index-1].c:
-            if index == cash.HORIZON:
+            if index == cash.HORIZON and not carry_locked:
                 return dict(state="unresolved", reason="locked", day=b.date)
             continue
         opening, low, high, close = (D(str(v)) for v in (b.o, b.l, b.h, b.c))
@@ -66,7 +66,8 @@ def sell(series, fill, initial, width, intraday, method, mark):
                     current, hit = trail_day(current, width, opening, high, low, close, method)
                 if hit:
                     reason, level = "stop", current
-        if reason or index == cash.HORIZON:
+        # 日次口座で期限日に値幅がない場合、売れる日の判定まで持ち越す。
+        if reason or (index >= cash.HORIZON and not (carry_locked and locked_limit(b))):
             price = level if reason and mark == "trigger" else close
             return dict(state="filled", reason=reason or "time", last=b.date, days=index, price=str(price),
                         reached=str(level) if level is not None else None,
