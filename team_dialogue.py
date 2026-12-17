@@ -39,19 +39,20 @@ def assessment(records, *, after=None):
     return ex.job("after" if after else "before", guide, data, options)
 
 
-def response(cases, records, own, opposing):
+def response(cases, records, own, opposing, *, guidance="", omit=None, reverse=False):
     options = {}
     for name, (label, key) in topics(records).items():
         choices = [ADMIT, RESERVE, SEPARATE]
         for k in ex.ANSWERS.get(key, ()):
-            if cases[label]["signs"].get(k) == 1 and k != records[label]["強気"]:
+            if (cases[label]["signs"].get(k) == 1 and k != records[label]["強気"]
+                    and (not omit or k != omit.get(name))):
                 choices.append(REPLY + k)
         options[name] = {"応答": choices}
     return ex.job("response", "強気側。各論点で別の担当からの反証を読み、上昇仮説にとっての意味を返す。"
                   "当初の見方を守る必要はない。懸念を認める、保留、別の課題として残すのいずれかを選べる。"
                   "別の資料で懸念の重みを下げられる場合のみ、限定的とし記号を選ぶ。"
-                  "注記の詳細がない状態で増減への寄与を断定しない。", dict(対象=records, 自分の初回=own,
-                                                              弱気側の反証=opposing), options)
+                  "注記の詳細がない状態で増減への寄与を断定しない。" + guidance,
+                  dict(対象=records, 自分の初回=own, 弱気側の反証=opposing), options, reverse=reverse)
 
 
 def unsupported(answers):
