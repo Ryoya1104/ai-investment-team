@@ -99,7 +99,12 @@ def load(path):
     return item
 
 
-def register(ledger, base, clock, client=None):
+def calendar(day, client):
+    end = (date.fromisoformat(day) + timedelta(days=SPAN)).isoformat()
+    return client()._get("/markets/calendar", {"from": day, "to": end})
+
+
+def register(ledger, base, clock, client=None, *, calendar_rows=None):
     day = base["date"]
     path = ledger / (day + ".json")
     if path.exists():
@@ -107,14 +112,12 @@ def register(ledger, base, clock, client=None):
         if digest(original["initial"]) != digest(base):
             raise ValueError("別の候補・回答・条件が既に登録されています")
         return original, False
-    if client is None:
+    if calendar_rows is None and client is None:
         raise ValueError("照合する事前登録がありません")
-    end = (date.fromisoformat(day) + timedelta(days=SPAN)).isoformat()
-    rows = client()._get("/markets/calendar", {"from": day, "to": end})
+    rows = calendar(day, client) if calendar_rows is None else calendar_rows
     info = registration(base, rows, clock().isoformat())
     save_once(ledger, day, info, indent=2)
     return load(path), True
-
 
 def ledger_path():
     return team_inputs.private_folder(root_dir().parent / "team-forward" / "registered")
