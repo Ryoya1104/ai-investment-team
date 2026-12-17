@@ -12,6 +12,7 @@ import team_deliberation_view as debate
 from team_elements import evidence, priority_text, table, tag
 from team_history_view import company
 from team_inputs import private_folder
+import team_reply_watch as watch
 import team_session
 
 GROUPS = dict(all="全候補", single="初回の単独", registered_lead="初回の統括", **debate.NAMES)
@@ -81,7 +82,7 @@ def per_code(label, case, reg, data, result, rows):
     <details><summary>全ての追加の論点と応答（{len(angle["issues"])}件）</summary>
     {debate.exchange(case, result, label)}</details></article>"""
 
-def render(bundle, cases):
+def render(bundle, cases, markets=None):
     data, reg, record, result, snapshot = bundle
     base = reg["initial"]
     if (digest(record) != data["registration"] or record["result"] != digest(result)
@@ -99,6 +100,7 @@ def render(bundle, cases):
     if data["revised"]:
         mode += "。初回と同じ時点の資料を第4版で再検査"
     navigation = "".join(f'<a href="#period-{h}">{h}営業日目</a>' for h in data["horizons"])
+    replies = watch.timeline(bundle, cases, markets or {})
     periods = "".join(horizon(n, x, rows) for n, x in data["horizons"].items())
     by_code = "".join(per_code(k, cases[k], reg, data, result, rows) for k in rows)
     summary = []
@@ -120,7 +122,7 @@ def render(bundle, cases):
     th,td,.tag{{white-space:normal}}.tag{{display:inline-block}}small{{margin-top:3px}}
     </style></head><body><main id="top">
     <header><div class="brand"><i class="mark"></i>AUTOVEST</div><small>本人用　／　{reg["date"]}の候補</small></header>
-    <nav><a href="#candidates">判断と根拠</a>{navigation}<a href="#time">記録時刻</a></nav>
+    <nav><a href="#candidates">判断と根拠</a><a href="#responses">反論のその後</a>{navigation}<a href="#time">記録時刻</a></nav>
     <section class="hero"><div class="kicker">{condition}　／　{len(rows)}社</div>
     <h1>{headline}</h1><p>{mode}。応答を加えた検査の完了　{time_label(record["finished"])}。
     締め切り　{time_label(reg["deadline"])}より前（日本時間）。</p></section>
@@ -133,6 +135,7 @@ def render(bundle, cases):
     <p>通常順の初回、同文の反復、評価・根拠の選択肢の逆順を比較。3組で安定した変化は、
     質問のみで3回答が一致し、応答ありでも3回答が一致し、両者が異なる場合です。
     強気が別の材料を挙げても元の論点を消しません。</p></section>
+    <section class="box" id="responses"><h2>反論で挙げた指標と元の弱点</h2>{replies}</section>
     <section class="box" id="time"><h2>どの時点で決めたか</h2>
     <p>時刻は日本時間です。資料の締め　{time_label(base["cutoff"])}。初回登録　{time_label(reg["frozen_at"])}。</p>
     <p>主比較は5営業日目。各条件で追跡した会社を等分し、応答ありから質問のみを引いた差をポイント（pt）で示します。
@@ -154,11 +157,13 @@ def main(argv=None):
     private_folder(args.out.parent)
     if args.out.exists() or args.out.suffix.lower() != ".html":
         parser.error("新しいHTMLファイルを指定してください")
-    bundle = follow.evaluate(follow.guard.root_dir(), follow.forward.ledger_path(), args, lambda: datetime.now(JST))
+    markets = {}
+    bundle = follow.evaluate(follow.guard.root_dir(), follow.forward.ledger_path(), args, lambda: datetime.now(JST),
+                             observe=watch.collect(markets))
     info, cases = team_session.source(args.revised or args.input)
     if info["source_sha256"] != bundle[2]["source"]:
         raise ValueError("表示中に対象の資料が変わりました")
-    page = render(bundle, cases)
+    page = render(bundle, cases, markets)
     with args.out.open("x", encoding="utf-8") as f:
         f.write(page)
     print("全論点の統括と実測の値動きを保存。追加の実行なし")

@@ -58,14 +58,14 @@ def on_day(reg, record, horizon, current):
                                   with_cash=diff["difference"])
     return row
 
-def evaluate(root, ledger, args, clock):
+def evaluate(root, ledger, args, clock, *, observe=None):
     reg, record, _, result, snapshot = guard.verify(root, ledger, args)
     now = clock()
     finished = forward.stamp(record["finished"])
     if (not now.tzinfo or now < finished or (not args.supplement and
             ("frozen_at" not in record or record["revised"] or now < forward.stamp(record["frozen_at"])))):
         raise ValueError("検査の完了時刻と事前登録の条件を確認してください")
-    frozen, actual = prices.evaluate(root, ledger, reg["date"], lambda: now)
+    frozen, actual = prices.evaluate(root, ledger, reg["date"], lambda: now, observe=observe)
     if (digest(frozen) != digest(reg) or record["registration"] != reg["checksum"]
             or set(actual) != set(forward.HORIZONS) or digest(result) != record["result"]):
         raise ValueError("当初の価格に対応する統括の記録が異なります")
