@@ -16,6 +16,7 @@ from team_signals import describe
 import team_support_check as config
 
 NAME = "question-limits"
+ALTERNATE = "question-changes"
 STAGES = ("alone", "reverse", "self", "exchange")
 LIMIT = len(first.ACTORS)*len(STAGES)
 CASES = {"A": "主張の再確認", "B": "弱点の反転"}
@@ -160,6 +161,8 @@ def conduct(bundle, limit=0, runner=None):
     spec, data = packets[day]
     if (limit and not data) or spec["baseline"] != digest(old) or spec["context"] != digest(later):
         raise ValueError("同じ問いを選んだ会社と元の回答を確認してください")
+    if (root/day/ALTERNATE).exists():
+        raise ValueError("同じ資料で両役に二つの変化を尋ねる検査を既に選んでいます")
     results, fresh = trials.run(root, packets, settings, limit, runner, None, None,
                                 name=NAME, instructions=GUIDE, per_day=LIMIT, experiment=study)
     result = results[day]
