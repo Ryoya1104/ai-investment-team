@@ -148,7 +148,7 @@ def sample(day, group, first, data, mode):
     return spec, data
 
 
-def live(args, folder):
+def live_records(args, folder):
     path = args.revised or args.input
     snapshot = team_inputs.load(path)
     if snapshot["version"] != 4:
@@ -157,7 +157,7 @@ def live(args, folder):
     if args.revised:
         plan, before, info, cases = revised.prepare(folder, args.input, args.revised)
         first, _ = revised.study(folder, plan, before, info, cases)
-        notes = snapshot["report"]["filing_notes"]
+        notes = snapshot["report"].get("filing_notes", {})
         discussion = None
         if info["source_sha256"] != digest(snapshot):
             raise ValueError("入力に差があります")
@@ -168,8 +168,13 @@ def live(args, folder):
         discussion, _ = team_dialogue.evaluate(folder, plan, cases, first, notes, MODELS[1])
     if first["state"] != "complete" or plan["model"] != MODELS[0]:
         raise ValueError("当初のモデル・実行記録を照合できません")
+    return snapshot, plan, first, discussion, prepare(cases, first, notes, discussion)
+
+
+def live(args, folder):
+    snapshot, plan, first, discussion, data = live_records(args, folder)
+    day = snapshot["date"]
     source = dict(date=day, packets={day: snapshot["report"]}, overlap=[])
-    data = prepare(cases, first, notes, discussion)
     return {day: sample(day, snapshot, first, data, "live")}, plan["settings"], source
 
 

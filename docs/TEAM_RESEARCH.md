@@ -779,3 +779,15 @@ python team_deliberation_report.py --from-month $fromMonth --as-of $asOf --folde
 ```
 
 全論点の質問と応答を読んで変わった判断を、株価と仮の配分につなげて表示します。画面で「追跡の変更」と「評価だけの変更」を区別。質問だけ、応答ありを同じ資料で繰り返した比較も確認できます。対象月の一覧から会社別の記録に移れます。上の対応する議論の表示と同じ入力・候補日を使い、印象の強い単発の結果だけで判断しないようにしてください。
+
+### 実測の応答追加を寄り付き前に記録
+
+```powershell
+python team_deliberation_forward.py --input $source --folder $personal --register
+python team_deliberation_forward.py --input $source --folder $personal --check
+python team_deliberation_forward.py --input $source --folder $personal --revised $version4 --supplement
+```
+
+初回から第4版を使い、初回を登録し、追加の対話と統括の検討を終えた後だけ別枠で事前登録します。追加試行の依頼は行わず、保存した質問と応答から再検証します。期限は初回と同じ翌営業日9時（日本時間）より前です。2回目以降の登録操作も、記録済みなら比較にとどめます。期限を過ぎても登録済みの記録は照合可能です。
+
+当初と違う版で再検査した場合は、事前登録済みとしては扱いません。補足は元の対応と記録の照合のみで、事前登録の作成や更新を行いません。

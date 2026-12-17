@@ -2,6 +2,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -136,3 +137,16 @@ class DeliberationTest(unittest.TestCase):
         self.assertEqual(set(unchanged["turns"]), {"original", "repeat", "timing"})
         self.assertIsNone(unchanged["rows"]["S01"]["評価"]["paired"])
         self.assertEqual(trial.needed({}), 0)
+
+    def test_no_filing_notes_required_for_revised_version(self):
+        after = dict(date=self.day, version=4, report=dict(rows=self.packet["rows"]))
+        info = dict(source_sha256=digest(after))
+        cmd = SimpleNamespace(input=Path("earlier"), revised=Path("revised"))
+        plan = dict(model=trial.MODELS[0], settings={})
+        with patch.object(trial.team_inputs, "load", return_value=after), \
+                patch.object(trial.revised, "prepare", return_value=(plan, {}, info, self.data["cases"])), \
+                patch.object(trial.revised, "study", return_value=(self.first, 0)):
+            packets, settings, source = trial.live(cmd, Path("test"))
+            self.assertEqual(packets[self.day][1]["topics"], self.data["topics"])
+            self.assertIsNone(packets[self.day][1]["rounds"])
+            self.assertEqual(source["date"], self.day)
