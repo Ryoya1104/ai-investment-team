@@ -1,0 +1,105 @@
+"""模擬帳簿と照合済みの回答を端末内で閲覧する。AIの新規実行は行わない。"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import uuid
+from pathlib import Path
+
+from earnings_study import read
+from paper_book import RULES
+import paper_quota
+from swing.forward import digest, JST
+import team_session
+from team_exchange import pack, SCREENS
+
+ROOT = Path(__file__).resolve().parent
+LOG_FIELDS = ("name", "started", "finished", "ms", "input_tokens", "output_tokens", "cached_input_tokens")
+
+
+def discussion(home, row):
+    if not row.get("trial"):
+        return None
+    folder = home/"sessions"/row["date"]
+    path = folder/"inputs"/(row["date"]+".json")
+    out = folder/"team"
+    meta, cases = team_session.source(path)
+    plan = team_session.plan_for(out, meta, cases)
+    if (plan["source_sha256"] != row["source"] or meta["source_sha256"] != row["source"]
+            or plan["model"] != row["rules"]["model"] or cases.keys() != row["firms"].keys()):
+        raise ValueError("日次記録と資料の対応が不正です")
+    result, fresh = team_session.evaluate(out, plan, cases, limit=0)
+    if (fresh or result["state"] != "complete" or digest(result) != row["trial"]
+            or len(result["logs"]) != row["calls"]):
+        raise ValueError("当初の回答と照合できません")
+    report = result["comparison"]
+    gaps = {}
+    for label, item in row["firms"].items():
+        record = pack(cases[label])
+        if (item["observations"] != record["比較"] or item["name"] == ""
+                or report["rows"][label]["統括"]["評価"] != item["assessment"]):
+            raise ValueError("対象会社に相違があります")
+        gaps[label] = record["不足"]
+    return dict(rows=report["rows"], single=report["single"], lead=report["lead"],
+                cutoff=meta["cutoff"], gaps=gaps, model=plan["model"],
+                logs=[{k: entry[k] for k in LOG_FIELDS} for entry in result["logs"]])
+
+
+def brief(home, row):
+    # 配布用データには生の入力、CLIの設定や保管場所、取引日表を含めない。
+    summary = {k: row[k] for k in ("date", "recorded", "next", "account", "reason",
+                                  "order", "calls", "stopped", "firms")}
+    try:
+        summary["review"] = discussion(home, row)
+    except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError, OverflowError):
+        summary.update(review=None, mismatch=True)
+    return summary
+
+
+def replace(target, content):
+    temp = target.with_suffix("."+uuid.uuid4().hex+".tmp")
+    try:
+        temp.write_text(content, encoding="utf-8")
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def quota(home, at, fetch):
+    cache = home/"usage.json"
+    try:
+        raw = fetch()
+        info = paper_quota.snapshot(raw, at)
+        replace(cache, json.dumps(info, allow_nan=False))
+        return dict(info, cached=False)
+    except Exception:
+        # オフラインや未ログイン時も日次判定を妨げず、古い残量は明示する。
+        try:
+            stored = read(cache)
+            return paper_quota.cached_snapshot(stored)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+
+def render(data):
+    js = (ROOT/"paper_dashboard.js").read_text(encoding="utf-8")
+    css = (ROOT/"paper_dashboard.css").read_text(encoding="utf-8")
+    content = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    content = content.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    signature = base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
+    return f"""<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'sha256-{signature}';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>AUTOVEST ｜ 投資チームのダッシュボード</title><style>{css}</style></head>
+<body><noscript>表示にはJavaScriptが必要です。<a href="latest.html">簡易レポートへ</a></noscript>
+<div id="app"></div><script type="application/json" id="records">{content}</script>
+<script>{js}</script></body></html>"""
+
+
+def publish(home, ledger, status, pending, at, fetch):
+    data = dict(generated=at.astimezone(JST).isoformat(), status=status, pending=pending,
+                rules=RULES, screens=SCREENS, days=[brief(home, rec) for rec in ledger],
+                usage=quota(home, at, fetch))
+    replace(home/"dashboard.html", render(data))

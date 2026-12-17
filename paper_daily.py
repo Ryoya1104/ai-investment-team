@@ -7,7 +7,7 @@ from datetime import date, datetime
 import os
 from pathlib import Path
 import subprocess
-import uuid
+import json
 
 import chatgpt_research as cli
 from earnings_study import read
@@ -15,6 +15,8 @@ import light_review
 import light_study
 from light_windows import load_client, root_dir
 from paper_book import RULES, commit, history, moment, proposal, settle
+import paper_dashboard as dashboard
+import paper_quota
 from paper_view import render
 from swing.forward import digest, JST
 from swing.record_store import save_once
@@ -221,23 +223,42 @@ def exclusive(home):
 
 
 def publish(home, ledger, status, pending, at):
-    target = home/"latest.html"
-    temp = target.with_suffix("."+uuid.uuid4().hex+".tmp")
+    dashboard.replace(home/"latest.html", render(ledger, status, pending, at))
+    state = dict(last=ledger[-1]["checksum"] if ledger else None, status=status,
+                 pending=pending, checked=at.isoformat())
+    dashboard.replace(home/"dashboard-state.json", json.dumps(state))
+    refresh(home, ledger, at)
+
+
+def refresh(home, ledger, at):
+    state = {}
     try:
-        temp.write_text(render(ledger, status, pending, at), encoding="utf-8")
-        temp.replace(target)
-    finally:
-        temp.unlink(missing_ok=True)
+        saved = read(home/"dashboard-state.json")
+        if saved["last"] == (ledger[-1]["checksum"] if ledger else None):
+            state = saved
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    status = state.get("status", "確定記録のみ")
+    if state.get("checked"):
+        status += "（帳簿確認 "+state["checked"][:16].replace("T", " ")+"）"
+    dashboard.publish(home, ledger, status, state.get("pending"), at,
+                      lambda: paper_quota.request(installed_cli()))
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start", required=True, type=date.fromisoformat)
-    parser.add_argument("--run", action="store_true", help="模擬口座の更新。取引機能なし")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dashboard", action="store_true", help="保存済み回答と利用枠だけで画面更新")
+    mode.add_argument("--run", action="store_true", help="模擬口座の更新。取引機能なし")
     args = parser.parse_args(argv)
     first = args.start.isoformat()
     root = root_dir()
     home = team_inputs.private_folder(root.parent/"paper-light")
+    if args.dashboard:
+        with exclusive(home):
+            refresh(home, history(home, first), clock())
+        return 0
     if not args.run:
         records = history(home, first)
         info = records[-1] if records else None
