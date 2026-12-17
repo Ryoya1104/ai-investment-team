@@ -11,6 +11,7 @@ from earnings_study import read
 from paper_book import RULES
 import paper_calendar_trial
 import manual_check
+import manual_readiness
 import paper_trio as trio
 import paper_quota
 from swing.forward import digest, JST
@@ -180,4 +181,5 @@ def publish(home, ledger, status, pending, at, fetch):
                 manual=manual_check.summary(home, at),
                 allSessions=every_session(home), days=[brief(home, rec) for rec in ledger],
                 usage=quota(home, at, fetch))
+    data["readiness"] = manual_readiness.review(home, data["days"][-1] if ledger else None, data["manual"])
     replace(home/"dashboard.html", render(data))

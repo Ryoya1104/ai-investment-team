@@ -463,15 +463,50 @@ function cost(){
  ${logs.map(l=>`<div><span>${esc(roles[l.name])}</span><span>${esc(l.started.slice(11,19))}</span><span>${fmt(l.ms/1000)}</span><span>${fmt(l.input_tokens)}</span><span>${fmt(l.output_tokens)}</span></div>`).join("")}</div>`:empty("照合済みの利用記録はありません。")}
  <small>指定モデル　${esc(rules.model)}（実行モデル名は未確認）。1回の依頼で複数社をまとめて扱います。トークン数から消費クレジットは推定していません。</small></section>`;
 }
+function readinessTitle(){
+ const v=data.readiness;
+ if(data.manual?.blocked)return "新規保留・注文と保有を照合";
+ if(!v?.target)return v?.state==="waiting"?"確定記録待ち":"新規保留・資料を再確認";
+ const now=Date.now(), today=new Date(now+9*3600000).toISOString().slice(0,10);
+ const prefix=date(v.target)+"　";
+ if(now>=Date.parse(v.target+"T09:00:00+09:00"))return prefix+"確認時間終了・次の更新待ち";
+ if(data.generated.slice(0,10)!==today||now<Date.parse(data.generated))return prefix+"再読み込みして更新日を確認";
+ return prefix+({stopped:"新規見送り・日足不足",skip:"新規見送り",reference:"比較資料のみ・新規保留",
+   estimate:v.counts?.risk?"費用前の試算のみ・新規保留":"仮条件に該当なし"}[v.state]||"新規保留");
+}
+function dailyFlow(){
+ const v=data.readiness, m=v?.market, r=days.at(-1), s=r?.selection, c=v?.counts;
+ const pct=(a,b)=>b?(100*a/b).toFixed(1)+"%":"—";
+ const actual=r&&!r.mismatch?'<p>'+date(r.date)+' の模擬判断　<b>'+esc(r.order?"仮注文あり・転記不可":r.reason)+'</b></p>':"";
+ const summary=s?'<p>'+(s.comparison?"同じ日の別試算（当時の審査とは別）":"当日の選考")+'　一次候補 '+s.items.length+'社 → 審査対象 '+s.items.filter(x=>x.label).length+'社</p>':"";
+ return `<section class="box pad prep">
+ ${head('<span id="manualTitle">'+readinessTitle()+'</span>',label("本人判断・口座未接続","orange"))}
+ ${actual}
+ ${m?`<p>直近${m.sessions}営業日の日足が連続　<b>${fmt(m.usable)} / ${fmt(m.expected)} 件（${pct(m.usable,m.expected)}）</b>　${m.short?"通常基準90%まであと"+fmt(m.short)+"件。通常候補は停止中。":"通常基準90%を充足。"}</p>
+ <details><summary>日足がそろわない理由と売買代金別の比較</summary>
+ <p>売買なしの日あり ${m.empty}社、上場一覧にない日あり ${m.absent}社、両方 ${m.both}社。上場中の日足行の欠落は監査で0件。全体には比較用ETFを含みます。</p>
+ <p>当日の売買代金1億円以上に限ると ${fmt(m.continuous)} / ${fmt(m.liquid)}社（${pct(m.continuous,m.liquid)}）。この比較で通常の停止を解除しません。</p></details>`:
+ '<p class="warn">日足と確定記録を照合できるまで新規は保留です。</p>'}
+ ${summary}
+ ${c?'<p>費用前の参考件数　統括候補 '+c.lead+'社 → 売買代金1億円以上 '+c.liquid+'社 → 予算内 '+c.budget+'社 → 想定損失内 '+c.risk+'社</p>':""}
+ <details open><summary>購入候補が決まるまで</summary>
+ <ol><li><b>株価で抽出</b>　20日平均の売買代金5,000万円以上などが条件。上昇トレンド入りか、出来高を伴う60日高値突破を探します。</li>
+ <li><b>上位5社まで選ぶ</b>　決算まで3暦日以内・予定日不明・予算外などを除き、業績と値動きで順位を付けます。</li>
+ <li><b>AIが審査</b>　分析が根拠を示し、反証が弱点を確認。統括が候補・保留・見送りを判定。重大な反証がある会社は候補にできません。</li>
+ <li><b>模擬で最大1社</b>　統括候補を順位順に確認し、30万円の模擬口座に収まる最初の1社を選びます。通常停止中は研究用のみです。</li>
+ <li><b>本人が判断</b>　10万円枠は別に試算。手数料・余力・保有状況と売り条件を楽天で確認します。実運用の銘柄選定は未設定です。</li></ol>
+ <small>現行の3役方式の説明です。過去の判断は当時の方式のまま保存しています。</small></details>
+ </section>`;
+}
 function prepLink(){
  const m=data.manual;
  if(!m)return "";
  return '<section class="box prepLink">'+icon("shield")+'<div><b>実運用の準備　'+yen(m.cap)+' 枠</b>'+
- '<small>本人が手入力　／　'+esc(m.state)+'　／　口座連携なし</small></div>'+
+ '<small><span id="manualTitle">'+readinessTitle()+'</span>　／　'+esc(m.state)+'　／　口座連携なし</small></div>'+
  '<button class="more" data-nav="5">確認する '+icon("right")+'</button></section>';
 }
 function preparePage(){
- const m=data.manual,r=days.at(-1);
+ const m=data.manual;
  if(!m||m.error)return empty("照合メモを読み込めません。楽天の注文照会と保有状況を確認し、新規手続きを見合わせてください。");
  const fields=[["limit","買い指値（円／株）"],["stop","初期損切り（円／株）"],["available","楽天で確認した買付余力（円）"],
   ["buyFee","買いの手数料見込（円）"],["sellFee","売りの手数料見込（円）"]];
@@ -486,12 +521,11 @@ function preparePage(){
   (x.until?"　"+date(x.until)+"まで":"")+'</td><td>'+(x.price?yen(x.price):"—")+'</td><td>'+
   (x.fee==null?"—":yen(x.fee))+'</td><td>'+(x.pnl==null?"—":delta(x.pnl))+'</td></tr>').join("");
  const status=m.freeze?"予算超過・損失警告。新規は保留":m.blocked?"注文・保有の照合を優先":"準備中・未接続";
- const today=r?'<p>直近の模擬判断　'+date(r.next)+' 対象　<b>'+esc(r.order?"模擬注文あり（転記不可）":r.reason)+'</b></p>':"";
- return `<section class="box pad prep">${head("本人の確認スペース",label(status,"orange"))}
+ return `${dailyFlow()}<section class="box pad prep">${head("本人の確認スペース",label(status,"orange"))}
  <div class="matchCards"><div><b>実運用の予算上限</b><strong>${yen(m.cap)}</strong><small>入金額・銀行残高は未取得</small></div>
  <div><b>照合メモの状態</b><strong>${esc(m.state)}</strong><small>${esc(m.code||"手入力のみ")}　${m.count}件の記録</small></div>
  <div><b>手入力の確定損益</b><strong>${m.count?delta(m.realized):"未記録"}</strong><small>手数料込み・税引き前</small></div></div>
- <div class="warn">${today}${r?.stopped?"通常候補は停止中。研究用の表示です。":""}実運用の銘柄選定は未設定です。模擬注文を自動転記せず、この画面から注文・取消・送金はできません。</div>
+ <div class="warn">模擬注文を自動転記せず、この画面から注文・取消・送金はできません。</div>
  ${m.blocked?'<p class="warn">新規は保留。楽天で注文、保有、売り条件の状態を照合してください。'+(m.until?' 記録した期限 '+date(m.until)+'。期限当日は必ず再確認。':'')+'</p>':""}
  </section>
  <section class="box pad prep">${head("1社100株の費用・損失試算",label("仮基準","blue"))}
@@ -581,5 +615,12 @@ app.addEventListener("change",e=>{
  if(e.target.id==="day"){index=+e.target.value;ticker=null;tab=0;render()}
 });
 window.addEventListener("hashchange",()=>{if(location.hash==="#prepare"){page=5;render();window.scrollTo(0,0)}});
+function refreshManualTitle(){
+ const title=document.getElementById("manualTitle");
+ if(title)title.textContent=readinessTitle();
+ if(page===5)prepCalc();
+}
+window.addEventListener("focus",refreshManualTitle);
+setInterval(refreshManualTitle,15000);
 render();
 })();
