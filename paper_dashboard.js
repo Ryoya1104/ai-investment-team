@@ -35,7 +35,7 @@ const md=d=>date(d).slice(5);
 const stamp=s=>s?date(s)+" "+s.slice(11,16):"—";
 const sum=(list,key)=>list.reduce((s,r)=>s+(r[key]??0),0);
 const label=(s,t="")=>'<span class="badge '+t+'">'+esc(s)+'</span>';
-const nav=[["grid","ダッシュボード"],["users","AIチームの議論"],["chart","資産・取引履歴"],["gauge","AI利用状況"],["pulse","成績比較"],["shield","実運用準備"]];
+const nav=[["grid","ダッシュボード"],["users","AIチームの議論"],["chart","資産・取引履歴"],["gauge","AI利用状況"],["pulse","成績比較"],["shield","10万円枠の確認"]];
 const roles={analysis:"分析AI（単独）",challenge:"反証AI",single:"単独AI",trend:"トレンド",breakout:"高値突破",fundamental:"業績・財務",news:"ニュース・開示",rebound:"逆張り",bull:"強気役",bear:"弱気役",reply:"強気役の再応答",risk:"リスク担当",lead:"統括AI"};
 let experimentOpen=false, page=location.hash==="#prepare"?5:0, index=days.length-1, tab=0, ticker=null;
 const now=()=>days[index];
@@ -62,10 +62,10 @@ function shell(){
  <div class="navLabel">ワークスペース</div><nav>${nav.map(([ic,n],i)=>`<button class="${page===i?"active":""}" data-nav="${i}" aria-current="${page===i?'page':'false'}">${icon(ic)}<span>${n}</span></button>`).join("")}</nav>
  <div class="sidefoot"><div class="schedule"><div>${icon('clock')} 自動更新予定</div><p>日足の照合 <b>17:10</b></p><p>翌日の判定 <b>20:45</b></p><small>未処理分　01:10・07:40</small></div>
  <a href="latest.html">${icon('paper')} 簡易レポート ${icon('right')}</a></div></aside>
- <main><header><div><div class="over">日本株AI投資チーム <span>${page===5?"準備専用":"模擬運用"}</span></div><h1>${nav[page][1]}</h1></div>
+ <main><header><div><div class="over">日本株AI投資チーム <span>${page===5?"判定のみ":"模擬運用"}</span></div><h1>${nav[page][1]}</h1></div>
  <div class="tools"><div class="calendar" ${page===5?'style="display:none"':""}>${button("left","前の記録",index<1)}<label>${icon("date")}<select aria-label="資料日" id="day" ${last?'':'disabled'}>${options||'<option>記録なし</option>'}</select>${icon("down")}</label>${button("right","次の記録",index>=days.length-1)}</div>${button("refresh","保存済みの画面を再読み込み")}</div></header>
  <div class="fresh"><span>${icon("clock")} 最終更新　${stamp(data.generated)} JST</span><span>実口座未接続 ・ 自動発注なし</span></div>
- <div id="screen"></div><footer>研究用の模擬記録　／　表示時刻は日本時間　／　${now()?.stopped?"通常候補は停止中。研究候補のみを表示　／　":""}${esc(data.status)}</footer></main>`;
+ <div id="screen"></div><footer>研究用の模擬記録　／　表示時刻は日本時間　／　${now()?.stopped&&page!==5?"全市場基準では停止中。10万円枠は別判定　／　":""}${esc(data.status)}</footer></main>`;
 }
 function kpi(i,name,value,note,action=""){
  return `<button class="tile box" data-nav="${action||2}"><span class="tileHead">${icon(i)}${name}${icon("right")}</span><strong>${value}</strong><span class="note">${note}</span></button>`;
@@ -463,16 +463,32 @@ function cost(){
  ${logs.map(l=>`<div><span>${esc(roles[l.name])}</span><span>${esc(l.started.slice(11,19))}</span><span>${fmt(l.ms/1000)}</span><span>${fmt(l.input_tokens)}</span><span>${fmt(l.output_tokens)}</span></div>`).join("")}</div>`:empty("照合済みの利用記録はありません。")}
  <small>指定モデル　${esc(rules.model)}（実行モデル名は未確認）。1回の依頼で複数社をまとめて扱います。トークン数から消費クレジットは推定していません。</small></section>`;
 }
+function checkWindow(v){
+ const now=Date.now(), today=new Date(now+9*3600000).toISOString().slice(0,10);
+ const end=Date.parse(v.target+"T09:00:00+09:00");
+ if(now>=end)return "確認時間終了・次の更新待ち";
+ if(!Number.isFinite(end)||data.generated.slice(0,10)!==today||!(now>=Date.parse(data.generated)))return "再読み込みして更新日を確認";
+ return "";
+}
+function currentCard(){
+ const v=data.readiness;
+ return v?.state==="fees"&&!data.manual?.blocked&&!checkWindow(v)?v.candidate:null;
+}
 function readinessTitle(){
  const v=data.readiness;
+ if(data.manual?.unprotected)return "保有中・売り条件を直ちに照合";
  if(data.manual?.blocked)return "新規保留・注文と保有を照合";
  if(!v?.target)return v?.state==="waiting"?"確定記録待ち":"新規保留・資料を再確認";
- const now=Date.now(), today=new Date(now+9*3600000).toISOString().slice(0,10);
- const prefix=date(v.target)+"　";
- if(now>=Date.parse(v.target+"T09:00:00+09:00"))return prefix+"確認時間終了・次の更新待ち";
- if(data.generated.slice(0,10)!==today||now<Date.parse(data.generated))return prefix+"再読み込みして更新日を確認";
- return prefix+({stopped:"新規見送り・日足不足",skip:"新規見送り",reference:"比較資料のみ・新規保留",
-   estimate:v.counts?.risk?"費用前の試算のみ・新規保留":"仮条件に該当なし"}[v.state]||"新規保留");
+ return date(v.target)+"　"+(checkWindow(v)||({stopped:"新規見送り・対象内の日足不足",skip:"新規見送り・該当なし",
+   account:"新規保留・当日の記録あり",reference:"新規見送り・旧方式の資料のみ",unreviewed:"新規保留・3役の回答不足",
+   expired:"確認時間終了",fees:"1社を照合中・費用と余力は未確認"}[v.state]||"新規保留"));
+}
+function candidateCard(){
+ const x=currentCard();
+ if(!x)return "";
+ return '<div class="warn"><b>照合候補　'+esc(x.code)+'　'+esc(x.name)+'</b>　当初順位 '+x.rank+'位　決算予定 '+date(x.schedule)+
+  '<p>現物100株　指値の試算 '+yen(x.limit)+'　初期損切り '+yen(x.stop)+'　追従幅 '+yen(x.width)+'</p>'+
+  '費用前 '+yen(x.gross)+'　想定損失 '+yen(x.loss)+'。下の欄で余力と手数料を確認してください。未発注です。</div>';
 }
 function dailyFlow(){
  const v=data.readiness, m=v?.market, r=days.at(-1), s=r?.selection, c=v?.counts;
@@ -482,10 +498,12 @@ function dailyFlow(){
  return `<section class="box pad prep">
  ${head('<span id="manualTitle">'+readinessTitle()+'</span>',label("本人判断・口座未接続","orange"))}
  ${actual}
- ${m?`<p>直近${m.sessions}営業日の日足が連続　<b>${fmt(m.usable)} / ${fmt(m.expected)} 件（${pct(m.usable,m.expected)}）</b>　${m.short?"通常基準90%まであと"+fmt(m.short)+"件。通常候補は停止中。":"通常基準90%を充足。"}</p>
- <details><summary>日足がそろわない理由と売買代金別の比較</summary>
- <p>売買なしの日あり ${m.empty}社、上場一覧にない日あり ${m.absent}社、両方 ${m.both}社。上場中の日足行の欠落は監査で0件。全体には比較用ETFを含みます。</p>
- <p>当日の売買代金1億円以上に限ると ${fmt(m.continuous)} / ${fmt(m.liquid)}社（${pct(m.continuous,m.liquid)}）。この比較で通常の停止を解除しません。</p></details>`:
+ <div id="manualCard">${candidateCard()}</div>
+ ${m?`<p><b>10万円枠の日足　${m.qualified?"基準を充足":"不足のため停止"}</b>　${fmt(m.continuous)} / ${fmt(m.liquid)}社（${pct(m.continuous,m.liquid)}）</p>
+ <p>当日の売買代金1億円以上の銘柄のうち、直近${m.sessions}営業日すべてに価格がある会社を審査します。対象の90%未満なら停止します。</p>
+ <details><summary>全市場の状況と除外の内訳</summary>
+ <p>比較用ETFを含む全体は ${fmt(m.usable)} / ${fmt(m.expected)} 件（${pct(m.usable,m.expected)}）。${m.short?"全市場の基準90%まであと"+fmt(m.short)+"件。":"全市場の基準を充足。"}</p>
+ <p>売買なしの日あり ${m.empty}社、上場一覧にない日あり ${m.absent}社、両方 ${m.both}社。上場中の日足行の欠落は監査で0件。</p></details>`:
  '<p class="warn">日足と確定記録を照合できるまで新規は保留です。</p>'}
  ${summary}
  ${c?'<p>費用前の参考件数　統括候補 '+c.lead+'社 → 売買代金1億円以上 '+c.liquid+'社 → 予算内 '+c.budget+'社 → 想定損失内 '+c.risk+'社</p>':""}
@@ -493,15 +511,15 @@ function dailyFlow(){
  <ol><li><b>株価で抽出</b>　20日平均の売買代金5,000万円以上などが条件。上昇トレンド入りか、出来高を伴う60日高値突破を探します。</li>
  <li><b>上位5社まで選ぶ</b>　決算まで3暦日以内・予定日不明・予算外などを除き、業績と値動きで順位を付けます。</li>
  <li><b>AIが審査</b>　分析が根拠を示し、反証が弱点を確認。統括が候補・保留・見送りを判定。重大な反証がある会社は候補にできません。</li>
- <li><b>模擬で最大1社</b>　統括候補を順位順に確認し、30万円の模擬口座に収まる最初の1社を選びます。通常停止中は研究用のみです。</li>
- <li><b>本人が判断</b>　10万円枠は別に試算。手数料・余力・保有状況と売り条件を楽天で確認します。実運用の銘柄選定は未設定です。</li></ol>
+ <li><b>10万円枠で最大1社</b>　統括候補から日足・売買代金・予算・想定損失を満たす最上位を表示。30万円の模擬口座は独立して継続します。</li>
+ <li><b>費用と口座を照合</b>　楽天の手数料・余力・保有状況と売り条件は未取得です。今は判定までで、注文は送信しません。</li></ol>
  <small>現行の3役方式の説明です。過去の判断は当時の方式のまま保存しています。</small></details>
  </section>`;
 }
 function prepLink(){
  const m=data.manual;
  if(!m)return "";
- return '<section class="box prepLink">'+icon("shield")+'<div><b>実運用の準備　'+yen(m.cap)+' 枠</b>'+
+ return '<section class="box prepLink">'+icon("shield")+'<div><b>自動判定　'+yen(m.cap)+' 枠</b>'+
  '<small><span id="manualTitle">'+readinessTitle()+'</span>　／　'+esc(m.state)+'　／　口座連携なし</small></div>'+
  '<button class="more" data-nav="5">確認する '+icon("right")+'</button></section>';
 }
@@ -520,19 +538,20 @@ function preparePage(){
  const records=m.recent.map(x=>'<tr><td>'+date(x.day)+'</td><td>'+esc(x.code)+'</td><td>'+esc(x.label)+
   (x.until?"　"+date(x.until)+"まで":"")+'</td><td>'+(x.price?yen(x.price):"—")+'</td><td>'+
   (x.fee==null?"—":yen(x.fee))+'</td><td>'+(x.pnl==null?"—":delta(x.pnl))+'</td></tr>').join("");
- const status=m.freeze?"予算超過・損失警告。新規は保留":m.blocked?"注文・保有の照合を優先":"準備中・未接続";
+ const status=m.freeze?"予算超過・損失警告。新規は保留":m.blocked?"注文・保有の照合を優先":"発注なし・未接続";
  return `${dailyFlow()}<section class="box pad prep">${head("本人の確認スペース",label(status,"orange"))}
  <div class="matchCards"><div><b>実運用の予算上限</b><strong>${yen(m.cap)}</strong><small>入金額・銀行残高は未取得</small></div>
  <div><b>照合メモの状態</b><strong>${esc(m.state)}</strong><small>${esc(m.code||"手入力のみ")}　${m.count}件の記録</small></div>
  <div><b>手入力の確定損益</b><strong>${m.count?delta(m.realized):"未記録"}</strong><small>手数料込み・税引き前</small></div></div>
  <div class="warn">模擬注文を自動転記せず、この画面から注文・取消・送金はできません。</div>
+ ${m.unprotected?'<p class="warn">保有中。売り条件が有効か楽天で直ちに確認してください。状態が不明なまま再送しないでください。</p>':""}
  ${m.blocked?'<p class="warn">新規は保留。楽天で注文、保有、売り条件の状態を照合してください。'+(m.until?' 記録した期限 '+date(m.until)+'。期限当日は必ず再確認。':'')+'</p>':""}
  </section>
- <section class="box pad prep">${head("1社100株の費用・損失試算",label("仮基準","blue"))}
+ <section class="box pad prep">${head("1社100株の費用・損失試算",label("現物・1社","blue"))}
  <p>楽天の手数料コースは未確認です。PCサイトの「マイメニュー」→「国内株式」→「手数料コースの確認・変更」で現在のコースを確認してください。手数料が無料と確認できたときだけ 0 を入力します。</p>
  <div class="prepFields">${fields.map(([k,t])=>'<label>'+t+'<input id="pre-'+k+'" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="未入力"></label>').join("")}</div>
  <div id="calc" aria-live="polite"></div>
- <small>1回 ${yen(m.one)}、確定損失累計 ${yen(m.total)} は未採用の警告値です。損切り価格で売れた場合を計算します。急落・注文失効などで実際の損失が上回ることがあります。楽天側で売買を制限する機能はありません。</small>
+ <small>1回の想定損失は往復の手数料を含め ${yen(m.one)} 以内。従来の安全策として、累計確定損益が −${yen(m.total)} 以下で新規判定を止めます。損切り価格で売れた場合を計算します。急落・注文失効などで実際の損失が上回ることがあります。楽天側で売買を制限する機能はありません。</small>
  <h3>楽天の画面で照合する項目</h3>
  ${checks.map(t=>'<label class="prepTick"><input type="checkbox">'+t+'</label>').join("")}
  <div id="steps"></div>
@@ -557,6 +576,9 @@ function prepCalc(){
  };
  const [p,s,a,b,f]=["limit","stop","available","buyFee","sellFee"].map(read);
  const problems=[];
+ const card=currentCard();
+ if(data.readiness?.candidate&&!card)problems.push("候補の表示期限外。再読み込みして確認");
+ if(card&&(p!==Math.round(card.limit*100)||s!==Math.round(card.stop*100)))problems.push("候補の単価と照合してください");
  if(m.blocked)problems.push("注文・保有・損失の照合が必要");
  const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
  if(m.last===today)problems.push("本日分の記録あり。重複に注意");
@@ -568,13 +590,13 @@ function prepCalc(){
   const realized=Math.round(m.realized*100);
   if(cost>Math.min(m.cap*100,m.cap*100+realized))problems.push("費用込みで予算枠超過");
   if(cost>a)problems.push("楽天での余力不足");
-  if(loss>m.one*100)problems.push("1回の仮の損失枠超過");
-  if(realized-loss < -m.total*100)problems.push("累計の仮の損失枠超過");
+  if(loss>m.one*100)problems.push("1回の損失枠超過");
+  if(realized-loss < -m.total*100)problems.push("累計の損失枠超過");
   output.innerHTML='<b>買付費用込み　'+yen(cost/100)+'　／　想定損失　'+yen(loss/100)+'</b>';
  }
  if(!Number.isFinite(p+s+a+b+f)||s<=0||s>=p)output.textContent="試算待ち";
  output.className=problems.length?"warn":"blank";
- output.innerHTML+='<p>'+esc(problems.length?problems.join(" ・ "):"金額のみ仮基準内。実際の発注可否は未判定です。")+'</p>';
+ output.innerHTML+='<p>'+esc(problems.length?problems.join(" ・ "):"金額のみ基準内。口座状況は未照合で、注文は送信しません。")+'</p>';
  const n=document.querySelectorAll(".prepTick input:not(:checked)").length;
  document.getElementById("steps").textContent=n?"未確認 "+n+"項目":"自己確認済み。注文は行っていません。";
 }
@@ -586,6 +608,11 @@ function render(){
  const noRecords=empty("確定した日次記録がありません。");
  if(page===5){
   document.querySelector("#screen").innerHTML=preparePage();
+  const x=currentCard();
+  if(x)for(const key of ["limit","stop"]){
+   const input=document.getElementById("pre-"+key);
+   input.value=String(x[key]);input.readOnly=true;
+  }
   prepCalc();
   return;
  }
@@ -618,7 +645,15 @@ window.addEventListener("hashchange",()=>{if(location.hash==="#prepare"){page=5;
 function refreshManualTitle(){
  const title=document.getElementById("manualTitle");
  if(title)title.textContent=readinessTitle();
- if(page===5)prepCalc();
+ if(page===5){
+  const box=document.getElementById("manualCard");
+  if(box&&box.innerHTML&&!currentCard()){
+   box.replaceChildren();
+   document.querySelectorAll(".prepFields input").forEach(e=>{e.value="";e.readOnly=false});
+   document.querySelectorAll(".prepTick input").forEach(e=>e.checked=false);
+  }
+  prepCalc();
+ }
 }
 window.addEventListener("focus",refreshManualTitle);
 setInterval(refreshManualTitle,15000);
