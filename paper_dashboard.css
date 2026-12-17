@@ -309,3 +309,27 @@ footer{text-align:center;margin:27px 0}
  .graph svg{height:162px}
  .spans small:nth-child(2){display:none}
 }
+
+.prepLink{display:flex;gap:12px;padding:14px 20px;align-items:center}
+.prepLink>.ic{color:var(--sea);width:24px;height:24px;flex:none}
+.prepLink small{display:block}
+.prepLink button{margin-left:auto;flex:none}
+.prep p{font-size:14px;line-height:1.75;margin:6px 0}
+.prep .warn,.prep .blank{display:block;line-height:1.7;margin:12px 0}
+.prep h3{font-size:15px;margin:20px 0 6px}
+.prep .matchCards strong{font-size:19px}
+.prepFields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:18px 0}
+.prepFields label{font-size:13px;font-weight:600}
+.prepFields input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border:1px solid #acbdcb;border-radius:7px;margin-top:5px}
+.prepTick{display:flex;gap:9px;align-items:center;cursor:pointer;padding:10px 0;border-bottom:1px solid var(--line)}
+.prepTick input{width:18px;height:18px;flex:none;accent-color:var(--sea)}
+#steps{margin-top:12px;color:#854411;font-weight:600}
+@media(max-width:1040px){.prepFields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){nav button span{white-space:normal;line-height:1.35}nav button{min-width:0}.prepLink{padding:12px;flex-wrap:wrap}}
+@media(max-width:500px){.prepFields{grid-template-columns:1fr}.prep .matchCards strong{font-size:16px}.prep .sectionHead{flex-wrap:wrap}.prepLink>.ic{display:none}}
+
+@media(max-width:570px){
+ nav{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+ nav button{width:100%;justify-content:center;flex-direction:row;padding:8px 1px}
+ .prep .warn b{display:block}
+}

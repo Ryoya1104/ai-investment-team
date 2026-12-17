@@ -10,6 +10,7 @@ from pathlib import Path
 from earnings_study import read
 from paper_book import RULES
 import paper_calendar_trial
+import manual_check
 import paper_trio as trio
 import paper_quota
 from swing.forward import digest, JST
@@ -109,6 +110,8 @@ def replace(target, content):
 def quota(home, at, fetch):
     cache = home/"usage.json"
     try:
+        if fetch is None:
+            raise OSError("保存済みの利用量だけを表示")
         raw = fetch()
         info = paper_quota.snapshot(raw, at)
         replace(cache, json.dumps(info, allow_nan=False))
@@ -174,6 +177,7 @@ def every_session(home):
 def publish(home, ledger, status, pending, at, fetch):
     data = dict(generated=at.astimezone(JST).isoformat(), status=status, pending=pending,
                 rules=RULES, screens=SCREENS, backtest=backtest(home),
+                manual=manual_check.summary(home, at),
                 allSessions=every_session(home), days=[brief(home, rec) for rec in ledger],
                 usage=quota(home, at, fetch))
     replace(home/"dashboard.html", render(data))
