@@ -8,6 +8,7 @@ from team_deliberation_live_view import time_label
 from team_elements import table
 import team_exchange as ex
 from team_forward import stamp
+import team_question_followup as follow
 import team_reply_questions as trial
 
 ROLES = dict(original="強気役", peer="弱気役")
@@ -124,7 +125,7 @@ def steps_for(spec, subjects, result, last, now):
             time_label(result["logs"][-1]["finished"])+f"　計{len(steps)}回。事前登録には含みません")
 
 
-def display(args, bundle, cases, now, compare=None):
+def display(args, bundle, cases, now, compare=None, markets=None):
     if not getattr(args, "mutual", False) and compare is None:
         return {}, ""
     _, reg, record, _, _ = bundle
@@ -142,9 +143,15 @@ def display(args, bundle, cases, now, compare=None):
         else:
             why = "強気の主張なし" if entry["status"] == "no_claim" else "主な反証を留保"
             sections[k] = f'<p class="muted">第4版で{why}のため、相互質問は対象外です。</p>'
+    extra, supplemented = {}, None
     if compare is not None:
-        extra, ended = compare(args, source, result, now)
+        extra, ended, supplemented = compare(args, source, result, now)
         for k, body in extra.items():
             sections[k] += body
         when += "。" + ended
+    if markets is not None:
+        for k, topic in subjects.items():
+            rows = reference["daily"][reg["date"]]["rows"]
+            later = supplemented if k in extra else None
+            sections[k] += follow.display(bundle, markets, k, rows[k], topic, result, later)
     return sections, when
