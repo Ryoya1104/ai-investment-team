@@ -123,8 +123,8 @@ class DailyTest(unittest.TestCase):
         self.freeze = self.link("selection.freeze", self.source)
         self.call = self.link("analyze", None)
         self.result = dict(comparison=dict(complete=True, lead="S01", rows={"S01": {
-            "強気": "T1", "統括": {"評価": "追跡", "根拠": "T1"}, "リスク": {"確認": "追跡可", "注目": "T1"},
-            "弱気": None, "再応答": None}}))
+            "分析": {"評価": "候補", "根拠": "T1"}, "統括": {"評価": "候補", "根拠": "T1"},
+            "反証": {"評価": "該当なし", "根拠": "留保"}}}))
 
     def link(self, name, result):
         p = patch("paper_daily."+name, return_value=result)
@@ -138,6 +138,8 @@ class DailyTest(unittest.TestCase):
         self.call.return_value = self.result
         rows, _, _ = self.process()
         self.assertTrue(rows[0]["order"])
+        self.assertTrue(rows[0]["alternatives"]["rule"]["order"])
+        self.assertTrue(rows[0]["alternatives"]["single"]["order"])
         self.assertTrue(rows[0]["stopped"])
         rendered = render(rows, "待機", None, self.now)
         self.assertIn("終値が25日線を上回る", rendered)
@@ -171,7 +173,10 @@ class DailyTest(unittest.TestCase):
         self.call.assert_not_called()
 
     def test_failed_response_never_retried(self):
-        self.assertIsNone(self.process()[0][0]["order"])
+        skipped = self.process()[0][0]
+        self.assertIsNone(skipped["order"])
+        self.assertIsNone(skipped["alternatives"]["single"]["order"])
+        self.assertTrue(skipped["alternatives"]["rule"]["order"])
         self.call.return_value = self.result
         self.assertIsNone(self.process()[0][0]["order"])
         self.call.assert_called_once()

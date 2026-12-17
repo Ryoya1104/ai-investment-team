@@ -76,7 +76,7 @@ class DashboardTest(unittest.TestCase):
         plan = dict(meta, model=RULES["model"])
         with patch.object(dashboard.team_session, "source", return_value=(meta, cases)), \
              patch.object(dashboard.team_session, "plan_for", return_value=plan), \
-             patch.object(dashboard.team_session, "evaluate", return_value=(result, 0)) as check, \
+             patch.object(dashboard.trio, "evaluate", return_value=(result, 0)) as check, \
              patch.object(dashboard, "pack", return_value={"比較": {"T2": "確認"}, "不足": {}}):
             self.assertEqual(dashboard.brief(self.home, row)["review"]["single"], "S01")
             self.assertEqual(check.call_args.kwargs, {"limit": 0})

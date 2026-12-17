@@ -13,9 +13,10 @@ from swing.record_store import save_once
 from team_forward import stamp
 from team_exchange import SKIP
 
-RULES = dict(version=1, capital=300000, slots=1, shares=100, risk_pct=2,
+LEGACY = dict(version=1, capital=300000, slots=1, shares=100, risk_pct=2,
              earnings_days=3, days=5, fee_bps=5, entry="next_day_limit", path="low_first",
              research_only=True, trade=False, calls=11, model="gpt-6.2-sol")
+RULES = dict(LEGACY, version=2, calls=3)
 
 
 def moment(day, hour, minute=0):
@@ -114,31 +115,48 @@ def simulated_order(day, account, code, name, screen, close):
                 dates=[day], bars=digest(bars_data([close])), capital=account["cash"])
 
 
+def validate_alternatives(row):
+    if "alternatives" not in row:
+        return
+    if row["rules"] != RULES or set(row["alternatives"]) != {"rule", "single"}:
+        raise ValueError("比較方式が異なります")
+    for state in row["alternatives"].values():
+        if state["order"] and (state["account"]["active"] or
+                               stamp(row["recorded"]) >= moment(row["next"], 9)):
+            raise ValueError("比較方式の保有枠または期限に違反しています")
+
+
 def history(home, first):
     result = []
     for path in sorted((home/"journal").glob("*.json")):
         row = read(path)
         signature = row.pop("checksum")
         prev = result[-1] if result else None
-        if (signature != digest(row) or row["rules"] != RULES or row["date"] != path.stem
+        if (signature != digest(row) or row["rules"] not in (LEGACY, RULES) or row["date"] != path.stem
                 or row["previous"] != (prev["checksum"] if prev else None)
                 or row["date"] != (prev["next"] if prev else first)
-                or row["next"] <= row["date"] or not 0 <= row["calls"] <= RULES["calls"]
+                or row["next"] <= row["date"] or not 0 <= row["calls"] <= row["rules"]["calls"]
                 or row["order"] and (row["account"]["active"] or
                                     stamp(row["recorded"]) >= moment(row["next"], 9))):
             raise ValueError("模擬記録に相違・欠落があります")
+        if prev and "alternatives" in prev and "alternatives" not in row:
+            raise ValueError("比較方式の継続記録がありません")
+        validate_alternatives(row)
         result.append(dict(row, checksum=signature))
     return result
 
 
 def commit(home, prior, day, tomorrow, account, at, reason, *, source=None, firms=None,
-           calls=0, order=None, stopped=False, trial=None):
+           calls=0, order=None, stopped=False, trial=None, alternatives=None):
     if (tomorrow <= day or prior and prior["next"] != day or not 0 <= calls <= RULES["calls"]
             or at < moment(day, 15, 30) or order and (account["active"] or at >= moment(tomorrow, 9))):
         raise ValueError("未確定の判定、期限または保有枠が不正です")
     row = dict(date=day, next=tomorrow, recorded=at.isoformat(), rules=RULES, account=account,
                reason=reason, source=source, trial=trial, firms=firms or {}, calls=calls, order=order,
                stopped=stopped, previous=prior["checksum"] if prior else None)
+    if alternatives is not None:
+        row["alternatives"] = alternatives
+        validate_alternatives(row)
     row["checksum"] = digest(row)
     save_once(home/"journal", day, row, indent=2)
     return row
