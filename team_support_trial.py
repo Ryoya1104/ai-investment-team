@@ -106,7 +106,7 @@ def prepare(args):
     return root, settings, samples, prior
 
 
-def study(data, call):
+def study(data, call, *, capture=None):
     attempts, reviews = {}, {}
     required = set(talk.topics(data["topics"]))
     for stage in STAGES:
@@ -115,6 +115,8 @@ def study(data, call):
         if set(output) != required:
             return dict(state="held", stopped_at=stage)
         attempts[stage] = output
+    if capture is not None:
+        capture.update(attempts)
     if data["duplicates"]:
         for stage in REVIEW:
             request = weak(data, stage, attempts)
@@ -122,15 +124,19 @@ def study(data, call):
             if set(output) != required or talk.unsupported(output):
                 return dict(state="held", stopped_at=stage)
             reviews[stage] = output
+    return dict(state="complete", rows=rows_for(data, attempts, reviews), strong=attempts, reviews=reviews)
+
+
+def rows_for(data, attempts, reviews):
     rows = {}
     for key in data["eligible"]:
         initial = data["rounds"]["response"][key]["応答"]
         fields = dict(initial=initial, **{k: v[key]["応答"] for k, v in attempts.items()})
         peer = {}
-        if key in data["duplicates"]:
+        if reviews and key in data["duplicates"]:
             peer = dict(initial=data["rounds"]["after"][key], **{k: v[key] for k, v in reviews.items()})
         rows[key] = dict(choices=fields, peer=peer)
-    return dict(state="complete", rows=rows, strong=attempts, reviews=reviews)
+    return rows
 
 
 def required(samples):
@@ -138,12 +144,35 @@ def required(samples):
                for _, entry in samples.values() if entry)
 
 
-def conduct(bundle, limit=0, runner=None, progress=None):
+def conduct(bundle, limit=0, runner=None, progress=None, *, capture=None):
     root, settings, samples, _ = bundle
     if limit > required(samples):
         raise ValueError("上限が今回の対象に必要な件数を超えます")
+    if capture is not None and (limit or len(samples) != 1):
+        raise ValueError("片側の照合は日別・新規0件のときだけ行います")
     return trial.run(root, samples, settings, limit, runner, None, progress, name=NAME, instructions=GUIDE,
-                     per_day=LIMIT, experiment=study)
+                     per_day=LIMIT, experiment=lambda data, call: study(data, call, capture=capture))
+
+
+def replay(bundle, progress=None):
+    """一日の弱気の応答未確認で、他の日や確認済みの強気回答を捨てない。"""
+    root, settings, samples, prior = bundle
+    results = {}
+    for day, (plan, data) in sorted(samples.items()):
+        attempts = {}
+        single = root, settings, {day: (plan, data)}, prior
+        individual, fresh = conduct(single, capture=attempts)
+        if fresh:
+            raise ValueError("再生では新規の依頼はできません")
+        result = individual[day]
+        if (result["state"] == "held" and result.get("stop_reason") == "unavailable"
+                and result["stopped_at"] in REVIEW and set(attempts) == set(STAGES) and data["duplicates"]):
+            result = dict(result, state="partial", date=day, protocol=digest(plan),
+                          rows=rows_for(data, attempts, {}), strong=attempts, reviews={})
+        results[day] = result
+        if progress:
+            progress(day, result, 0)
+    return results, 0
 
 
 def effect(peer):
@@ -163,9 +192,17 @@ def summarize(samples, results):
         result = results[d]
         if not data and result["state"] == "not_applicable":
             continue
-        if (not data or result["state"] != "complete" or set(result["rows"]) != set(data["eligible"])
-                or len(result["logs"]) != required({d: samples[d]})):
+        partial = result["state"] == "partial"
+        if (not data or result["state"] not in ("complete", "partial")
+                or set(result["rows"]) != set(data["eligible"])):
             raise ValueError("回答がそろっていません")
+        if partial:
+            if (not data["duplicates"] or result.get("stop_reason") != "unavailable"
+                    or result.get("stopped_at") not in REVIEW or set(result["strong"]) != set(STAGES)
+                    or result["reviews"] or result["rows"] != rows_for(data, result["strong"], {})):
+                raise ValueError("弱気の保留と強気の試行記録が一致しません")
+        elif len(result["logs"]) != required({d: samples[d]}):
+            raise ValueError("試行回数が一致しません")
         for name, item in result["rows"].items():
             votes, peer = item["choices"], item["peer"]
             counts["eligible"] += 1
@@ -178,6 +215,9 @@ def summarize(samples, results):
                 counts["twice"] += 1
                 counts["guided_after_twice"] += int(votes["guided"] == DUPLICATE)
             if name in data["duplicates"]:
+                if partial:
+                    counts["peer_held"] += 1
+                    continue
                 if set(peer) != {"initial", *REVIEW}:
                     raise ValueError("弱気の対照が不足しています")
                 counts["peer_"+effect(peer)] += 1
@@ -215,13 +255,13 @@ def main(argv=None):
 
     def progress(day, result, n):
         print(day, result["state"], "新規", n, result.get("stopped_at", ""), flush=True)
-    results, n = conduct(bundle, args.limit, runner, progress)
+    results, n = conduct(bundle, args.limit, runner, progress) if args.limit else replay(bundle, progress)
     print("今回の新規", n)
     if set(samples) != set(results) or any(v["state"] == "held" for v in results.values()):
         return 1
     print(summarize(samples, results))
     print("当初の対話と優先を維持。注文なし")
-    return 0
+    return int(any(v["state"] == "partial" for v in results.values()))
 
 
 if __name__ == "__main__":
