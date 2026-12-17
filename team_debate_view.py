@@ -13,6 +13,7 @@ import team_daily_review as daily
 from team_elements import evidence, table, tag
 from team_forward import stamp
 import team_exchange as ex
+import team_opening_check as opening
 import team_question_followup as follow
 import team_question_limits as limits
 import team_question_view as shared
@@ -140,7 +141,7 @@ def timeline(bundle, label):
     return '<small class="actual">実際の値動き　'+"<br>".join(esc(line) for line in rows)+"</small>"
 
 
-def cards(bundle, markets, comparison, cases, later, facts, initial, extended, extra_test, final, now):
+def cards(bundle, markets, comparison, cases, later, facts, initial, extended, extra_test, final, now, starts):
     _, reg, record, _, snapshot = bundle
     day = reg["date"]
     _, _, packets, ref = initial
@@ -181,7 +182,7 @@ def cards(bundle, markets, comparison, cases, later, facts, initial, extended, e
             why = "強気の主張がない" if entry["status"] == "no_claim" else "主な反証を留保した"
             detail = f'<p>第4版で{why}ため、相互質問はありません。</p>'+timeline(bundle, label)
         articles.append(f"""<article id="{label}"><div class="heading"><h2>{title}</h2><a href="#top">一覧へ</a></div>
-        <small>寄り付き前の統括　{decision}　／　{support}</small>{detail}</article>""")
+        <small>寄り付き前の統括　{decision}　／　{support}</small>{detail}{starts.get(label, "")}</article>""")
     return links, articles, [t for t in notes if t], len(subjects), len(data)
 
 
@@ -207,8 +208,11 @@ def build(args, clock):
     result, n = limits.conduct(extra_test)
     if n:
         raise ValueError("保存した相互質問だけで再現できません")
+    schedules = daily.calendar.inspect(root, raw)
+    amounts = daily.money.live(root, raw, schedules)
+    starts = opening.sections(bundle, raw, markets, amounts)
     links, articles, times, count, overlap = cards(bundle, markets, comparison, cases, later, facts,
-                                                   initial, extended, extra_test, result, now)
+                                                   initial, extended, extra_test, result, now, starts)
     registered = reg["initial"]
     firms = raw["report"]["rows"]
 

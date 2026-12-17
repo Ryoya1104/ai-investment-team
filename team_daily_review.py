@@ -20,6 +20,7 @@ import team_hypotheses
 from team_inputs import load, private_folder
 import team_notes
 import team_note_scope as note_scope
+import team_opening_check as opening
 import team_pair_reasons_view as reasons
 import team_price_view
 import team_question_view as mutual_view
@@ -241,6 +242,7 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
         raise ValueError("対照検査に会社の不足があります")
     if amounts is not None and (schedules is None or set(amounts) != set(rows)):
         raise ValueError("仮資金の照合に不足があります")
+    starts = opening.sections(bundle, raw, markets, amounts) if amounts is not None else {}
     for label, row in rows.items():
         schedule = ""
         if schedules is not None:
@@ -258,7 +260,7 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
         if amounts is not None:
             measure = amounts[label]
             money.verify(measure, base["rows"][label]["code"], reg["date"], row["research"]["screen"])
-            schedule += money.render(measure)
+            schedule += money.render(measure) + starts.get(label, "")
         schedule += discussions.get(label, "") + figures.get(label, "") + statements.get(label, "")
         note = screen(case, answer, facts[label], measure)
         summary.append([f'<a href="#{label}">{title}</a>', esc(answer["単独"]["評価"]),
