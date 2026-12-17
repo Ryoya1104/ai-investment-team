@@ -907,3 +907,13 @@ python team_reply_conditions_view.py --input $inputFile --folder $run --out $per
 初回、相手の発言を見ず自分の答えを見直した場合、相手の見方と質問の両方を見た場合の順に読みます。通常順と逆順で回答が同じだったかも確認できます。提示した4組の仮定を実測日足と照らすときは、同水準や比較不能を別扱いします。同一の回答から作った複数の欄を独立した例に数えません。
 
 同じ画面で、当初と同じ関係が続くと仮定した回答から、弱点側・支え側のどちらかだけが反転した場合の変化と、両方が反転した場合だけの変化を確認できます。「次の確認」とは別に並べます。中立と判断材料の不足は区別して表示します。
+
+### 「中立」と「判定困難」の意味をそろえ、理由も選ぶ
+
+```powershell
+python team_pair_reasons.py --input $inputFile --folder $run --inspect --limit 0
+python team_pair_reasons.py --input $inputFile --folder $run --limit 20 --codex $cli
+python team_pair_reasons.py --input $inputFile --folder $run --limit 0
+```
+
+二つの材料について問い返した後に試します。対象0件なら新しい依頼をしません。補足の版を使う場合は同じ `--revised` も指定します。当初と同文の再試行、説明を明示しただけの問い、判断理由と次の確認先まで記録する方法を分けます。発言の一致で良し悪しを決めません。片方が中立で他方が判定困難の場合には、どの条件でそうなったかと、不足している理由から調べます。
