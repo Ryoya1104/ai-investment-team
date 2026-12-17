@@ -228,6 +228,10 @@ def simulate(base, verified, market):
 
 def evaluate(args, *, save=False):
     base, bundle, _ = score.evaluate(args)
+    return from_priority(base, bundle, save=save)
+
+
+def from_priority(base, bundle, *, save=False):
     folder, _, _, verified, _, market = bundle
     report = simulate(base, verified, market)
     fixed(folder.parents[1]/"priority-exits", report["date"], report, save)
