@@ -64,6 +64,18 @@ def plan_for(out, source_info, cases, model=None, settings=None):
     return plan
 
 
+class TimedRunner:
+    """各依頼を保存して開始する直前に、研究の締め切りを確認する。"""
+    def __init__(self, runner, clock, deadline):
+        self.runner, self.clock, self.deadline = runner, clock, deadline
+
+    def __call__(self, model, job):
+        return self.runner(model, job)
+
+    def ready(self):
+        return self.clock() < self.deadline
+
+
 class Session:
     def __init__(self, out, plan, limit, runner):
         if type(limit) is not int or limit < 0 or (limit and runner is None):
@@ -91,6 +103,8 @@ class Session:
         if pending and (folder.exists() or name in self.recorded):
             raise ValueError("保存済みの試行記録の一部がありません")
         if pending and self.fresh >= self.limit:
+            raise LimitReached(name)
+        if pending and isinstance(self.runner, TimedRunner) and not self.runner.ready():
             raise LimitReached(name)
         fixed(folder / "request", day, dict(date=day, job=job, identity=key), pending)
         if pending:
