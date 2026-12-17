@@ -12,7 +12,7 @@ from swing.forward import JST, digest
 
 CAP = 100_000
 SHARES = 100
-# 画面上の研究用の警告値。証券口座への制限ではない。
+# 本人用の費用込み想定損失。TOTAL は従来の保護用の停止値。証券口座への制限ではない。
 ONE = 1_000
 TOTAL = 5_000
 ACTIONS = {
@@ -113,7 +113,10 @@ def snapshot(rows, today):
     until = active.get("until") if active else None
     if until and until <= today:
         status = "held"
-    return dict(version=prev, status=status, state=STATES[status], code=active["code"] if active else None,
+    unprotected = bool(active and "cost" in active and status != "covered")
+    warning = "保有・売り条件要照合" if status == "alert" and unprotected else STATES[status]
+    return dict(version=prev, status=status, state=warning, unprotected=unprotected,
+                code=active["code"] if active else None,
                 until=until, blocked=bool(active or freeze), freeze=freeze, last=last,
                 realized=float(pnl), count=len(trail), recent=trail[-12:][::-1])
 

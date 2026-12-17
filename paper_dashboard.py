@@ -181,5 +181,5 @@ def publish(home, ledger, status, pending, at, fetch):
                 manual=manual_check.summary(home, at),
                 allSessions=every_session(home), days=[brief(home, rec) for rec in ledger],
                 usage=quota(home, at, fetch))
-    data["readiness"] = manual_readiness.review(home, data["days"][-1] if ledger else None, data["manual"])
+    data["readiness"] = manual_readiness.review(home, data["days"][-1] if ledger else None, data["manual"], at)
     replace(home/"dashboard.html", render(data))
