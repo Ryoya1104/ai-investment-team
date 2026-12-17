@@ -8,6 +8,7 @@ from html import escape as esc
 from pathlib import Path
 
 from swing.forward import digest, JST
+import team_condition_changes as changes
 import team_deliberation_live_view as live
 from team_elements import table, tag
 from team_inputs import private_folder
@@ -102,7 +103,7 @@ def card(key, item, results, bundle, markets):
     弱気側の再判定　{verdict}。</p><p>元の確認事項　{esc(subject["論点"][left])}</p>
     <h3>実際に確認できた関係</h3>{timeline}
     <p>以下は仮定を示した追加の検討です。矢印は初回、自分だけで再確認、相手の初回と質問を見て再確認の順です。</p>
-    {views}</section>"""
+    {changes.details(changes.evaluate(results, key))}{views}</section>"""
     return f'<a href="#{key}">{title}</a>', text
 
 
@@ -138,7 +139,7 @@ def render(inputs, result, bundle, markets):
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none'">
     <title>AI投資チーム｜問い返しと見直し条件</title><style>{css}
-    th,td,.tag,nav a{{white-space:normal}}.tag{{display:inline-block}}small{{margin-top:4px}}
+    .chips{{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}}th,td,.tag,nav a{{white-space:normal}}.tag{{display:inline-block}}small{{margin-top:4px}}
     </style></head><body><main id="top">
     <header><div class="brand"><i class="mark"></i>AUTOVEST</div><small>本人用　／　{reg["date"]}</small></header>
     <section class="hero"><div class="kicker">{timing}</div><h1>相手の問いで見方は変わるか</h1>
@@ -158,7 +159,7 @@ def render(inputs, result, bundle, markets):
     「次の確認」は集計に加えません。元の決算同士の組で対象外　{len(spec["excluded"])}件。</p>
     <p>強気の指定は {study.debate.MODELS[0]}、弱気の指定は {study.debate.MODELS[1]}。
     両役が同じ答えを選んだことは正しさを保証しません。</p></section>
-    {body}<footer><span>検証用の対話</span><a href="#top">先頭へ</a></footer></main></body></html>"""
+    {changes.overview(result, panel)}{body}<footer><span>検証用の対話</span><a href="#top">先頭へ</a></footer></main></body></html>"""
 
 
 def main(argv=None):
