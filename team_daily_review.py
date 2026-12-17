@@ -8,6 +8,7 @@ from pathlib import Path
 
 from swing.forward import digest, JST
 import team_budget_review as money
+import team_claim_view as numeric
 import team_calendar_review as calendar
 import team_dashboard as dash
 import team_deliberation_live_view as live
@@ -202,7 +203,7 @@ def dossier(label, title, bundle, case, decisions, fact, later, tests, detail, s
 
 
 def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, support=None,
-           schedules=None, amounts=None, independent=None):
+           schedules=None, amounts=None, independent=None, values=None):
     check(bundle, raw, plan, cases, first, facts, later)
     data, reg, record, _, _ = bundle
     base = reg["initial"]
@@ -211,6 +212,7 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
     if base["single"] != dash.SKIP and base["single"] != base["lead"]:
         explanation = "単独AIが優先したのは" + rows[base["single"]]["name"] + "です。" + explanation
     agenda, tests = prices(bundle, markets)
+    figures = numeric.sections(values, reg, data, tests)
     target, state = next_date(data["horizons"])
     readings, time = extra or ({}, "")
     differences, when = support or ({}, "")
@@ -250,6 +252,7 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
             measure = amounts[label]
             money.verify(measure, base["rows"][label]["code"], reg["date"], row["research"]["screen"])
             schedule += money.render(measure)
+        schedule += figures.get(label, "")
         note = screen(case, answer, facts[label], measure)
         summary.append([f'<a href="#{label}">{title}</a>', esc(answer["単独"]["評価"]),
                         esc(lead["評価"]), evidence(case, lead["根拠"]), note])
@@ -298,7 +301,13 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
 def build(args, clock):
     root, markets = live.follow.guard.root_dir(), {}
     ledger = live.follow.forward.ledger_path()
-    bundle = live.follow.evaluate(root, ledger, args, clock, observe=watch.collect(markets))
+    benchmarks = {}
+    observe = watch.collect(markets)
+    detailed = getattr(args, "numbers", False)
+    if detailed:
+        observe = numeric.collect(observe, benchmarks)
+    bundle = live.follow.evaluate(root, ledger, args, clock, observe=observe)
+    values = numeric.evaluate(root, bundle, markets, benchmarks) if detailed else None
     raw = load(args.input)
     plan, cases, first, notes = baseline(args.folder, args.input)
     facts = team_notes.restore(root, raw["report"])
@@ -314,12 +323,13 @@ def build(args, clock):
     if getattr(args, "risk_review", False):
         independent = risks.live(args.folder, ledger, bundle[1], plan, cases, first, notes)
     return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support,
-                  schedules, amounts, independent)
+                  schedules, amounts, independent, values)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     live.follow.arguments(parser)
+    parser.add_argument("--numbers", action="store_true")
     parser.add_argument("--risk-review", action="store_true")
     parser.add_argument("--reasons", action="store_true")
     parser.add_argument("--support", action="store_true")
