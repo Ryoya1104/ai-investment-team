@@ -201,7 +201,7 @@ def earnings(client, root, events, clock, elapsed):
     events.append(event)
 
 
-def job(root, *, factory=load_client, clock=now):
+def job(root, *, factory=load_client, clock=now, first=None, min_stocks=1000):
     start = clock().astimezone(JST)
     elapsed = time.monotonic()
     rec = dict(date=start.date().isoformat(), started=start.isoformat(), status="error")
@@ -209,10 +209,12 @@ def job(root, *, factory=load_client, clock=now):
     save_once(folder / "start", rec["date"], {"date": rec["date"], "started": rec["started"]}, indent=2)
     client = None
     try:
-        first = date.fromisoformat((root / "start-date.txt").read_text(encoding="ascii").strip())
+        if first is None:
+            first = date.fromisoformat((root / "start-date.txt").read_text(encoding="ascii").strip())
         client = factory()
         rec["target_days"] = []
-        events = run(client, root, first, clock=clock, target_days=rec["target_days"])
+        events = run(client, root, first, clock=clock, min_stocks=min_stocks,
+                     target_days=rec["target_days"])
         rec["events"] = events
         earnings(client, root, events, clock, elapsed)
         if any(e["status"] == "error" for e in events):
