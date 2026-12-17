@@ -843,3 +843,12 @@ python team_deliberation_budget.py --from-month $fromMonth --as-of $asOf --folde
 ```
 
 元の仮の金額と残高を復元してから、元の説明に全ての質問と各問答を加えた場合も同じ条件で計算し直します。4条件に同じ月を使い、全て見送りや枠外は現金で待機。注意書きがある場合の応答の差からない場合の差を引いた金額も表示。初回は1か月を外すたび元手からの経路と、元の各月の差だけを外した経路を区別します。繰り返した結果から最良の試算を選ばず、同文や逆順、対象期間の変化も比べます。
+
+### 統括の4条件の判断を会社ごとに比べる
+
+```powershell
+python team_deliberation_matrix_view.py --input $source --folder $personal --out $personalPage
+python team_deliberation_matrix_view.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --snapshot $snapshot --archive $archive --out $archivePage
+```
+
+この追加比較は事前登録や仮配分を更新しません。実測で同時点の第4版を後から比較した場合は元の検査と同じ `--revised` を指定します。各論点のやり取りと統括の通常順・同文・逆順の根拠を並べます。全ての会社に当初の指摘を残し、会社が同じ判断だった場合も根拠が変わる場合を表示します。
