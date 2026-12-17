@@ -7,6 +7,7 @@ from html import escape as esc
 from pathlib import Path
 
 from swing.forward import digest, JST
+import team_calendar_review as calendar
 import team_dashboard as dash
 import team_deliberation_live_view as live
 from team_elements import evidence, priority_text, table
@@ -182,20 +183,21 @@ def overlap(label, decisions, reply):
             +support_view.study.audit.NOTE+"</aside>")
 
 
-def dossier(label, title, bundle, case, decisions, fact, later, tests, detail, support):
+def dossier(label, title, bundle, case, decisions, fact, later, tests, detail, support, schedule):
     data, _, _, reply, _ = bundle
     risk = decisions["リスク"]["確認"]
     cautions = "".join(f'<li>{team_notes.FLAGS[k]}　{team_notes.QUESTIONS[k]}</li>' for k in fact["notes"])
     flags = f"<ul>{cautions}</ul>" if cautions else ""
     return f"""<article id="{label}"><div class="heading"><h2>{title}</h2><a href="#overview">一覧へ</a></div>
     <p>初回のリスク担当　{esc(risk)}　／　{esc(dash.risk_reason(case, decisions, fact))}</p>{flags}
+    {schedule}
     {monitored(data["horizons"], tests, label)}{dash.volume_note(case)}{overlap(label, decisions, reply)}
     <details><summary>初回の主張、反証、再応答と専門5役</summary>
     {dash.debate(case, decisions)}{dash.evidence_rows(case, decisions)}</details>
     {followup(reply, later, label, detail)}{support}</article>"""
 
 
-def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, support=None):
+def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, support=None, schedules=None):
     check(bundle, raw, plan, cases, first, facts, later)
     data, reg, record, _, _ = bundle
     base = reg["initial"]
@@ -219,7 +221,17 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
     else:
         headline = "チームの優先候補　"+esc(rows[base["lead"]]["name"])
     summary, articles = [], []
+    if schedules is not None and set(schedules) != set(rows):
+        raise ValueError("予定との照合に不足があります")
     for label, row in rows.items():
+        schedule = ""
+        if schedules is not None:
+            item = schedules[label]
+            if (item["code"] != base["rows"][label]["code"] or item["day"] != reg["date"]
+                    or item["at"] != base["cutoff"] or item["name"] != row["name"]
+                    or item["schedule"] != row["schedule"]):
+                raise ValueError("当初の銘柄・日時と予定の資料が異なります")
+            schedule = calendar.render(item)
         title = esc(row["name"]) + "　" + esc(facts[label]["ticker"])
         case = cases[label]
         answer = first["comparison"]["rows"][label]
@@ -228,7 +240,7 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
         summary.append([f'<a href="#{label}">{title}</a>', esc(answer["単独"]["評価"]),
                         esc(lead["評価"]), evidence(case, lead["根拠"]), note])
         articles.append(dossier(label, title, bundle, case, answer, facts[label], later[label],
-                                tests, readings.get(label), differences.get(label, "")))
+                                tests, readings.get(label), differences.get(label, ""), schedule))
     css = Path(__file__).with_name("team_dashboard.css").read_text(encoding="utf-8")
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -278,7 +290,8 @@ def build(args, clock):
         raise ValueError("表示中に比較する資料・注記が変わりました")
     extra = questions(bundle, markets, args) if args.reasons else None
     support = support_view.daily(args, bundle) if args.support or getattr(args, "support_lead", False) else None
-    return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support)
+    schedules = calendar.inspect(root, raw)
+    return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support, schedules)
 
 
 def main(argv=None):
