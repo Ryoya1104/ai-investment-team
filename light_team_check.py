@@ -33,17 +33,20 @@ def calendar_label(plan):
     return "予定未確認"
 
 
-def inspect(root, run, day, *, budget=None):
+def inspect(root, run, day, *, budget=None, archived=False):
     items = [e for e in run["events"] if e["date"] == day]
     events = {e["kind"]: e for e in items}
     if len(events) != len(items) or not light_archive.reference(root, run, day):
         raise ValueError("今回の照合が完了していません")
     link = events["links"]
     record = light_links.read(root, day, link["reviewed"], link["sha256"])
-    brief = light_brief.latest(root, day)
+    if archived:
+        brief = light_brief.prepare(root, day, link["reviewed"], link["sha256"], link["packet"]["sha256"])
+    else:
+        brief = light_brief.latest(root, day)
     if (digest(brief["packet"]) != link["packet"]["sha256"]
             or light_news.summary(light_news.build(root, record)) != link.get("disclosures")):
-        raise ValueError("最新の実行と資料が一致しません")
+        raise ValueError("実行記録と資料が一致しません")
     plans = {}
     if "dates" in link and "dates_error" not in link:
         plans = light_dates.attach(root, record)

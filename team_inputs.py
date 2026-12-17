@@ -29,17 +29,21 @@ def freeze(root, out, budget, day):
     run, days = light_review.history(root)
     if not days or not run or days[0]["day"] != day:
         raise ValueError("指定日と最新の日次資料が異なります")
-    data = light_team_check.inspect(root, run, day, budget=budget)
-    if datetime.fromisoformat(data["cutoff"]) > datetime.now(JST):
-        raise ValueError("照合時点が未来です")
     existing = folder / "inputs" / f"{day}.json"
     version = load(existing)["version"] if existing.exists() else 4
+    record = assemble(root, run, budget, day, version)
+    return save_once(folder / "inputs", day, dict(record, checksum=digest(record)), indent=2)
+
+
+def assemble(root, run, budget, day, version, *, archived=False):
+    data = light_team_check.inspect(root, run, day, budget=budget, archived=archived)
+    if datetime.fromisoformat(data["cutoff"]) > datetime.now(JST):
+        raise ValueError("照合時点が未来です")
     if version >= 4 and any("F5" in v["research"]["signals"] for v in data["rows"].values()):
         restored = team_notes.restore(root, data)
         data["filing_notes"] = {k: v["notes"] for k, v in restored.items() if v["notes"]}
-    record = dict(date=day, stage="light_research", version=version, budget=asdict(budget),
-                  report=data, run_sha256=digest(run))
-    return save_once(folder / "inputs", day, dict(record, checksum=digest(record)), indent=2)
+    return dict(date=day, stage="light_research", version=version, budget=asdict(budget),
+                report=data, run_sha256=digest(run))
 
 
 def load(path):
