@@ -104,11 +104,14 @@ def verify(spec, subjects, result, reference, reg, record, now):
         if result["state"] != "not_applicable":
             raise ValueError("対象外の相互質問が実行されています")
         return "相互質問は対象なし"
+    return steps_for(spec, subjects, result, stamp(record.get("frozen_at", record["finished"])), now)
+
+
+def steps_for(spec, subjects, result, last, now):
     if (result["state"] != "complete" or result["protocol"] != digest(spec)
-            or result["date"] != day or len(result["logs"]) != trial.LIMIT):
+            or result["date"] != spec["date"] or len(result["logs"]) != trial.LIMIT):
         raise ValueError("相互質問が完了していません")
     steps = [(s, a) for s in trial.STAGES for a in trial.ACTORS]
-    last = stamp(record.get("frozen_at", record["finished"]))
     records = result["rounds"]
     for (stage, actor), log in zip(steps, result["logs"], strict=True):
         start, end = stamp(log["started"]), stamp(log["finished"])
@@ -121,8 +124,8 @@ def verify(spec, subjects, result, reference, reg, record, now):
             time_label(result["logs"][-1]["finished"])+f"　計{len(steps)}回。事前登録には含みません")
 
 
-def display(args, bundle, cases, now):
-    if not getattr(args, "mutual", False):
+def display(args, bundle, cases, now, compare=None):
+    if not getattr(args, "mutual", False) and compare is None:
         return {}, ""
     _, reg, record, _, _ = bundle
     source = trial.prepare(args)
@@ -139,4 +142,9 @@ def display(args, bundle, cases, now):
         else:
             why = "強気の主張なし" if entry["status"] == "no_claim" else "主な反証を留保"
             sections[k] = f'<p class="muted">第4版で{why}のため、相互質問は対象外です。</p>'
+    if compare is not None:
+        extra, ended = compare(args, source, result, now)
+        for k, body in extra.items():
+            sections[k] += body
+        when += "。" + ended
     return sections, when
