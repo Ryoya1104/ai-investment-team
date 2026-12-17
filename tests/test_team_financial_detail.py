@@ -113,3 +113,38 @@ class AmountTests(unittest.TestCase):
                      dict(CurFYEn="2025-04-30"), dict(DocType="2QFinancialStatements_Consolidated_IFRS")):
             without = check([*rows, dict(change, **diff)])
             self.assertNotIn("比較の注意", detail.phrases(without))
+
+    def test_forecasts_across_statements_despite_unavailable_actual_growth(self):
+        first = annual(NxFOP="85", NxFNp="47")
+        latest = filing(FOP="98", FNP="47")
+        info = check([prior(OP="-20"), first, latest])
+        self.assertTrue(info["actual"]["partial"])
+        self.assertIn("赤字から黒字へ転換", detail.render(info))
+        self.assertIn("2025-05-02 決算短信 → 2026-02-02 決算短信", detail.render(info))
+        self.assertEqual(detail.phrases(info)["同じ年度の会社予想"],
+                         ["通期の営業損益予想は上方修正（黒字予想）", "通期の最終損益予想は前回と同額（黒字予想）"])
+        self.assertEqual(info["revision"]["pairs"]["OP"]["prior"], 85)
+        outlook = detail.finance.facts([first, latest], inputs([first, latest])[3])["outlook"]
+        with self.assertRaises(ValueError):
+            detail.revision([first, latest], dict(outlook, delta=0))
+
+    def test_latest_pair_from_the_same_year_and_basis_only(self):
+        annual_row = annual(NxFOP="55", NxFNp="10")
+        middle = filing(DiscNo="8", CurPerType="2Q", CurPerEn="2025-09-30", DiscDate="2025-11-12",
+                        DocType="2QFinancialStatements_Consolidated_JP", FOP="30", FNP="40")
+        late = filing(FOP="30", FNP="0")
+        report = check([annual_row, middle, late])
+        self.assertEqual(detail.phrases(report)["同じ年度の会社予想"],
+                         ["通期の営業損益予想は前回と同額（黒字予想）", "通期の最終損益予想は下方修正（損益ゼロ予想）"])
+        self.assertEqual(report["revision"]["pairs"]["NP"]["prior"], 40)
+        for change in (dict(FOP=""), dict(DocType="2QFinancialStatements_Consolidated_IFRS")):
+            self.assertNotIn("revision", check([annual_row, dict(middle, **change), late]))
+        self.assertNotIn("NP", check([annual_row, dict(middle, FNP=""), late])["revision"]["pairs"])
+        self.assertNotIn("revision", check([annual(NxtFYEn="2026-04-30"), late]))
+        ambiguous = dict(middle, DiscNo="93")
+        self.assertNotIn("revision", check([annual_row, middle, ambiguous, late]))
+        another = revision(DiscDate="2025-12-01", FOP="59", FNP="40")
+        update = check([annual_row, middle, another, late])["revision"]
+        self.assertEqual(update["formats"], ["業績予想修正", "決算短信"])
+        self.assertEqual(update["pairs"]["OP"]["prior"], 59)
+        self.assertEqual(update["pairs"]["OP"]["current"], 30)

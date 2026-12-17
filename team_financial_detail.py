@@ -57,10 +57,14 @@ def forecast_value(rows, item, year):
 
 
 def revision(rows, outlook):
-    if "delta" not in outlook or outlook["source"]["DocType"] != "EarnForecastRevision":
+    if "delta" not in outlook:
         return {}
     year = outlook["start"], outlook["end"]
     before, after = [forecast_value(rows, item, year) for item in (outlook["previous"], outlook)]
+    if after["OP"] - before["OP"] != outlook["delta"]:
+        raise ValueError("通期営業損益予想の増減が当初の記録と異なります")
+    formats = ["業績予想修正" if x["source"]["DocType"] == "EarnForecastRevision" else "決算短信"
+               for x in (outlook["previous"], outlook)]
     differences = {}
     for key, title in NAMES.items():
         prior, latest = before[key], after[key]
@@ -69,7 +73,7 @@ def revision(rows, outlook):
         term = "上方修正" if latest > prior else "下方修正" if latest < prior else "前回と同額"
         stage = "赤字" if latest < 0 else "黒字" if latest > 0 else "損益ゼロ"
         differences[key] = dict(fact=f"通期の{title}予想は{term}（{stage}予想）", prior=prior, current=latest)
-    return dict(start=year[0], end=year[1], pairs=differences,
+    return dict(start=year[0], end=year[1], pairs=differences, formats=formats,
                 previous=original.published(outlook["previous"]["source"]).isoformat(),
                 current=original.published(outlook["source"]).isoformat())
 
@@ -142,7 +146,9 @@ def render(data):
                     lines.append("比較先とは別の期間　"+esc(row["end"])+" 期末までの"+field)
             lines.append("当時の受信資料に基づく比較。発表後の訂正は反映されていない場合があります。")
         else:
-            title = item["end"]+" 期末予想（公表 "+item["previous"][:10]+" → "+item["current"][:10]+"）"
+            first, second = item["formats"]
+            title = (item["end"]+" 通期予想（公表 "+item["previous"][:10]+" "+first+" → "
+                     +item["current"][:10]+" "+second+"）")
         lines.append(f"<b>{esc(title)}</b>")
         for pair in item["pairs"].values():
             text = esc(pair["fact"])
