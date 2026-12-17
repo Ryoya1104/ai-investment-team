@@ -230,3 +230,41 @@ footer{text-align:center;margin:27px 0}
  .ranking summary{font-size:13px}
  .funnel{font-size:11px}
 }
+
+.trialLink,.pool{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.trialLink{padding:14px 21px;font-size:14px;color:var(--sea)}
+.trialLink:hover{border-color:var(--sea)}
+.trialLink span:not(.badge){color:var(--text);margin-left:auto}
+.trialTop>p{margin-top:12px}
+.pool{padding:18px 24px;border-radius:12px;background:#e6f6f2;color:#12564f;gap:26px}
+.pool div{font-weight:600;font-size:13px}
+.pool b{display:block;font-size:25px}
+.pool p{font-size:16px;font-weight:700}
+.trialRow{display:grid;grid-template-columns:18% 50% auto;gap:14px;border-top:1px solid var(--line);padding:15px 0;font-size:13px}
+.trialRow>div:first-child strong{font-size:15px}
+.trialRow small{margin-top:5px}
+.trialRow a{color:var(--sea);font-weight:600}
+.trialRow p{margin-top:6px;color:#915204}
+.trialRow .badge{margin-right:5px}
+.trialRow>div:first-child .badge{margin-top:6px}
+.studyStats{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.studyStat{padding:15px;background:#f5f8fa;border-radius:12px}
+.studyStat span,.studyStat strong{display:block;margin-top:8px}
+.studyStat strong{font-size:22px}
+@media(max-width:900px){
+ .trialRow{grid-template-columns:30% auto}
+ .trialRow>div:last-child{grid-column:2}
+ .studyStats{grid-template-columns:1fr}
+ nav button{padding:8px 4px}
+}
+@media(max-width:760px){
+ .trialLink{font-size:12px;padding:12px;gap:6px}
+ .trialLink .ic:first-child{display:none}
+ .pool{gap:14px}
+ .trialRow{grid-template-columns:100%;gap:9px}
+ .trialRow>div:last-child{grid-column:1}
+ .trialRow>div:first-child{display:flex;align-items:center;gap:8px}
+ .trialRow>div:first-child .badge{margin:0 0 0 auto}
+ .trialRow>div:first-child small{margin:0}
+ nav button{font-size:10px}
+}

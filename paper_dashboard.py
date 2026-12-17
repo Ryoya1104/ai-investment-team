@@ -9,6 +9,7 @@ from pathlib import Path
 
 from earnings_study import read
 from paper_book import RULES
+import paper_calendar_trial
 import paper_quota
 from swing.forward import digest, JST
 import team_session
@@ -85,6 +86,10 @@ def brief(home, row):
         summary["selection"] = selection(home, row)
     except (ValueError, OSError, TypeError, KeyError, AttributeError):
         summary["selection_error"] = True
+    try:
+        summary["experiment"] = paper_calendar_trial.load(home, row)
+    except (ValueError, OSError, KeyError, TypeError, IndexError, AttributeError):
+        summary["experiment_error"] = True
     return summary
 
 

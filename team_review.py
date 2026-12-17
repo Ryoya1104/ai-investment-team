@@ -39,6 +39,11 @@ def screen(series, review_day, scheduled, budget):
         return dict(status="unknown_schedule")
     if (scheduled - review_day).days <= budget.earnings_days:
         return dict(status="near_earnings")
+    return price_screen(series, budget)
+
+
+def price_screen(series, budget):
+    """決算日を仮置きせず、資金・価格の条件だけを共通で確認する。"""
     exits = exit_values(series, len(series) - 1)
     if not exits:
         return dict(status="no_exit")

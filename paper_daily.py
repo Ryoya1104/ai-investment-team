@@ -15,6 +15,7 @@ import light_review
 import light_study
 from light_windows import load_client, root_dir
 from paper_book import RULES, commit, history, moment, proposal, settle
+import paper_calendar_trial as calendar_trial
 import paper_dashboard as dashboard
 import paper_quota
 from paper_view import render
@@ -273,6 +274,11 @@ def main(argv=None):
                 records = []
             publish(home, records, "要確認・新規保留　"+type(error).__name__, None, clock())
             raise
+        try:
+            calendar_trial.update(root, home, records, pending, clock)
+        except Exception as error:
+            # 既存帳簿の表示を継続し、比較実験の不調だけを明示する。
+            status += "　決算比較の更新保留（"+type(error).__name__+"）"
         publish(home, records, status, pending, clock())
     return 0
 

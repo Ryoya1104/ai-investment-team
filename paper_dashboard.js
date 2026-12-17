@@ -35,7 +35,7 @@ const md=d=>date(d).slice(5);
 const stamp=s=>s?date(s)+" "+s.slice(11,16):"—";
 const sum=(list,key)=>list.reduce((s,r)=>s+(r[key]??0),0);
 const label=(s,t="")=>'<span class="badge '+t+'">'+esc(s)+'</span>';
-const nav=[["grid","ダッシュボード"],["users","AIチームの議論"],["chart","資産・取引履歴"],["gauge","AI利用状況"]];
+const nav=[["grid","ダッシュボード"],["users","AIチームの議論"],["chart","資産・取引履歴"],["gauge","AI利用状況"],["date","決算日比較"]];
 const roles={single:"単独AI",trend:"トレンド",breakout:"高値突破",fundamental:"業績・財務",news:"ニュース・開示",rebound:"逆張り",bull:"強気役",bear:"弱気役",reply:"強気役の再応答",risk:"リスク担当",lead:"統括AI"};
 let page=0, index=days.length-1, tab=0, ticker=null;
 const now=()=>days[index];
@@ -103,6 +103,68 @@ function decision(){
 function focusFor(row){
  const picks=[row.review?.lead,row.review?.single,...Object.keys(row.firms)];
  return picks.find(k=>k&&Object.hasOwn(row.firms,k));
+}
+function experimentLink(r){
+ const e=r.experiment;
+ if(r.experiment_error)return empty("決算日比較の記録を照合できません。");
+ if(!e)return "";
+ const basic=e.items.filter(x=>x.strict).length, extended=e.items.filter(x=>x.order).length;
+ return `<button class="box trialLink" data-nav="4">${icon("date")}<b>決算日比較</b>
+ <span>従来 ${basic}社　→　補完後 ${extended}社</span>${label("＋"+(extended-basic)+"社","green")}${icon("right")}</button>`;
+}
+function experiment(){
+ const r=now(), e=r?.experiment;
+ if(!e)return empty(r?.experiment_error?"比較の記録に不一致があります。":"この日は比較の事前登録がありません。");
+ const rows=e.items, extra=rows.filter(x=>x.order&&!x.strict);
+ const marks=e.mark?.results??{};
+ function group(title,include){
+  const samples=days.slice(0,index+1).flatMap(d=>{
+   const trial=d.experiment;
+   return trial?trial.items.filter(include).map(x=>trial.mark?.results[x.code]??{}):[];
+  });
+  const settled=samples.filter(x=>x.pnl!=null);
+  const avg=settled.length?delta(sum(settled,"pnl")/settled.length):"—";
+  return `<div class="studyStat"><b>${title}</b>
+   <span>登録 ${samples.length}件　約定 ${samples.filter(x=>x.bought).length}件　決済 ${settled.length}件</span>
+   <strong>${avg}</strong><small>決済1件あたり平均損益</small>
+   <small>未約定終了 ${samples.filter(x=>x.closed&&!x.bought).length}件　評価保留 ${samples.filter(x=>x.held).length}件</small></div>`;
+ }
+ function source(s){
+  const jpx=s.url.startsWith("https://www.jpx.co.jp/");
+  const name=jpx?"JPX一覧":"企業IR";
+  const url=/^https:\/\/[a-z0-9.-]+\//i.test(s.url)?'<a target="_blank" rel="noopener noreferrer" href="'+esc(s.url)+'">'+name+' ↗</a>':name;
+  return '<small>'+url+'　'+esc(s.status)+'　'+stamp(s.received)+'</small>';
+ }
+ function item(x){
+  const c=x.calendar,f=c.forecast,m=marks[x.code];
+  const title=x.strict?"共通":x.order?"追加対象":"除外";
+  const result=m?esc(m.event)+(m.change!=null?"　"+delta(m.change):""):x.order?"翌営業日の日足待ち":"";
+  const estimate=f?'過去'+f.samples+'年の予定から推定　'+date(f.start)+' ～ '+date(f.end)+'（予定日未確認）':"";
+  return `<div class="trialRow">
+   <div><strong>${esc(clean(x.name))}</strong><small>${esc(x.code.slice(0,4))}</small>
+    ${label(title,x.strict?"blue":x.order?"green":"slate")}</div>
+   <div>${label(c.kind,c.kind==="条件付き"?"orange":"slate")} ${esc(c.reason)}
+    ${estimate?'<p>'+estimate+'</p>':""}
+    ${x.sources.map(source).join("")}
+    ${x.sources.length&&!x.sources.some(s=>!s.url.startsWith("https://www.jpx.co.jp/"))?"<small>企業IRの取得先は未登録</small>":""}</div>
+   <div>${x.order?'<b>'+result+'</b><small>仮指値 '+yen(x.order.limit)+'　初期損切り '+yen(x.order.stop)+'</small>':esc(x.problem||"決算条件で保留")}</div>
+  </div>`;
+ }
+ const changed=extra.map(x=>esc(clean(x.name))).join("、");
+ const summary=rows.filter(x=>x.strict).length;
+ return `<section class="box pad trialTop">${head("決算日を補うと対象はどう変わる？",label("模擬比較専用","blue"))}
+ <div class="pool"><div>従来の条件<b>${summary} 社</b></div>${icon("right")}<div>補完後<b>${summary+extra.length} 社</b></div>
+ <p>${changed?"追加　"+changed:"追加対象なし"}</p></div>
+ <small>${stamp(e.recorded)} 事前登録　／　${date(r.next)} のみ仮指値有効　／　5営業日目 ${date(e.through)}</small>
+ <p>一次候補を1社ずつ100株で独立に検証します。実際のAI審査と模擬口座残高には反映しません。両方に入る銘柄は同じ結果を使います。</p>
+ </section>
+ <section class="box pad trialData">${head("銘柄別の判定と追跡",label(e.mark?date(e.mark.date)+" まで":"評価待ち"))}
+ <div class="rulesText">公式の発表日がなくても、直近60日以内の決算実績と予定が一致し、過去2年以上の同じ決算区分の予定があり、次の期末が5営業日目の3暦日後より先なら条件付きで検証。予定の延期・未定や日付の衝突は保留します。</div>
+ ${[...extra,...rows.filter(x=>!x.order&&x.sources.length),...rows.filter(x=>x.strict),...rows.filter(x=>!x.order&&!x.sources.length)].map(item).join("")||empty("一次候補なし")}
+ </section>
+ <section class="box pad">${head("登録分の累計成績")}
+ <div class="studyStats">${group("従来の条件",x=>x.strict)}${group("補完後",x=>x.order)}${group("追加対象のみ",x=>x.order&&!x.strict)}</div>
+ <small>選択日までに登録した銘柄を最新の取得日足まで追跡。費用は売買ごとに0.05%を仮控除します。日足での推定で、保有中の評価損益や欠測は平均に含めません。決済前の平均は「—」です。</small></section>`;
 }
 function rankPanel(r){
  const s=r.selection;
@@ -201,7 +263,7 @@ function team(){
  return (page===1&&v?`<section class="box compare">
  <div>単独AIの優先候補<b>${esc(linked(v.single))}</b></div><div>統括AIの優先候補<b>${esc(linked(v.lead))}</b></div>
  <div>資料の締切<b>${stamp(v.cutoff)}</b></div><div>記録確定<b>${stamp(r.recorded)}</b></div></section>`:"")+
- rankPanel(r)+(Object.keys(r.firms).length?'<div class="team">'+listPanel()+detail()+'</div>':empty('審査対象なし　'+r.reason));
+ experimentLink(r)+rankPanel(r)+(Object.keys(r.firms).length?'<div class="team">'+listPanel()+detail()+'</div>':empty('審査対象なし　'+r.reason));
 }
 function trend(records){
  if(!records.length)return empty("確定した日次記録がありません。");
@@ -259,7 +321,7 @@ function render(){
  if(!r?.firms[ticker])ticker=r?focusFor(r):null;
  app.innerHTML=shell();
  const noRecords=empty("確定した日次記録がありません。");
- document.querySelector("#screen").innerHTML=alertBox()+(page===3?cost():!r&&!pending()?noRecords:page===2?assets():
+ document.querySelector("#screen").innerHTML=alertBox()+(page===4?experiment():page===3?cost():!r&&!pending()?noRecords:page===2?assets():
   (page===0?metrics()+(r?decision():""):"")+(r?team():noRecords));
 }
 app.addEventListener("click",e=>{
