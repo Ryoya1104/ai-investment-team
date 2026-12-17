@@ -19,6 +19,7 @@ import team_notes
 import team_pair_reasons_view as reasons
 import team_price_view
 import team_reply_watch as watch
+import team_risk_notes as risks
 import team_session
 import team_support_view as support_view
 
@@ -201,7 +202,7 @@ def dossier(label, title, bundle, case, decisions, fact, later, tests, detail, s
 
 
 def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, support=None,
-           schedules=None, amounts=None):
+           schedules=None, amounts=None, independent=None):
     check(bundle, raw, plan, cases, first, facts, later)
     data, reg, record, _, _ = bundle
     base = reg["initial"]
@@ -227,6 +228,8 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
     summary, articles = [], []
     if schedules is not None and set(schedules) != set(rows):
         raise ValueError("予定との照合に不足があります")
+    if independent is not None and set(independent) != set(rows):
+        raise ValueError("対照検査に会社の不足があります")
     if amounts is not None and (schedules is None or set(amounts) != set(rows)):
         raise ValueError("仮資金の照合に不足があります")
     for label, row in rows.items():
@@ -250,8 +253,11 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
         note = screen(case, answer, facts[label], measure)
         summary.append([f'<a href="#{label}">{title}</a>', esc(answer["単独"]["評価"]),
                         esc(lead["評価"]), evidence(case, lead["根拠"]), note])
+        related = differences.get(label, "")
+        if independent is not None:
+            related += risks.display(independent[label], answer["リスク"])
         articles.append(dossier(label, title, bundle, case, answer, facts[label], later[label],
-                                tests, readings.get(label), differences.get(label, ""), schedule))
+                                tests, readings.get(label), related, schedule))
     css = Path(__file__).with_name("team_dashboard.css").read_text(encoding="utf-8")
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -291,7 +297,8 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
 
 def build(args, clock):
     root, markets = live.follow.guard.root_dir(), {}
-    bundle = live.follow.evaluate(root, live.follow.forward.ledger_path(), args, clock, observe=watch.collect(markets))
+    ledger = live.follow.forward.ledger_path()
+    bundle = live.follow.evaluate(root, ledger, args, clock, observe=watch.collect(markets))
     raw = load(args.input)
     plan, cases, first, notes = baseline(args.folder, args.input)
     facts = team_notes.restore(root, raw["report"])
@@ -303,12 +310,17 @@ def build(args, clock):
     support = support_view.daily(args, bundle) if args.support or getattr(args, "support_lead", False) else None
     schedules = calendar.inspect(root, raw)
     amounts = money.live(root, raw, schedules)
-    return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support, schedules, amounts)
+    independent = None
+    if getattr(args, "risk_review", False):
+        independent = risks.live(args.folder, ledger, bundle[1], plan, cases, first, notes)
+    return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support,
+                  schedules, amounts, independent)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     live.follow.arguments(parser)
+    parser.add_argument("--risk-review", action="store_true")
     parser.add_argument("--reasons", action="store_true")
     parser.add_argument("--support", action="store_true")
     parser.add_argument("--support-lead", action="store_true")

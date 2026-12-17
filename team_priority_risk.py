@@ -49,10 +49,14 @@ def original(data, result):
 
 def prepare(args):
     bundle = priority.prepare(args)
-    root, samples, settings, *_ = bundle
     results, fresh = priority.conduct(bundle)
     if fresh:
         raise ValueError("元資料の確認が必要です")
+    return from_priority(bundle, results)
+
+
+def from_priority(bundle, results):
+    root, samples, settings, *_ = bundle
     priority.summarize(samples, results)
     subjects = {}
     for day, (plan, data) in samples.items():
