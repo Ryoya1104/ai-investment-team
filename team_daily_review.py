@@ -9,6 +9,7 @@ from pathlib import Path
 from swing.forward import digest, JST
 import team_budget_review as money
 import team_claim_view as numeric
+import team_context_view as context_view
 import team_calendar_review as calendar
 import team_dashboard as dash
 import team_deliberation_live_view as live
@@ -332,7 +333,8 @@ def build(args, clock):
     independent = None
     if getattr(args, "risk_review", False):
         independent = risks.live(args.folder, ledger, bundle[1], plan, cases, first, notes)
-    mutual = mutual_view.display(args, bundle, later, now)
+    compare = context_view.display if getattr(args, "context", False) else None
+    mutual = mutual_view.display(args, bundle, later, now, compare)
     return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support,
                   schedules, amounts, independent, values, filings, mutual)
 
@@ -343,6 +345,7 @@ def main(argv=None):
     parser.add_argument("--numbers", action="store_true")
     parser.add_argument("--filings", action="store_true")
     parser.add_argument("--mutual", action="store_true")
+    parser.add_argument("--context", action="store_true")
     parser.add_argument("--risk-review", action="store_true")
     parser.add_argument("--reasons", action="store_true")
     parser.add_argument("--support", action="store_true")
