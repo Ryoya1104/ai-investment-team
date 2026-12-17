@@ -31,7 +31,8 @@ def replay(work, pool):
 
 def verify_sale(position, bars, account):
     sell_day = sell(bars, Decimal(str(account["buy"])), Decimal(str(position["stop"])),
-                    Decimal(str(position["width"])), bars[1].o>position["limit"], book.RULES["path"], "trigger")
+                    Decimal(str(position["width"])), bars[1].o>position["limit"], book.RULES["path"], "trigger",
+                    carry_locked=True)
     if (sell_day["state"] != "filled" or sell_day["last"] != bars[-1].date or
             abs(float(sell_day["price"])-account["sell"]) > 1e-6):
         raise ValueError("売却日と価格の検算に差があります")
