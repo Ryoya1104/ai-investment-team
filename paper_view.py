@@ -117,6 +117,7 @@ def render(ledger, status, pending, at):
     @media(max-width:760px){{table,tbody,tr,td{{display:block}}thead{{display:none}}tr{{padding:12px 0;border-bottom:2px solid #afc8c4}}
     td{{max-width:none;padding:5px 0}}td:before{{content:attr(data-label);display:block;font-size:12px;color:#53736d}}}}
     </style></head><body><main><header><b>AUTOVEST　／　毎日の模擬運用</b><span>更新 {at:%Y-%m-%d %H:%M}　日本時間</span></header>
+    <p><a href="dashboard.html">ダッシュボードで銘柄別の議論・模擬資産・利用枠を見る</a></p>
     <aside><p>{day}　研究専用・実際の発注なし</p><h1>{title}</h1>{order_text}
     <div class="scores">{scores}</div><small>決済済みの損益 {money(realized, True)}　／　決済 {len(settled)}件（{wins}勝 {losses}敗）　／　最大下落率 {drawdown:.2%}</small></aside>
     <section><h2>{esc(status)}</h2><p>{esc(account["event"])}{transactions(account)}</p>{notice}

@@ -1,0 +1,252 @@
+"use strict";
+(() => {
+const data=JSON.parse(document.getElementById("records").textContent);
+const app=document.getElementById("app"), days=data.days, rules=data.rules;
+const symbol={
+  grid:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  users:"M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12.5 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M16 3a4 4 0 0 1 0 8m1 3a5 5 0 0 1 5 5v2",
+  chart:"M3 3v17h18M7 14l4-4 3 2 6-7m-5 0h5v5",
+  gauge:"M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
+  coin:"M3 6a9 3.5 0 1 0 18 0A9 3.5 0 1 0 3 6M3 6v12a9 3.5 0 0 0 18 0V6M3 12a9 3.5 0 0 0 18 0",
+  clock:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2",
+  left:"m15 6-6 6 6 6",right:"m9 6 6 6-6 6",down:"m6 9 6 6 6-6",
+  date:"M4 5h16v16H4z M4 10h16M8 3v4m8-4v4",
+  refresh:"M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5M4 14a8 8 0 0 0 14 4l3-3m0 5v-5h-5",
+  wallet:"M20 8V5H6a3 3 0 0 0 0 6h15v10H6a3 3 0 0 1-3-3V8m18 6h-6v4h6",
+  pulse:"M2 12h5l3-8 4 16 3-8h5",
+  up:"M3 18 10 11l4 4 7-9m-7 0h7v7",fall:"m3 6 7 7 4-4 7 9m-7 0h7v-7",
+  shield:"m12 2 8 3v7c0 4-3 7-8 10-5-3-8-6-8-10V5z M8 12l3 3 5-6",
+  chat:"M21 11a9 8 0 0 1-9 8H8l-5 3 1-6a9 8 0 1 1 17-5ZM8 10h8M8 14h5",
+  reply:"M8 4 2 10l6 6v-4h4c4 0 7 2 9 6 0-8-3-12-13-12Z",
+  alert:"M12 3 2 21h20L12 3Zm0 7v4m0 3v.1",info:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 16v-5m0-3v-.3",
+  check:"m4 13 5 5L20 6",paper:"M5 3h10l4 4v14H5zM9 11h6m-6 4h6M14 3v5h5",
+  pause:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9v6m6-6v6",
+  play:"m6 4 13 8-13 8Z",box:"M3 7h18v13H3zM8 7V4h8v3M3 12h18m-11 0v2h4v-2"
+};
+function icon(key){return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="'+symbol[key]+'"/></svg>'}
+const esc=x=>String(x??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clean=s=>String(s).normalize("NFKC");
+const fmt=n=>Number(n).toLocaleString("ja-JP",{maximumFractionDigits:2});
+const yen=n=>(n<0?"−":"")+"¥"+fmt(Math.abs(n));
+const delta=n=>(n>0?"+":"")+yen(n);
+const signed=n=>n===0?"":n>0?"pos":"neg";
+const date=d=>d?d.slice(0,10).replaceAll("-","/"):"—";
+const md=d=>date(d).slice(5);
+const stamp=s=>s?date(s)+" "+s.slice(11,16):"—";
+const sum=(list,key)=>list.reduce((s,r)=>s+(r[key]??0),0);
+const label=(s,t="")=>'<span class="badge '+t+'">'+esc(s)+'</span>';
+const nav=[["grid","ダッシュボード"],["users","AIチームの議論"],["chart","資産・取引履歴"],["gauge","AI利用状況"]];
+const roles={single:"単独AI",trend:"トレンド",breakout:"高値突破",fundamental:"業績・財務",news:"ニュース・開示",rebound:"逆張り",bull:"強気役",bear:"弱気役",reply:"強気役の再応答",risk:"リスク担当",lead:"統括AI"};
+let page=0, index=days.length-1, tab=0, ticker=null;
+const now=()=>days[index];
+const pending=()=>index===days.length-1?data.pending:null;
+const account=()=>pending()?.[1]??now()?.account??{cash:rules.capital,equity:rules.capital};
+const orders=o=>o?esc(clean(o.name))+"　"+rules.shares+"株":"なし";
+const empty=s=>'<div class="blank">'+icon("info")+esc(s)+'</div>';
+function head(title,sub=""){return '<div class="sectionHead"><h2>'+title+'</h2>'+sub+'</div>'}
+function button(key,title,disabled=false){return '<button class="square" data-act="'+key+'" title="'+title+'" aria-label="'+title+'" '+(disabled?'disabled':'')+'>'+icon(key)+'</button>'}
+function linked(k){return k&&k!=="留保"?clean(now().firms[k]?.name||"不明"):"見送り"}
+function usage(){
+ const u=data.usage;
+ const w=u?.windows.find(v=>v.minutes===10080)||u?.windows[0];
+ const expired=w?.reset&&Date.now()>=Date.parse(w.reset);
+ const old=u?.cached||Date.now()-Date.parse(u?.at)>12*3600000;
+ const name=w?.minutes===10080?"週間利用枠":w?fmt(w.minutes/60)+"時間枠":"利用枠";
+ return {u,w,expired,old,name,left:!w||expired?null:Math.round((100-w.used)*100)/100};
+}
+function shell(){
+ const last=days.at(-1);
+ const options=days.map((d,i)=>'<option value="'+i+'" '+(i===index?'selected':'')+'>'+date(d.date)+'</option>').reverse().join("");
+ return `<aside><div class="logo"><svg viewBox="0 0 36 34" aria-hidden="true"><path fill="#5ee8cb" d="M1 29 16 3h6L7 29zm11 0 12-20 4 7-8 13zM23 29l6-10 6 10Z"/></svg>AUTOVEST</div>
+ <div class="navLabel">ワークスペース</div><nav>${nav.map(([ic,n],i)=>`<button class="${page===i?"active":""}" data-nav="${i}" aria-current="${page===i?'page':'false'}">${icon(ic)}<span>${n}</span></button>`).join("")}</nav>
+ <div class="sidefoot"><div class="schedule"><div>${icon('clock')} 自動更新予定</div><p>日足の照合 <b>17:10</b></p><p>翌日の判定 <b>20:45</b></p><small>未処理分　01:10・07:40</small></div>
+ <a href="latest.html">${icon('paper')} 簡易レポート ${icon('right')}</a></div></aside>
+ <main><header><div><div class="over">日本株AI投資チーム <span>模擬運用</span></div><h1>${nav[page][1]}</h1></div>
+ <div class="tools"><div class="calendar">${button("left","前の記録",index<1)}<label>${icon("date")}<select aria-label="資料日" id="day" ${last?'':'disabled'}>${options||'<option>記録なし</option>'}</select>${icon("down")}</label>${button("right","次の記録",index>=days.length-1)}</div>${button("refresh","保存済みの画面を再読み込み")}</div></header>
+ <div class="fresh"><span>${icon("clock")} 最終更新　${stamp(data.generated)} JST</span><span>実口座未接続 ・ 発注なし</span></div>
+ <div id="screen"></div><footer>研究用の模擬記録　／　表示時刻は日本時間　／　${now()?.stopped?"通常候補は停止中。研究候補のみを表示　／　":""}${esc(data.status)}</footer></main>`;
+}
+function kpi(i,name,value,note,action=""){
+ return `<button class="tile box" data-nav="${action||2}"><span class="tileHead">${icon(i)}${name}${icon("right")}</span><strong>${value}</strong><span class="note">${note}</span></button>`;
+}
+function metrics(){
+ const a=account(), change=a.equity-rules.capital, r=now(), n=r?.calls??0;
+ const {left,name,old,u,expired}=usage();
+ return `<div class="metrics">
+ ${kpi("wallet","模擬資産総額",yen(a.equity),'元手比　<b class="'+signed(change)+'">'+delta(change)+'（'+(change/rules.capital*100).toFixed(2)+'%）</b>')}
+ ${kpi("coin","現金残高",yen(a.cash),'保有銘柄　<b>'+(a.active?orders(a.active):"0 銘柄")+'</b>')}
+ ${kpi("pulse","当日のAI依頼",n+'<em> / '+rules.calls+' 回</em>', '<span class="parts">'+Array.from({length:rules.calls},(_,i)=>'<i class="'+(i<n?'on':'')+'"></i>').join('')+'</span>',3)}
+ ${kpi("gauge","Codex "+name+"の残り",left===null?'—':left+'<em> %</em>',(old?'前回値　':'')+(expired?'再取得待ち':'追加クレジット　<b>'+esc(u?.balance??"未取得")+'</b>'),3)}
+ </div>`;
+}
+function alertBox(){
+ const warn=index===days.length-1&&/要確認|未着/.test(data.status);
+ const text=warn?data.status:pending()?pending()[0]+" の日足で仮計算中。銘柄別の議論は直近の確定分です。":now()?.mismatch?"帳簿と回答が一致しません。議論の表示を停止しました。":"";
+ return text?'<div class="warn">'+icon("alert")+esc(text)+'</div>':"";
+}
+function decision(){
+ const r=now(),cmp=r.review;
+ const ordersNow=r.order;
+ const skip=r.reason==="統括が見送り",headline=ordersNow?"模擬買い候補　"+orders(ordersNow):skip?"新規購入は見送り":r.reason;
+ let why="",focus=cmp?.single;
+ if(skip&&focus&&focus!=="留保"){
+    const f=r.firms[focus];
+    why="単独AIは"+linked(focus)+"を優先。リスク担当は「"+(f.observations[f.focus]??f.focus)+"」を確認点に挙げました。";
+ }else if(ordersNow){
+    why="仮指値 "+yen(ordersNow.limit)+"　初期損切り "+yen(ordersNow.stop)+"　追随幅 "+yen(ordersNow.width);
+ }else if(skip&&!cmp){why="照合済みの回答がないため、判断の内訳は表示できません。";}
+ else if(skip){why="単独AIと統括AIはともに優先候補を選びませんでした。"}
+ else{why="条件を満たす場合だけ、翌営業日に限り仮指値を設定します。";}
+ return `<section class="decision"><div class="decisionIcon">${icon(ordersNow?"check":"pause")}</div><div><div class="dateLabel">${date(r.next)} の判定</div><h2>${esc(headline)}</h2><p>${esc(why)}</p></div>
+ <button data-nav="1">議論を見る ${icon("right")}</button></section>`;
+}
+function focusFor(row){
+ const picks=[row.review?.lead,row.review?.single,...Object.keys(row.firms)];
+ return picks.find(k=>k&&Object.hasOwn(row.firms,k));
+}
+function listPanel(){
+ const r=now(), firms=Object.entries(r.firms);
+ return `<section class="box names">${head("候補銘柄",'<span class="count">'+firms.length+' 社</span>')}
+ <div class="subHead"><span>銘柄名・コード</span><span>統括の評価</span></div>
+ ${firms.map(([k,v])=>{
+  const pass=v.screen.status==="passed",active=k===ticker;
+  const tag=r.mismatch?"照合不可":v.assessment??"未評価";
+  return `<button class="stock ${active?'picked':''}" data-stock="${k}" aria-pressed="${active}">
+    <span><strong>${esc(clean(v.name))}</strong><small>${esc(v.code.slice(0,4))}<i></i><span class="${pass?'pos':''}">${esc(data.screens[v.screen.status])}</span></small></span>
+    ${label(tag,({"追跡":"green","慎重":"orange","判断保留":"slate"})[tag]||"")}${icon("right")}</button>`;
+ }).join("")||empty("候補はありません")}
+ <div class="hint">${icon("info")}<span>「追跡」は観察を続ける評価です。模擬買いは仮条件とリスク確認を通った優先銘柄だけが対象です。</span></div></section>`;
+}
+
+function detail(){
+ const r=now(), v=r.firms[ticker], review=r.review;
+ if(!v)return empty("この日に審査した銘柄はありません。");
+ const result=review?.rows[ticker];
+ const title='<div class="caseName"><span>'+esc(clean(v.name))+'</span><small>'+esc(v.code.slice(0,4))+'</small></div>';
+ const menu=["議論の流れ","専門5役","判断材料"];
+ const tabs=menu.map((n,i)=>`<button data-tab="${i}" aria-pressed="${i===tab}">${n}</button>`).join("");
+ const obs=v.observations??{};
+ const evidence=k=>!k||k==="留保"?"留保":k==="仮条件"?esc(data.screens[v.screen.status]):esc(obs[k]||k);
+ function line(role,ic,color,tag,body){
+  const time=review.logs.find(x=>x.name===role)?.finished;
+  return `<div class="step ${color}"><span class="face">${icon(ic)}</span>
+    <div><div class="by"><b>${roles[role]}</b>${label(tag,color)}<time>${time?esc(time.slice(11,19)):""}</time></div><p>${body}</p></div></div>`;
+ }
+ let body="";
+ if(tab===2){
+  body='<div class="facts"><p>決算予定　'+date(v.schedule)+'　'+label(data.screens[v.screen.status])+'</p>'+
+   Object.entries(obs).map(([k,t])=>'<div><b>'+esc(k)+'</b>'+esc(t)+'</div>').join("")+'</div>';
+ }else if(!result){
+  body=empty(r.mismatch?"回答と帳簿を照合できないため、議論の表示を停止しました。":"確定した回答はありません。"+r.reason);
+ }else if(tab===1){
+  for(const k of ["trend","breakout","rebound","fundamental","news"]){
+   const a=result["専門"][k];
+   body+=line(k,"paper",a?.見方==="支持材料"?"green":a?.見方==="懸念材料"?"orange":"slate",a?.見方??"対象外",
+    a?evidence(a.根拠):esc(review.gaps[ticker][k]||"個別回答なし"));
+  }
+ }else{
+  const bear=result.弱気, reply=result.再応答, risk=result.リスク, lead=result.統括;
+  body+=line("bull","up","green",result.強気==="留保"?"留保":"支持材料",evidence(result.強気));
+  if(bear) body+=line("bear","fall","red",bear.主な反証==="留保"?"留保":"主な反証",bear.主な反証==="留保"?"日足・決算とも反証の選択なし":evidence(bear.主な反証));
+  if(reply) body+=line("reply","reply","blue",reply.応答,"反証への応答　"+evidence(reply.応答対象)+"<br>追加根拠　"+(reply.追加根拠==="留保"?"なし":evidence(reply.追加根拠)));
+  if(!bear||!reply) body+=empty(bear?"この銘柄は再応答なし。":"この銘柄は反証・再応答なし。");
+  body+=line("risk","shield","orange",risk.確認,evidence(risk.注目));
+  body+=line("lead","users","violet",lead.評価,evidence(lead.根拠));
+ }
+ if(result){
+  body+='<div class="solo">比較用の単独AI　'+label(result.単独.評価)+'<p>'+evidence(result.単独.根拠)+'</p></div>'+
+   '<details><summary>銘柄別の回答記録を開く</summary><pre>'+esc(JSON.stringify(result,null,2))+'</pre></details>';
+ }
+ return `<section class="box discussion">${head("AIチームの議論",title)}
+ <div class="tabs">${tabs}</div><div class="stream">${body}</div>
+ <div class="hint">${icon("info")} 選択式の回答と該当する根拠を表示しています。時刻は役ごとの回答完了時刻です。</div></section>`;
+}
+function team(){
+ const r=now(), v=r.review;
+ return (page===1&&v?`<section class="box compare">
+ <div>単独AIの優先候補<b>${esc(linked(v.single))}</b></div><div>統括AIの優先候補<b>${esc(linked(v.lead))}</b></div>
+ <div>資料の締切<b>${stamp(v.cutoff)}</b></div><div>記録確定<b>${stamp(r.recorded)}</b></div></section>`:"")+
+ '<div class="team">'+listPanel()+detail()+'</div>';
+}
+function trend(records){
+ if(!records.length)return empty("確定した日次記録がありません。");
+ const values=records.map(d=>d.account.equity);
+ const top=Math.max(...values), base=Math.min(...values);
+ const points=values.map((v,i)=>[values.length===1?400:10+780*i/(values.length-1),top===base?66:120-105*(v-base)/(top-base)]);
+ const [x,y]=points.at(-1);
+ return `<div class="plot"><div>${yen(top)}${top!==base?" 〜 "+yen(base):""}</div>
+ <svg viewBox="0 0 800 136" role="img" aria-label="確定した模擬資産の推移">
+ <path d="M0 14h800M0 66h800M0 120h800" stroke="#dce5ed" stroke-dasharray="4 6"/>
+ ${points.length>1?'<polyline points="'+points.join(' ')+'" fill="none" stroke="#07867d" stroke-width="3"/>':''}
+ <circle cx="${x}" cy="${y}" r="7" fill="#07867d"/></svg>
+ <div>${date(records[0].date)} ${records.length===1?"　初日分のみ。2日目から推移を表示します。":" 〜 "+date(records.at(-1).date)}</div></div>`;
+}
+function assets(){
+ const records=days.slice(0,index+1), a=account();
+ const settled=records.filter(r=>r.account.pnl!=null).map(r=>r.account);
+ let peak=rules.capital, draw=0;
+ for(const {account:{equity}} of records){peak=Math.max(peak,equity);draw=Math.max(draw,1-equity/peak)}
+ function event(a){
+  let s=esc(a.event);
+  if(a.buy!=null)s+="　"+esc(clean(a.name))+"　"+rules.shares+"株　買値 "+yen(a.buy)+"　買付費 "+yen(a.buy_fee);
+  if(a.active)s+="　終値 "+yen(a.close)+"　評価損益 "+delta(a.equity-a.active.capital);
+  if(a.sell!=null)s+="　売値 "+yen(a.sell)+"　売却費 "+yen(a.sell_fee)+"　損益 "+delta(a.pnl);
+  return s;
+ }
+ return `<section class="box compare">
+ <div>模擬資産<b>${yen(a.equity)}</b></div><div>現金<b>${yen(a.cash)}</b></div>
+ <div>保有評価額<b>${yen(a.equity-a.cash)}</b></div><div>確定損益（${settled.length}件）<b>${delta(sum(settled,"pnl"))}</b></div></section>
+ <section class="box pad">${head("模擬資産の推移",label("最大下落率 "+(draw*100).toFixed(2)+"%"))}
+ ${trend(records)}<p>${pending()?"仮計算　":""}${event(a)}</p>
+ <small>資産推移・確定損益・最大下落率は選択日までの確定分です。初期資金 ${yen(rules.capital)}、1社${rules.shares}株。売買ごとに${rules.fee_bps/100}%を仮控除。税・配当・契約費は含みません。</small></section>
+ <section class="box pad">${head("日別の取引と翌営業日の判定",label(records.length+" 日"))}
+ ${records.reverse().map((r,i)=>`<button class="history" data-history="${index-i}"><b>${date(r.date)}</b><span>${event(r.account)}
+ <small>${md(r.next)}　${esc(r.reason)} ${r.order?orders(r.order)+"　指値 "+yen(r.order.limit):""}</small></span><b>${yen(r.account.equity)}</b>${icon("right")}</button>`).join("")}</section>`;
+}
+function cost(){
+ const {u,old}=usage(), r=now(), logs=r?.review?.logs??[];
+ return `<section class="box pad">${head("Codex アカウント全体",label(u?(old?"前回値":"取得時点")+"　"+stamp(u.at):"未取得",old?"orange":"slate"))}
+ <div class="quota">${u?.windows.map(w=>{
+ const expired=w.reset&&Date.now()>=Date.parse(w.reset);
+ return `<div>${w.minutes===10080?"週間":fmt(w.minutes/60)+"時間"}利用枠<b>${expired?"再取得待ち":"残り "+fmt(100-w.used)+"%"}</b>
+ <progress value="${expired?0:Number(w.used)}" max="100"></progress><small>${expired?"リセット時刻経過":fmt(w.used)+"% 使用済み"}　次回更新予定 ${stamp(w.reset)}</small></div>`;
+ }).join("")||empty("利用枠は未取得です。")}<div>追加クレジット<b>${esc(u?.balance??"未取得")}</b><small>取得時点の残高</small></div></div>
+ <small>開発や他の作業も含む共通枠です。日付を切り替えても最新の取得分を表示します。画面の再読み込みでは残量を再取得しません。</small></section>
+ <section class="box pad">${head("模擬運用でのAI利用",label(date(r?.date)))}
+ <div class="compare"><div>依頼回数<b>${r?.calls??0} / ${rules.calls} 回</b></div>
+ ${[["入力","input_tokens"],["うちキャッシュ","cached_input_tokens"],["出力","output_tokens"]].map(([k,f])=>'<div>'+k+'トークン<b>'+(logs.length?fmt(sum(logs,f)):"—")+'</b></div>').join("")}</div>
+ ${logs.length?`<div class="log"><div><b>担当</b><b>開始</b><b>所要秒</b><b>入力</b><b>出力</b></div>
+ ${logs.map(l=>`<div><span>${esc(roles[l.name])}</span><span>${esc(l.started.slice(11,19))}</span><span>${fmt(l.ms/1000)}</span><span>${fmt(l.input_tokens)}</span><span>${fmt(l.output_tokens)}</span></div>`).join("")}</div>`:empty("照合済みの利用記録はありません。")}
+ <small>指定モデル　${esc(rules.model)}（実行モデル名は未確認）。1回の依頼で複数社をまとめて扱います。トークン数から消費クレジットは推定していません。</small></section>`;
+}
+function render(){
+ const r=now();
+ if(!r?.firms[ticker])ticker=r?focusFor(r):null;
+ app.innerHTML=shell();
+ const noRecords=empty("確定した日次記録がありません。");
+ document.querySelector("#screen").innerHTML=alertBox()+(page===3?cost():!r&&!pending()?noRecords:page===2?assets():
+  (page===0?metrics()+(r?decision():""):"")+(r?team():noRecords));
+}
+app.addEventListener("click",e=>{
+ const el=e.target.closest("button");
+ if(!el)return;
+ const d=el.dataset;
+ if(d.act==="refresh")return location.reload();
+ if(d.nav!=null){page=+d.nav;tab=0}
+ else if(d.stock){ticker=d.stock}
+ else if(d.tab!=null){tab=+d.tab}
+ else{
+  if(d.history!=null){index=+d.history;page=0}
+  else index+=d.act==="left"?-1:1;
+  tab=0;ticker=null;
+ }
+ render();
+ if(d.nav!=null||d.history!=null)window.scrollTo(0,0);
+ if(d.stock&&matchMedia("(max-width:760px)").matches)document.querySelector(".discussion")?.scrollIntoView();
+ if(d.tab!=null||d.stock)document.querySelector(d.stock?'[data-stock][aria-pressed=true]':'[data-tab][aria-pressed=true]')?.focus({preventScroll:true});
+});
+app.addEventListener("change",e=>{
+ if(e.target.id==="day"){index=+e.target.value;ticker=null;tab=0;render()}
+});
+render();
+})();

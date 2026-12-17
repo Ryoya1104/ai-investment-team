@@ -6,7 +6,7 @@
 
 ## 今の段階
 
-[日次の模擬記録](docs/PAPER_CHECK.md)を開始しました。本人用の結果画面は `%LOCALAPPDATA%\Autovest\paper-light\latest.html` です。通常の候補作成が停止中でも、照合済みの研究対象を別に記録します。実口座への発注はありません。
+[日次の模擬記録](docs/PAPER_CHECK.md)を開始しました。本人用の [ダッシュボード](docs/PAPER_CHECK.md#本人用ダッシュボード) は `%LOCALAPPDATA%\Autovest\paper-light\dashboard.html` です。模擬資産と日別の取引、銘柄別の議論、依頼回数、Codexの利用枠と追加クレジットを確認できます。簡易版は同じ場所の `latest.html` です。通常の候補作成が停止中でも、照合済みの研究対象を別に記録します。実口座への発注はありません。
 
 研究中です。Windowsで実在の候補を使い、ChatGPTにサインインした公式Codex CLIで仮説を点検しています。一般ニュースの網羅、利益の改善、無人の売買は確認していません。発注機能はこの試験の対象外です。
 

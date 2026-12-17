@@ -20,7 +20,7 @@
 
 ### Windows での起動と確認
 
-既存の J-Quants Light 取得が正常に動く、東京時間の本人のログイン環境で使う。取得タスクは変更しない。ローカルの検証済みソースを `%LOCALAPPDATA%\Autovest\paper-runtime` に配置する。下の例では未使用の配置先を指定し、実行に必要な Python モジュールと登録用スクリプトだけをコピーする。初回の日付は、実際に記録を始める営業日に合わせる。保存先を変えずに開始日を変えてはいけない。
+既存の J-Quants Light 取得が正常に動く、東京時間の本人のログイン環境で使う。取得タスクは変更しない。ローカルの検証済みソースを `%LOCALAPPDATA%\Autovest\paper-runtime` に配置する。下の例では未使用の配置先を指定し、実行に必要な Python モジュール、画面用ファイルと登録用スクリプトだけをコピーする。初回の日付は、実際に記録を始める営業日に合わせる。保存先を変えずに開始日を変えてはいけない。
 
 ```powershell
 $first = '2026-12-17'
@@ -40,7 +40,8 @@ for module in list(sys.modules.values()):
         target = dest / path.relative_to(root)
         target.parent.mkdir(exist_ok=True, parents=True)
         shutil.copy2(path, target)
-shutil.copy2(root / "RegisterPaper.ps1", dest)
+for filename in ("RegisterPaper.ps1", "paper_dashboard.css", "paper_dashboard.js"):
+    shutil.copy2(root / filename, dest)
 '@ | & $python -E -s -B -X utf8 - $runtime
 if ($LASTEXITCODE) { throw 'Runtime copy failed' }
 & "$runtime\RegisterPaper.ps1" -PythonPath $pythonw -FirstDay $first
@@ -53,3 +54,19 @@ if ($LASTEXITCODE) { throw 'Runtime copy failed' }
 - 日次記録は同じ場所の `journal`、取引日表は `calendar`、固定資料・AIの記録は `sessions` に保存。初回の5役と議論・統括・単独比較を使い、選択順・別モデル・過去の再検査を行わない。発掘された先の候補に欠損があれば、その日は資料がそろうまで保留する。
 - 初回の失敗・中断で応答が不明な試行は再送しない。期限後の新規買いは見送る。過去の日足が欠けた場合や保有中の価格調整は保留し、後日の株価で代替しない。見送り、未約定、記録の欠落を区別する。
 - 通常の候補提示が停止した日の検証結果は、通常の運用が可能だった日数に含めない。実口座への移行は別途判断する。上限11回はプログラム上の依頼数。契約枠の消費は入力と回答等に応じて異なる。停止は `Disable-ScheduledTask -TaskName Autovest-Paper-Light`。取得タスクと保存記録は残る。
+
+## 本人用ダッシュボード
+
+模擬資産と日々の判断を一緒に見て、会社ごとの強気、弱気、再応答、リスク、統括を保存済みの事実で確認する。入力は日次帳簿、固定資料と当初の回答、公式CLIの利用枠。帳簿と当初の回答を照合し、再判定・再発注・新規AI依頼なしで表示する。営業日と銘柄の切替、単独と統括の違い、未実施の役、使用量、仮資金と実口座の区別、利用枠が未取得または古い場合、異常時の従来画面の継続を確認する。
+
+エクスプローラーに `%LOCALAPPDATA%\Autovest\paper-light\dashboard.html` を貼り付けて開く。画面右上の日付は分析資料の営業日。選択した日の翌営業日の判定を表示する。夜の確定前は日足の仮計算に印を付ける。日別の履歴から各日の議論に戻れる。簡易版は `latest.html`。どちらも本人用の記録を含むためローカルでのみ扱う。
+
+定期タスクが画面を生成する。開いたままなら再読み込みする。最新の利用枠だけを再照会して表示を作り直す場合は次を実行する。株価の取得・判定・モデル呼び出しは行わない。
+
+```powershell
+& $python -E -s -B -X utf8 "$runtime\paper_daily.py" --start $first --dashboard
+```
+
+Codexの利用枠と追加クレジットはアカウント全体の取得時点の値。利用枠の照会に失敗すると前回値または未取得を示し、リセットを過ぎた使用率は隠す。日別のAI利用欄は本人用の模擬帳簿だけを集計する。入力にはキャッシュ済みの分を含む。
+
+確認時は `python -m unittest tests.test_paper_dashboard -v` を実行し、ブラウザで表示幅を変え、候補とタブを切り替える。同日の再生成前後で帳簿、当初の資料・回答、依頼数が変わらないことを確認する。
