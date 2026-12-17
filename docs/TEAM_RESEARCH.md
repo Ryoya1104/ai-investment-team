@@ -883,3 +883,15 @@ python team_reply_review.py --from-month $fromMonth --as-of $asOf --folder $mont
 ### 実測の候補の支えと弱点を一緒に追う
 
 実測用の `team_deliberation_live_view.py` には「反論のその後」があります。担当が別の指標で影響を限定したとき、当初の弱点と支えが両方残っているか、各営業日までの確認状況を表示します。期限前・日足未受信・観測不足・決算の再確認を区別します。後から取得した資料を表示するときも当時の判断は変えず、保存先には別名を指定します。
+
+### 指摘だけが変わる場合と支えだけが変わる場合を区別する
+
+```powershell
+python team_reply_conditions.py --input $inputFile --folder $run --limit 0 --inspect
+python team_reply_conditions.py --input $inputFile --folder $run --limit 16 --codex $cli
+python team_reply_conditions.py --input $inputFile --folder $run --limit 0
+```
+
+実測の全論点を使う統括の照合後の追加研究です。先に対象数と必要な上限を確認します。0件なら新規の依頼は不要です。強気側が別の日足の観測を理由に懸念の影響は限定的とした場合だけを対象にします。元の弱点、挙げた支えの出典をそれぞれ選び、今後の組が異なる4つの仮定を評価します。両者が互いに確かめたい点を挙げ、相手の質問の有無で答えを比べます。
+
+全ての仮定が実現可能だという前提は置きません。重みが変わった理由の断定や値動きの予測には使えません。選択肢を逆にした確認は別の銘柄として数えません。第4版を補足として照合した場合は元の入力と `--revised` を併用します。
