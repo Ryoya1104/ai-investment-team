@@ -1477,3 +1477,19 @@ python team_debate_view.py --input $inputFile --folder $run --out "$folder/debat
 ```
 
 初回と第4版が異なる場合は、元の再検査と同じ `--revised $revisedFile --supplement` を指定します。冒頭は当初の判断、会社ごとの問いと答えは別に実施した検査です。「仮定での結果」は片方の資料しかない場合の例です。「実際の値動き」には日足が届いた時点の比較だけを記します。5役の評価や資金、決算まで見るときは `team_daily_review.py` を併用します。
+
+### 登録後の相互質問をまとめて点検・実行する
+
+同じ実測1日の相互質問と補足に使う入口です。先に初回、対照、全論点の登録を済ませます。第4版を使い、古い登録日の第4版を検査する場合は元と同じ `--revised $revisedFile --supplement` を付けます。過去の月初の試行は対象外です。
+
+```powershell
+python team_debate_run.py --input $inputFile --folder $run --limit 0
+# 今回追加してよい依頼数を明示するときだけ。下記は最大32回での例
+python team_debate_run.py --input $inputFile --folder $run --limit 32 --codex $cli
+python team_debate_run.py --input $inputFile --folder $run --limit 0
+python team_debate_view.py --input $inputFile --folder $run --out "$folder/short-review.html"
+```
+
+上限0では登録の資料を読み取り、新規の依頼と保存はしません。`prepare` は当初の証拠や当日の材料の照合記録を準備する前、続く段階は相互質問、当日の補足、問いが重なった会社で片方の観測だけを確認する検査です。上限は順に12回、12回、8回。対象外の段階は依頼しません。会社数とモデルへの依頼数は異なります。
+
+小さい上限でも一度の実行で指定した数まで進められます。上限で停止した場合は同じ入力・保存先を指定すると続きから進みます。開始済みで応答が不明なときは再送しません。使用枠の残量はこのコマンドでは判断できません。登録後の検査で初回の記録や優先を変更しません。定期実行は設定しません。
