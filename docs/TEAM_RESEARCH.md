@@ -791,3 +791,12 @@ python team_deliberation_forward.py --input $source --folder $personal --revised
 初回から第4版を使い、初回を登録し、追加の対話と統括の検討を終えた後だけ別枠で事前登録します。追加試行の依頼は行わず、保存した質問と応答から再検証します。期限は初回と同じ翌営業日9時（日本時間）より前です。2回目以降の登録操作も、記録済みなら比較にとどめます。期限を過ぎても登録済みの記録は照合可能です。
 
 当初と違う版で再検査した場合は、事前登録済みとしては扱いません。補足は元の対応と記録の照合のみで、事前登録の作成や更新を行いません。
+
+### 実測での全論点と価格
+
+```powershell
+python team_deliberation_prices.py --input $source --folder $personal
+python team_deliberation_prices.py --input $source --folder $personal --revised $version4 --supplement
+```
+
+初回の資料・登録・会社の対応・既存の比較結果を照合し、価格のある期間だけ追加の判断を計算します。補足を明示すると事前登録済みと分けた参考照合です。第4版へ差し替えた比較では、元の登録の統括と第4版の統括を別々に表示します。主な評価期間は5営業日。初回の単独と統括はそれぞれの「追跡」を等分して比べます。優先を変えず、売買や資金配分に使いません。
