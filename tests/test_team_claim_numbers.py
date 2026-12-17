@@ -101,7 +101,9 @@ class ClaimNumberTests(unittest.TestCase):
             for n in markets:
                 observe(reg, n, markets[n])
             return reg, timeline
-        with (patch.object(study.forward, "initial", return_value=reg["initial"]) as initial,
+        with (patch.object(study, "root_dir", return_value=None),
+              patch.object(study.forward, "ledger_path", return_value=None),
+              patch.object(study.forward, "initial", return_value=reg["initial"]) as initial,
               patch.object(study.prices, "evaluate", side_effect=replay),
               patch.object(study, "original_market", return_value=original), redirect_stdout(StringIO()) as out):
             self.assertEqual(study.main(["--input", "day", "--folder", "trial"]), 0)
