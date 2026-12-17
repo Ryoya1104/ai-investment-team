@@ -744,3 +744,12 @@ python team_deliberation.py --folder $out --input $inputPath --revised $revised 
 月初の決算込みの対話は全対象日を確定した後に使います。第4版の再検査だけが先に済んだ場合、追加討論のために最大5回を使います。当初と同じ設定の公式CLIを使い、各回に上限を設けます。追加日数や会社数は入力に依存します。最後は同じ資料で `--limit 0` だけにして再照合します。エラー・欠落はその日で止めます。
 
 資料・評価・根拠は同じ会社記号で比較します。質問と対話の差は通常順と同文の反復、逆順の3組です。どちらかが揺れた場合は「安定した変化」に含めません。当初の回答を含む3組の独立した標本としては数えません。対話を加える対象が1件もなければ同文の繰り返しと時点を分ける説明だけを検査します。
+
+#### 全論点の再検査を読む
+
+```powershell
+python team_deliberation_view.py --folder $out --input $inputPath --revised $revised --out "$private/deliberation.html"
+python team_deliberation_view.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --snapshot $snapshot --archive $archive --out "$private/monthly-deliberation.html"
+```
+
+第4版が当初の入力なら `--revised` は不要です。追加の実行はせず、質問、選択肢、各役の記録がそろっていることを先に確かめます。表の変動は同じ会社での比較です。追加の対話のある会社と、同じ日にほかの会社だけで対話があった場合を分けます。追加の質問とその答え、判定を変えなかった論点も表示します。当初の主な反証・再応答は最初の統括にも含まれており、この表示で「質問のみ」という場合は、追加分に限って質問だけを見せています。
