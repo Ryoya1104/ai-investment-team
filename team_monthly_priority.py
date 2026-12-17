@@ -76,7 +76,7 @@ def subject(group, new, packet):
     return dict(cases=cases, prior=without_risk(group["team"]), topics=group["topics"], rounds=group["rounds"])
 
 
-def prepare(args):
+def prepare(args, *, observe=None):
     bundle = dates.inputs(args)
     folder, _, inputs, enriched, spec = bundle
     reference = filing.Reference(folder, inputs, args.prior, enriched)
@@ -101,6 +101,8 @@ def prepare(args):
                     calendar=digest(verified), subjects=digest(data), initial=old["initial"],
                     models=list(debate.MODELS), instructions=digest(GUIDE), orders=False, changes_priority=False)
         samples[day] = plan, data
+    if observe:
+        observe(first, extra)
     root = folder/dates.NAME/"priority"/anchor
     return root, samples, settings, verified, inputs[0], market
 
