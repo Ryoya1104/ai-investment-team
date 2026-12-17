@@ -58,7 +58,8 @@ class TestFollow(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             folder, shared = Path(tmp)/"study", Path(tmp)/"shared"
             args = SimpleNamespace(folder=folder, archive=shared, snapshot=date(2026, 4, 8))
-            with patch.object(follow.optional, "inputs", return_value=(folder, packets, {}, source)), \
+            with patch("light_windows.root_dir", return_value=Path(tmp)/"daily"), \
+                    patch.object(follow.optional, "inputs", return_value=(folder, packets, {}, source)), \
                     patch.object(follow.optional, "verify", return_value=answers), \
                     patch.object(follow.trial.filing, "load", return_value=("ref", "base")), \
                     patch.object(follow.claims, "evaluate", return_value=(trace, quality)), \
