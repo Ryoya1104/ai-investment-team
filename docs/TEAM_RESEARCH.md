@@ -994,3 +994,15 @@ python team_daily_review.py --input $inputFile --folder $run --support --out $ne
 強気側の再選択は全論点に対するものです。元の最初の主張や、寄り付き前に決定した優先とは別に確認します。日足は候補日基準で調整した値です。機械的に重複する回答を除くこと自体は業績や価格予測の検証になりません。
 
 強気の4試行を確認し、弱気役の応答だけが取得できなかった日は `team_support_trial.py --limit 0` が `partial` と表示します。確認できた強気側を集計し、弱気側の比較はその日ごと保留します。終了コードは1です。HTMLでも該当論点を保留と明記します。時間表示には当日の予定を全て終えた日だけを使います。この扱いは未実施や記録の不一致には使いません。
+
+### 根拠を選び直した後で統括の見解を聞く
+
+```powershell
+python team_support_lead.py --input $inputFile --folder $run --inspect --limit 0
+python team_support_lead.py --input $inputFile --folder $run --codex $cli --limit $cap
+python team_support_lead.py --input $inputFile --folder $run --limit 0
+```
+
+月初・補足の入力は `team_support_trial.py` と同じ方法です。上限は事前表示の範囲内にします。元の全論点の統括を3回分再利用します。元に重複があり、選び直した強気の応答と弱気の再判定を確認できた会社だけを調べます。両役の組み合わせまで同じなら1社3回、異なる場合は6回が上限です。弱気を確認できず対象から外した日はその論点数を明示します。
+
+同じ会社内の重複をまとめて差し替え、その他の会社の資料はそのままにして全社を再比較します。元の質問の段階から判断が揺れたケース、修正後も揺れたケース、差し替えた内容の違いで割れたケースを先に区別します。会社ごとの評価と根拠、候補全体での優先を別々に照合します。元の判断は保存されたままです。
