@@ -7,6 +7,7 @@ from html import escape as esc
 from pathlib import Path
 
 from swing.forward import digest, JST
+import team_budget_review as money
 import team_calendar_review as calendar
 import team_dashboard as dash
 import team_deliberation_live_view as live
@@ -22,7 +23,9 @@ import team_session
 import team_support_view as support_view
 
 
-def screen(case, row, detail):
+def screen(case, row, detail, measure=None):
+    if case["gate"] == "outside_budget" and measure is not None:
+        return "仮条件　" + esc(money.LABELS[measure["reason"]])
     block = dash.exclusion(case, row)
     if block == "リスク担当が要確認":
         return "リスク担当　" + esc(dash.risk_reason(case, row, detail))
@@ -197,7 +200,8 @@ def dossier(label, title, bundle, case, decisions, fact, later, tests, detail, s
     {followup(reply, later, label, detail)}{support}</article>"""
 
 
-def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, support=None, schedules=None):
+def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, support=None,
+           schedules=None, amounts=None):
     check(bundle, raw, plan, cases, first, facts, later)
     data, reg, record, _, _ = bundle
     base = reg["initial"]
@@ -223,6 +227,8 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
     summary, articles = [], []
     if schedules is not None and set(schedules) != set(rows):
         raise ValueError("予定との照合に不足があります")
+    if amounts is not None and (schedules is None or set(amounts) != set(rows)):
+        raise ValueError("仮資金の照合に不足があります")
     for label, row in rows.items():
         schedule = ""
         if schedules is not None:
@@ -236,7 +242,12 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
         case = cases[label]
         answer = first["comparison"]["rows"][label]
         lead = answer["統括"]
-        note = screen(case, answer, facts[label])
+        measure = None
+        if amounts is not None:
+            measure = amounts[label]
+            money.verify(measure, base["rows"][label]["code"], reg["date"], row["research"]["screen"])
+            schedule += money.render(measure)
+        note = screen(case, answer, facts[label], measure)
         summary.append([f'<a href="#{label}">{title}</a>', esc(answer["単独"]["評価"]),
                         esc(lead["評価"]), evidence(case, lead["根拠"]), note])
         articles.append(dossier(label, title, bundle, case, answer, facts[label], later[label],
@@ -291,7 +302,8 @@ def build(args, clock):
     extra = questions(bundle, markets, args) if args.reasons else None
     support = support_view.daily(args, bundle) if args.support or getattr(args, "support_lead", False) else None
     schedules = calendar.inspect(root, raw)
-    return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support, schedules)
+    amounts = money.live(root, raw, schedules)
+    return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support, schedules, amounts)
 
 
 def main(argv=None):
