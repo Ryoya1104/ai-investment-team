@@ -86,7 +86,7 @@ def subject(material, record, stored, logs):
     return data
 
 
-def prepare(args):
+def prepare(args, *, observe=None):
     logs = {}
 
     def remember(records):
@@ -95,6 +95,8 @@ def prepare(args):
 
     root, settings, packets, reports, prior = audit.inspect(args, observe=remember)
     team_session.fixed(root/"support-check", prior["date"], prior, False)
+    if observe is not None:
+        observe(packets, reports)
     samples = {}
     for day, (base, material) in packets.items():
         result = reports[day]
