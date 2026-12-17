@@ -818,3 +818,12 @@ python team_deliberation_cross.py --from-month $fromMonth --as-of $asOf --folder
 ```
 
 上の全論点の比較を完了してから実行します。必要があれば実測で `--revised` に同時点の第4版を指定できます。上の検査の質問・応答を照合し、同じ資料・順序・選択肢で統括に注意書きを加えない場合と比べます。対象日の通常順初回、同文と逆順で各2件の日ごと最大6件。全ての論点への対話がなければ追加の依頼はありません。照合は上限0。新規の場合だけ `--inspect` の代わりに `--limit` と `--codex` で確認した件数の範囲と公式CLIを指定します。回答を優先や登録に反映しません。
+
+### 統括が読んだ説明と応答を分ける
+
+```powershell
+python team_deliberation_matrix.py --input $source --folder $personal --save
+python team_deliberation_matrix.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --snapshot $snapshot --archive $archive --save
+```
+
+追加の説明があるとき、ないとき両方について、質問だけを追加した場合と応答まで見せた場合を比べます。質問・資料の受け渡しが同じであることを再検査します。処理はモデルを呼び出しません。記録との照合だけなら `--save` を外します。各会社に当初の評価、説明、質問のみ、応答ありの変動を記録。通常順、同文と逆順での再現と、注意書きにかかわらず追跡の有無が変化したかを分けて数えます。
