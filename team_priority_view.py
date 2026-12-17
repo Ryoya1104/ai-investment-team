@@ -13,6 +13,8 @@ from swing.forward import digest
 import team_budget_review as money
 from team_elements import evidence, table
 import team_exchange as ex
+import team_exit_review as exits
+import team_priority_exits as simulations
 from team_history_view import anchor, company
 from team_inputs import private_folder
 from team_monthly_cash_view import percent, yen
@@ -134,7 +136,7 @@ def review(case, prior, risk):
     return (f'{esc(risk["確認"])}<small>{text}</small>', focus+(" ／ "+esc(reply) if reply else ""))
 
 
-def card(day, row, checks, result, data, amounts, batch, independent=None):
+def card(day, row, checks, result, data, amounts, batch, independent=None, exit_block=""):
     header, notes = [], []
     reviewed = []
     if independent is not None and set(independent) != set(row["passed"]):
@@ -181,7 +183,7 @@ def card(day, row, checks, result, data, amounts, batch, independent=None):
     <details><summary>単独・統括と、質問と応答を比較した各回の優先</summary>
     {table(["条件", "優先", "仮の損益", "仮残高"], focus)}</details>
     {('<details><summary>仮の購入金額と想定損失</summary>'+"".join(notes)+'</details>') if notes else ""}
-    {"".join(reviewed)}</article>"""
+    {exit_block}{"".join(reviewed)}</article>"""
 
 
 def other_runs(report):
@@ -200,7 +202,7 @@ def other_runs(report):
     return "".join(body)+table(["費用の仮定", "単独の優先", "統括の優先", "応答ありの優先"], rows)
 
 
-def render(report, bundle, decisions, amounts, independent=None):
+def render(report, bundle, decisions, amounts, independent=None, closing=None):
     _, samples, _, verified, source, _ = bundle
     days = sorted(samples)
     if independent is not None and sorted(independent) != days:
@@ -212,6 +214,7 @@ def render(report, bundle, decisions, amounts, independent=None):
             or any(date.fromisoformat(d).isoformat() != d for d in days) or report["primary"] != score.old_cash.PRIMARY
             or set(amounts) != {(d, lab) for d in days for lab in verified["daily"][d]}):
         raise ValueError("当初の判断と金額の照合が必要です")
+    scenarios = exits.overview(closing, report)
     records = report["results"]["full"]
     primary = report["primary"]
     batch = records["runs"][primary]
@@ -240,7 +243,8 @@ def render(report, bundle, decisions, amounts, independent=None):
         counts["difference"] += row["groups"]["questions"] != row["groups"]["dialogue"]
         rows.append(decision_line(d, row, checks, batch))
         more = independent[d] if independent is not None else None
-        details.append(card(d, row, checks, result, data, amounts, batch, more))
+        assumptions = exits.blocks(d, row, checks, closing, bundle[-1])
+        details.append(card(d, row, checks, result, data, amounts, batch, more, assumptions))
     worst = min((d for d in days if lead["history"][d]["legs"]),
                 key=lambda d: D(lead["history"][d]["net"]), default=None)
     loss = ""
@@ -262,6 +266,7 @@ def render(report, bundle, decisions, amounts, independent=None):
     <main id="top"><header><div class="brand"><span class="mark"></span>AUTOVEST</div>
     <small>事後検証　／　日本株　／　発注なし</small></header>
     <nav><a href="#balance">仮の残高</a><a href="#months">各月の候補</a>
+    {'<a href="#exits">売り方の比較</a>' if scenarios else ""}
     <a href="#comparison">追跡との違い</a><a href="#about">試算の前提</a></nav>
     <section class="hero"><div class="kicker">{days[0][:7]} 〜 {days[-1][:7]}　／　月初 {len(days)}回</div>
     <h1>統括が優先した1社に仮配分した結果</h1>
@@ -271,7 +276,7 @@ def render(report, bundle, decisions, amounts, independent=None):
     <div><span>最終残高</span><b>{yen(lead["end"])}</b></div>
     <div><span>収益率</span><b>{percent(lead["net_pct"])}</b></div>
     <div><span>配分した{lead["active"]}回</span><b>{wins(lead["monthly"])}</b></div></div></section>
-    <aside class="notice">{loss}損切りは最初の候補検査だけで使用。保有中に損切りを実行した結果ではありません。
+    <aside class="notice">{loss}冒頭の主比較では損切りは最初の候補検査だけで使用。保有中に損切りを実行した結果ではありません。
     決算予定を後から復元した試算で、実際の売買や当時の実測とは区別しています。</aside>
     <section class="box" id="balance"><h2>どこで候補が減ったか</h2>
     <div class="grid"><div class="pane"><h3>延べ{counts["companies"]}社のうち仮条件内は{counts["passed"]}社</h3>
@@ -286,7 +291,7 @@ def render(report, bundle, decisions, amounts, independent=None):
     <small>各月の保有期間終了時点の残高。最大下落率は仮の日次残高のピークからの最大の落ち込みです。</small>
     <details><summary>条件をそろえた月だけの比較と、費用を変えた結果</summary>
     {other_runs(report)}</details></section>
-    {risks.overview(independent)}
+    {scenarios}{risks.overview(independent)}
     <section class="box" id="months"><h2>月初ごとの判断</h2>
     <p>日付を選ぶと、その月の全候補の仮条件・指摘・値動きに移ります。「—」は仮の配分なし。</p>
     {table(["候補日", "通過社数", "統括の選択肢", "単独の優先", "単独の損益", "統括の優先", "統括の損益"], rows)}</section>
@@ -302,7 +307,7 @@ def render(report, bundle, decisions, amounts, independent=None):
     <ul><li>候補日の前日までに公表された決算予定を後日取得。公表時刻の分からない当日分は除外し、訂正の影響は残ります。
     当初の専門5役・強気・弱気・応答を固定し、仮条件に応じて単独・リスク・統括を再検査しました。</li>
     <li>各月の仮残高の半額が1社の枠。終値と翌始値で100株と費用を確認。枠超過時の補充なし。
-    片道0.05%を仮定。配当、税、実際の手数料、保有中の損切りは含みません。1円単位の表示には丸めの差があります。</li>
+    主比較は保有中の損切りなし。片道0.05%を仮定し、配当、税、実際の手数料は含みません。1円単位の表示には丸めの差があります。</li>
     <li>比較用ETF（1306）は同じ期間、同じ金額と費用率での理論値。月ごとの勝敗は配分のあった月だけです。
     収益率は30万円を基準とし、年率換算していません。結果は運用条件に反映されません。</li></ul></section>
     {"".join(details)}<footer><span>本人用の研究資料　／　発注なし</span>
@@ -312,6 +317,7 @@ def render(report, bundle, decisions, amounts, independent=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     score.trial.dates.filings.add_options(parser)
+    parser.add_argument("--exit-review", action="store_true")
     parser.add_argument("--risk-review", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -321,7 +327,8 @@ def main(argv=None):
     report, bundle, decisions = score.evaluate(args)
     values = money.monthly(*bundle[3:])
     independent = risks.monthly(bundle, decisions) if args.risk_review else None
-    page = render(report, bundle, decisions, values, independent)
+    closing = simulations.from_priority(report, bundle)[0] if args.exit_review else None
+    page = render(report, bundle, decisions, values, independent, closing)
     with args.out.open("x", encoding="utf-8") as output:
         output.write(page)
     print("月初の優先と仮の配分を保存。モデルへの新規依頼なし")
