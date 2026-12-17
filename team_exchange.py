@@ -265,7 +265,7 @@ def risk_review(cases, debate, call, *, reverse=False):
                  "注目に選ぶ。仮条件と資料に懸念が残らず研究上観察できる場合のみ追跡可。", data, choices, reverse=reverse)
 
 
-def appraisal(cases, call, team=None, *, reverse=False):
+def appraisal(cases, call, team=None, *, reverse=False, guidance=""):
     options, data, priorities = {}, {}, []
     for label, case in cases.items():
         if team is not None and label not in team:
@@ -284,7 +284,7 @@ def appraisal(cases, call, team=None, *, reverse=False):
     answers = batch(call, "single" if team is None else "lead", title +
                     "仮条件と別に各社の見方を記録。追跡・慎重の各評価なら対応する根拠候補から一つ、"
                     "判断保留なら任意の根拠か留保。優先は候補中で評価が追跡の1社、または留保。"
-                    "条件外の会社を優先に選ばない。", data, options, priorities, reverse=reverse)
+                    "条件外の会社を優先に選ばない。" + guidance, data, options, priorities, reverse=reverse)
     choice = answers.pop("優先", None)
     valid = {label: a for label, a in answers.items() if a["根拠"] in decision_basis(cases[label], a["評価"])}
     if len(valid) != len(cases) or (choice != SKIP and valid.get(choice, {}).get("評価") != APPRAISE[0]):
