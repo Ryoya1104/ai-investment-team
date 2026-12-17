@@ -852,3 +852,12 @@ python team_deliberation_matrix_view.py --from-month $fromMonth --as-of $asOf --
 ```
 
 この追加比較は事前登録や仮配分を更新しません。実測で同時点の第4版を後から比較した場合は元の検査と同じ `--revised` を指定します。各論点のやり取りと統括の通常順・同文・逆順の根拠を並べます。全ての会社に当初の指摘を残し、会社が同じ判断だった場合も根拠が変わる場合を表示します。
+
+### 説明と応答で変わった価格と仮配分を月別に照合
+
+```powershell
+python team_deliberation_effects_view.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --snapshot $snapshot --archive $archive --out $personalPage
+```
+
+全ての質問を追加した条件を基準に、実際の問答を加えた差を通常順、同文の反復、評価と根拠の逆順で比較します。注意書きを加えない場合の差も併記。
+元の統括や単独との比較は、各月の追跡先の等分と、仮の元手30万円の試算の両方を確認できます。各候補の評価と実際に予算に入ったかどうかは、月別からたどれます。追加のモデル実行や売買のための出力はありません。
