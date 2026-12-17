@@ -14,6 +14,7 @@ import team_dashboard as dash
 import team_deliberation_live_view as live
 from team_elements import evidence, priority_text, table
 from team_extension import baseline
+import team_live_filing_view as filing_view
 import team_hypotheses
 from team_inputs import load, private_folder
 import team_notes
@@ -203,7 +204,7 @@ def dossier(label, title, bundle, case, decisions, fact, later, tests, detail, s
 
 
 def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, support=None,
-           schedules=None, amounts=None, independent=None, values=None):
+           schedules=None, amounts=None, independent=None, values=None, filings=None):
     check(bundle, raw, plan, cases, first, facts, later)
     data, reg, record, _, _ = bundle
     base = reg["initial"]
@@ -213,6 +214,7 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
         explanation = "単独AIが優先したのは" + rows[base["single"]]["name"] + "です。" + explanation
     agenda, tests = prices(bundle, markets)
     figures = numeric.sections(values, reg, data, tests)
+    statements = filing_view.sections(filings, reg)
     target, state = next_date(data["horizons"])
     readings, time = extra or ({}, "")
     differences, when = support or ({}, "")
@@ -252,7 +254,7 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
             measure = amounts[label]
             money.verify(measure, base["rows"][label]["code"], reg["date"], row["research"]["screen"])
             schedule += money.render(measure)
-        schedule += figures.get(label, "")
+        schedule += figures.get(label, "") + statements.get(label, "")
         note = screen(case, answer, facts[label], measure)
         summary.append([f'<a href="#{label}">{title}</a>', esc(answer["単独"]["評価"]),
                         esc(lead["評価"]), evidence(case, lead["根拠"]), note])
@@ -306,11 +308,15 @@ def build(args, clock):
     detailed = getattr(args, "numbers", False)
     if detailed:
         observe = numeric.collect(observe, benchmarks)
-    bundle = live.follow.evaluate(root, ledger, args, clock, observe=observe)
+    now = clock()
+    bundle = live.follow.evaluate(root, ledger, args, lambda: now, observe=observe)
     values = numeric.evaluate(root, bundle, markets, benchmarks) if detailed else None
     raw = load(args.input)
     plan, cases, first, notes = baseline(args.folder, args.input)
     facts = team_notes.restore(root, raw["report"])
+    filings = None
+    if getattr(args, "filings", False):
+        filings = filing_view.observe(root, raw, bundle[1], now)
     info, later = team_session.source(args.revised or args.input)
     if (info["source_sha256"] != bundle[2]["source"]
             or notes != {k: row["notes"] for k, row in facts.items()}):
@@ -323,13 +329,14 @@ def build(args, clock):
     if getattr(args, "risk_review", False):
         independent = risks.live(args.folder, ledger, bundle[1], plan, cases, first, notes)
     return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support,
-                  schedules, amounts, independent, values)
+                  schedules, amounts, independent, values, filings)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     live.follow.arguments(parser)
     parser.add_argument("--numbers", action="store_true")
+    parser.add_argument("--filings", action="store_true")
     parser.add_argument("--risk-review", action="store_true")
     parser.add_argument("--reasons", action="store_true")
     parser.add_argument("--support", action="store_true")
