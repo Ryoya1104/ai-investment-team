@@ -62,8 +62,7 @@ def comparisons(entry, facts):
     return result
 
 
-def company(day, at, daily, entry, rows, stored, raw, initial):
-    code = initial["code"]
+def evidence(day, at, daily, entry, rows, stored, code):
     if entry["code"] != code or at.tzinfo is None:
         raise ValueError("当時の銘柄・時点に一致しません")
     received = datetime.fromisoformat(entry["received"]) if entry.get("received") else None
@@ -81,6 +80,12 @@ def company(day, at, daily, entry, rows, stored, raw, initial):
     material = light_packet.fundamental(entry, facts, daily)
     if stored != material:
         raise ValueError("当時の業績の資料と一致しません")
+    return material, facts
+
+
+def company(day, at, daily, entry, rows, stored, raw, initial):
+    code = initial["code"]
+    material, facts = evidence(day, at, daily, entry, rows, stored, code)
     values = {}
     current = entry.get("current")
     prior = entry.get("previous")

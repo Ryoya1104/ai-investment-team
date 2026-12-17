@@ -6,6 +6,7 @@ from html import escape as esc
 from pathlib import Path
 
 from team_elements import table, tag, evidence
+import team_financial_detail as detail_amounts
 from team_exchange import SCREENS
 from team_inputs import private_folder
 import team_input_windows as windows
@@ -51,11 +52,12 @@ def publications(row, delta):
 
 def financial(row):
     data = row["finance"]
+    extra = detail_amounts.render(row.get("amounts"))
     if data["status"] == "held":
-        return tag(GAPS.get(row["case"]["missing"]["fundamental"], "資料の確認待ち"), "hold")
+        return tag(GAPS.get(row["case"]["missing"]["fundamental"], "資料の確認待ち"), "hold")+extra
     f = data["fields"]
     facts = "、".join(evidence(row["case"], k) for k in ("F1", "F2"))
-    return esc(f["period_end"])+" 期末<small>"+facts+"</small>"
+    return esc(f["period_end"])+" 期末<small>"+facts+"</small>"+extra
 
 
 def change(row, delta):

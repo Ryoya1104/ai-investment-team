@@ -14,6 +14,7 @@ from light_windows import root_dir
 from swing.forward import digest, JST
 import team_calendar_review as calendar
 import team_exchange
+import team_financial_detail as detail_amounts
 import team_inputs
 from team_review import Budget
 import team_signals
@@ -68,6 +69,9 @@ def detail(root, source, run, *, latest=False):
     if not rows.keys() == identity.keys() == packet["inputs"]["candidates"].keys():
         raise ValueError("比較する会社に違いがあります")
     companies = {}
+    linked = {r["code"]: r for r in record["entries"]}
+    if len(linked) != len(record["entries"]):
+        raise ValueError("業績の照合先が重複しています")
     for label, row in rows.items():
         schedule = identity[label]
         code = schedule["code"]
@@ -75,7 +79,8 @@ def detail(root, source, run, *, latest=False):
         if schedule["received"] and instant(schedule["received"]) > at:
             raise ValueError("照合後の予定を確認しました")
         firm = packet["inputs"]["candidates"][label]
-        companies[label] = dict(code=code, name=row["name"], schedule=schedule,
+        amounts = detail_amounts.observe(root, record, linked[code], firm["fundamental"], code)
+        companies[label] = dict(code=code, name=row["name"], schedule=schedule, amounts=amounts,
                                 finance=financial(firm["fundamental"]), releases=entry,
                                 disclosed=verify_release(day, at, entry),
                                 screen=row["research"]["screen"], case=cases[label])
