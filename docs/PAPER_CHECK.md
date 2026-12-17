@@ -11,3 +11,45 @@
 日付ごとに最初の模擬記録を採点対象に固定する。同じ内容の再保存は許可し、異なる内容の再保存は先の結果を残して停止する。別の試行は別フォルダに分け、元の評価に混ぜない。一つの銘柄について同じ役の判定を二度入れず、同じ注文候補も重複させない。複数の異なる役による判定は許可する。
 
 同一・変更後の再実行、日付形式の不正、重複判定、二重提案を試し、最初の記録が残ることを確認する。日次資料と模擬記録で保存方法を共通化する。これは通常の保存経路の保護で、外部からの編集や試行回数の追跡は別途検証する。
+
+## J-Quants Light の研究候補で日々の模擬記録を始める
+
+日足・開示の照合済み資料、次の取引日、本人の既存のChatGPTログインを使う。通常候補の停止を維持し、別の検証帳簿で、寄り付き前の優先・見送り、翌日限定の指値、日足の保有・決済、費用込みの仮評価額を記録する。初回は仮の30万円、1枠100株、想定損失2%、決算前3暦日、片道費用0.05%、最長5営業日を比較用に固定。採用済みの資金・売買条件にはしない。
+
+同じ日は1判定。AIは初回の5役、強気、弱気、再応答、リスク、統括、単独比較まで最大11回。過去の再実験や順序の追加検査は実行しない。見送り、仮条件外、取得不足、休日、期限切れ、重複、AI失敗、未約定、窓開け、保有継続、価格調整、欠測を検査する。通常のデータ取得、既存の事前登録、実口座・発注には変更を加えない。
+
+### Windows での起動と確認
+
+既存の J-Quants Light 取得が正常に動く、東京時間の本人のログイン環境で使う。取得タスクは変更しない。ローカルの検証済みソースを `%LOCALAPPDATA%\Autovest\paper-runtime` に配置する。下の例では未使用の配置先を指定し、実行に必要な Python モジュールと登録用スクリプトだけをコピーする。初回の日付は、実際に記録を始める営業日に合わせる。保存先を変えずに開始日を変えてはいけない。
+
+```powershell
+$first = '2026-12-17'
+$runtime = Join-Path $env:LOCALAPPDATA 'Autovest\paper-runtime'
+$python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+$pythonw = Join-Path (Split-Path -Parent $python) 'pythonw.exe'
+@'
+import sys, shutil
+from pathlib import Path
+import paper_daily
+root = Path.cwd()
+dest = Path(sys.argv[1])
+dest.mkdir(parents=True)
+for module in list(sys.modules.values()):
+    path = Path(getattr(module, "__file__", "") or "").resolve()
+    if path.is_relative_to(root) and path.suffix == ".py":
+        target = dest / path.relative_to(root)
+        target.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copy2(path, target)
+shutil.copy2(root / "RegisterPaper.ps1", dest)
+'@ | & $python -E -s -B -X utf8 - $runtime
+if ($LASTEXITCODE) { throw 'Runtime copy failed' }
+& "$runtime\RegisterPaper.ps1" -PythonPath $pythonw -FirstDay $first
+& $python -E -s -B -X utf8 "$runtime\paper_daily.py" --start $first
+```
+
+最後の行は読み取り専用。実行時だけ `--run` を付ける。既存タスクの上書きはしない。毎日17時10分に日足で仮計算、20時45分に夜間資料を使って確定。午前1時10分、7時40分とログオン時は未処理分の確認。既に確定していれば表示を更新するだけ。PCが起動してログイン済みであることと、取得・判定時のネット接続が必要。電源断からの復帰やログイン作業は行わない。
+
+- `%LOCALAPPDATA%\Autovest\paper-light\latest.html` に直近の状況を表示。日付が古い場合は `Get-ScheduledTaskInfo -TaskName Autovest-Paper-Light` と取得元の状態を確認する。
+- 日次記録は同じ場所の `journal`、取引日表は `calendar`、固定資料・AIの記録は `sessions` に保存。初回の5役と議論・統括・単独比較を使い、選択順・別モデル・過去の再検査を行わない。発掘された先の候補に欠損があれば、その日は資料がそろうまで保留する。
+- 初回の失敗・中断で応答が不明な試行は再送しない。期限後の新規買いは見送る。過去の日足が欠けた場合や保有中の価格調整は保留し、後日の株価で代替しない。見送り、未約定、記録の欠落を区別する。
+- 通常の候補提示が停止した日の検証結果は、通常の運用が可能だった日数に含めない。実口座への移行は別途判断する。上限11回はプログラム上の依頼数。契約枠の消費は入力と回答等に応じて異なる。停止は `Disable-ScheduledTask -TaskName Autovest-Paper-Light`。取得タスクと保存記録は残る。

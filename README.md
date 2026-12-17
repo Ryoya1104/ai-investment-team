@@ -6,6 +6,8 @@
 
 ## 今の段階
 
+[日次の模擬記録](docs/PAPER_CHECK.md)を開始しました。本人用の結果画面は `%LOCALAPPDATA%\Autovest\paper-light\latest.html` です。通常の候補作成が停止中でも、照合済みの研究対象を別に記録します。実口座への発注はありません。
+
 研究中です。Windowsで実在の候補を使い、ChatGPTにサインインした公式Codex CLIで仮説を点検しています。一般ニュースの網羅、利益の改善、無人の売買は確認していません。発注機能はこの試験の対象外です。
 
 - [本人用の見方と実行手順](docs/TEAM_RESEARCH.md)から始めます。日次の取得結果と、翌営業日の寄り付き前に登録する研究資料は別です。第4版は `team_preopen_status.py` で確認、`team_preopen_run.py` で実行、`team_daily_review.py` で再生します。
@@ -26,7 +28,7 @@
 
 初回は `python light_setup.py` で[課金前の点検](docs/DATA_PULL.md)を実行する。契約・キー・ネット接続は不要。利用開始後の接続確認は別操作。
 
-[開発計画](docs/ROADMAP.md)に沿って、利益と本人の手間を両方測る。現時点では研究・模擬運用の準備段階。[J-Quants Lightでの日次準備](docs/DATA_PULL.md)は `python light_day.py --demo`、定期取得の状態は `python light_roster.py` で確認する。通常の条件と、照合済みの銘柄だけを使う比較研究、登録済みの楽天RSS試験を区別する。AIは既存のChatGPT Proの利用枠に限定する。実配信の基準日の照合は確認済み。利益の検証は未完了。
+[開発計画](docs/ROADMAP.md)に沿って、利益と本人の手間を両方測る。研究用の模擬運用を実施中。[J-Quants Lightでの日次準備](docs/DATA_PULL.md)は `python light_day.py --demo`、定期取得の状態は `python light_roster.py` で確認する。通常の条件と、照合済みの銘柄だけを使う比較研究、登録済みの楽天RSS試験を区別する。AIは既存のChatGPT Proの利用枠に限定する。実配信の基準日の照合は確認済み。利益の検証は未完了。
 
 ## 戦略の比較
 
