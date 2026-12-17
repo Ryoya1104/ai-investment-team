@@ -268,3 +268,24 @@ footer{text-align:center;margin:27px 0}
  .trialRow>div:first-child small{margin:0}
  nav button{font-size:10px}
 }
+
+.matchCards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.matchCards>div{background:#f5f8fb;padding:15px;border-radius:10px}
+.matchCards strong{display:block;font-size:clamp(20px,1.7vw,29px);margin-top:3px}
+.matchCards small{margin:3px 0}
+.matchCards p{border-top:1px solid var(--line);padding-top:7px;margin-top:9px;font-size:13px}
+.more{color:var(--sea);font-size:13px;font-weight:bold}
+.matchPeriod{margin:8px 0 14px;color:#415871}
+.stress{padding:14px;border-radius:10px;background:#fff5e9;color:#804710}
+.monthTable{overflow:auto}
+.monthTable table{width:100%;min-width:570px;font-size:13px;border-collapse:collapse;text-align:left}
+.monthTable th,.monthTable td{padding:12px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+.monthTable td:first-child{white-space:nowrap}
+@media(max-width:1120px) and (min-width:761px){nav button{font-size:11px;gap:4px}}
+@media(max-width:760px){
+ .matchCards{grid-template-columns:1fr;gap:8px}
+ .matchCards>div{display:grid;grid-template-columns:1fr auto;align-items:center;padding:10px 13px}
+ .matchCards strong{font-size:19px}
+ .matchCards p{grid-column:1/-1}
+ .matchCards small{font-size:11px}
+}

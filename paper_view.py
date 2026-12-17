@@ -24,11 +24,17 @@ def candidate(row):
         opinion = "未評価"
         if "assessment" in item:
             opinion = esc(item["assessment"])+"<small>"+evidence("basis")+"</small>"
+        if row.get("alternatives"):
+            fields.append([name, reason, esc(item.get("analysis", "—"))+"　"+evidence("claim"),
+                           esc(item.get("challenge", "—"))+"　"+evidence("objection"), opinion])
+            continue
         fields.append([name, reason, evidence("claim"),
                        evidence("objection")+"<small>"+esc(item.get("reply", ""))+"</small>",
                        esc(item.get("risk", "—"))+"<small>"+evidence("focus")+"</small>", opinion])
     if not fields:
         return "<p>対象なし、または判定期限超過。</p>"
+    if row.get("alternatives"):
+        return table(["銘柄", "仮条件", "分析・単独", "反証", "統括"], fields)
     return table(["銘柄", "仮条件", "強気の根拠", "弱気の指摘と再応答", "リスク", "統括"], fields)
 
 
@@ -81,7 +87,7 @@ def render(ledger, status, pending, at):
     scores = "".join("<div><small>"+k+"</small><b>"+v+"</b></div>" for k, v in metrics)
     notice = ""
     firms = ""
-    if last and not pending and last["reason"] == "統括が見送り" and title == last["reason"]:
+    if last and not last.get("alternatives") and not pending and last["reason"] == "統括が見送り" and title == last["reason"]:
         for item in last["firms"].values():
             if item["screen"]["status"] == "passed":
                 issue = item["observations"].get(item["focus"], item["focus"])
@@ -90,8 +96,8 @@ def render(ledger, status, pending, at):
     if last:
         if last["stopped"]:
             notice = "<p class='alert'>日足の連続率が基準未満。通常の候補提示は停止中です。照合済みの研究候補だけを別に集計しています。</p>"
-        firms = (f'<section><h2>{last["date"]} 分の候補</h2><p>AIへの依頼 {last["calls"]} 回 ／ 日別上限 {RULES["calls"]} 回</p>'
-                 + candidate(last)+"<small>「追跡」は観察対象です。模擬買いの有無は上の判定と日別記録で確認できます。</small></section>")
+        firms = (f'<section><h2>{last["date"]} 分の候補</h2><p>AIへの依頼 {last["calls"]} 回 ／ 日別上限 {last["rules"]["calls"]} 回</p>'
+                 + candidate(last)+"<small>模擬買いの有無は上の判定と日別記録で確認できます。</small></section>")
     entries = []
     for row in reversed(ledger):
         acc = row["account"]

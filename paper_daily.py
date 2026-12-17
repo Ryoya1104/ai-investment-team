@@ -14,7 +14,7 @@ from earnings_study import read
 import light_review
 import light_study
 from light_windows import load_client, root_dir
-from paper_book import RULES, commit, history, moment, proposal, settle
+from paper_book import RULES, commit, history, moment, balance, settle
 import paper_calendar_trial as calendar_trial
 import paper_dashboard as dashboard
 import paper_quota
@@ -24,6 +24,7 @@ from swing.record_store import save_once
 import team_exchange as ex
 import team_forward as forward
 import paper_selection as selection
+import paper_trio as trio
 import team_inputs
 from team_review import Budget
 import team_session as session
@@ -53,11 +54,14 @@ def start_count(folder):
 
 def analyze(path, folder, deadline, now, connect):
     meta, cases = session.source(path)
-    settings, execute = connect()
+    try:
+        settings, execute = connect()
+    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError):
+        return None
     plan = session.plan_for(folder, meta, cases, RULES["model"], settings)
     allowance = RULES["calls"] - start_count(folder)
     runner = session.TimedRunner(execute, now, deadline)
-    result, used = session.evaluate(folder, plan, cases, allowance, runner)
+    result, used = trio.evaluate(folder, plan, cases, allowance, runner)
     if used > allowance or result["state"] != "complete":
         return None
     if (start_count(folder) != len(result["logs"]) or
@@ -83,19 +87,6 @@ def describe(snapshot, labels):
     return firms
 
 
-def assign(firms, result):
-    summary = result["comparison"]
-    if not summary["complete"] or firms.keys() != summary["rows"].keys():
-        raise ValueError("AIの対象会社が異なります")
-    for label, decision in summary["rows"].items():
-        firms[label].update(assessment=decision["統括"]["評価"], claim=decision["強気"],
-                            risk=decision["リスク"]["確認"], focus=decision["リスク"]["注目"],
-                            basis=decision["統括"]["根拠"],
-                            objection=(decision["弱気"] or {}).get(ex.FOCUS, ex.SKIP),
-                            reply=(decision["再応答"] or {}).get("応答", ex.SKIP))
-    return summary["lead"]
-
-
 def next_session(home, day, client):
     path = home/"calendar"/(day+".json")
     if not path.exists():
@@ -109,16 +100,19 @@ def next_session(home, day, client):
     return forward.sessions(day, data["sessions"])[0]
 
 
-def decide(root, home, day, tomorrow, prior, account, market, study, run, now, login):
+def decide(root, home, day, tomorrow, prior, balances, market, study, run, now, login):
+    account = balances["lead"]
     directory = home/"sessions"/day
     file = directory/"inputs"/(day+".json")
     trial = directory/"team"
     deadline = moment(tomorrow, 9)
     if now() >= deadline:
         return commit(home, prior, day, tomorrow, account, now(), "登録期限超過・新規なし",
-                      calls=start_count(trial))
+                      calls=start_count(trial), alternatives={
+                          a: dict(account=balances[a], order=None, reason="登録期限超過・新規なし")
+                          for a in ("rule", "single")})
     budget = Budget(RULES["capital"], RULES["risk_pct"], RULES["slots"], RULES["earnings_days"])
-    snapshot = selection.freeze(root, file, run, day, study, market, account, budget)
+    snapshot = selection.freeze(root, file, run, day, study, market, balance(RULES["capital"]), budget)
     report = snapshot["report"]
     cutoff = forward.stamp(report["cutoff"])
     if (snapshot["version"] != 4 or snapshot["date"] != day or Budget(**snapshot["budget"]) != budget
@@ -133,38 +127,39 @@ def decide(root, home, day, tomorrow, prior, account, market, study, run, now, l
         raise ValueError("順位と審査対象が異なります")
     for label, firm in firms.items():
         firm["observations"] = ex.observations(cases[label])
-    order = proof = None
-    if account["active"]:
-        reason = "保有枠使用中"
-    elif not firms:
-        reason = "仮条件に該当なし"
-    elif start_count(trial):
+    proof = None
+    needs_ai = firms and any(not balances[a]["active"] for a in ("single", "lead"))
+    if needs_ai and start_count(trial):
         # 異常終了後は保存済みの完了結果だけを使用。途中から依頼を送り直さない。
         meta, cases = session.source(file)
         plan = session.plan_for(trial, meta, cases)
-        replay, _ = session.evaluate(trial, plan, cases)
+        replay, _ = trio.evaluate(trial, plan, cases)
         proof = replay if replay["state"] == "complete" else None
         if proof and (plan["model"] != RULES["model"] or start_count(trial) != len(proof["logs"])
                       or any(not cutoff <= forward.stamp(j["started"]) <= forward.stamp(j["finished"]) < deadline
                              for j in proof["logs"])):
             raise ValueError("再生した依頼が当初の計画と一致しません")
-        reason = "分析中断・再送なし"
-    else:
+    elif needs_ai:
         proof = analyze(file, trial, deadline, now, login)
-        reason = "回答不足・新規なし"
+    rows = None
     if proof:
-        choice = assign(firms, proof)
-        reason = "統括が見送り"
-        if choice != ex.SKIP:
-            chosen = firms[choice]
-            order = proposal(day, account, chosen, market[chosen["code"]][-1])
-            reason = "翌営業日限定の仮指値" if order else "余力・想定損失の確認で見送り"
+        comparison = proof["comparison"]
+        rows = comparison["rows"]
+        if not comparison["complete"] or firms.keys() != rows.keys():
+            raise ValueError("AIの対象会社が異なります")
+        for label, firm in firms.items():
+            analysis, objection, lead = (rows[label][k] for k in ("分析", "反証", "統括"))
+            firm.update(assessment=lead["評価"], basis=lead["根拠"], claim=analysis["根拠"],
+                        objection=objection["根拠"], challenge=objection["評価"], analysis=analysis["評価"])
+    states = {arm: trio.allocate(arm, balances[arm], day, firms, rows, market) for arm in trio.ARMS}
     at = now()
     if at >= deadline:
-        order, reason = None, "登録期限超過・新規なし"
-    return commit(home, prior, day, tomorrow, account, at, reason, calls=start_count(trial),
-                  source=digest(snapshot), firms=firms, order=order, stopped=report["stopped"],
-                  trial=digest(proof) if proof else None)
+        for state in states.values():
+            state.update(order=None, reason="登録期限超過・新規なし")
+    primary = states.pop("lead")
+    return commit(home, prior, day, tomorrow, account, at, primary["reason"], calls=start_count(trial),
+                  source=digest(snapshot), firms=firms, order=primary["order"], stopped=report["stopped"],
+                  trial=digest(proof) if proof else None, alternatives=states)
 
 
 def process(root, home, first, now=clock, login=connect, client=load_client):
@@ -197,7 +192,14 @@ def process(root, home, first, now=clock, login=connect, client=load_client):
                     or events["links"]["status"] != "checked"):
                 return ledger, "夜間資料の照合待ち", (day, account)
             study = light_study.read_saved(root, day, sha)
-        prior = decide(root, home, day, tomorrow, prior, account, market, study, latest_run, now, login)
+        balances = {"lead": account}
+        for arm in ("rule", "single"):
+            if prior and "alternatives" in prior:
+                old = dict(prior["alternatives"][arm], next=prior["next"])
+                balances[arm] = trio.advance(old, day, market)
+            else:
+                balances[arm] = account
+        prior = decide(root, home, day, tomorrow, prior, balances, market, study, latest_run, now, login)
         ledger.append(prior)
         day = tomorrow
     if now() >= moment(day, 17):

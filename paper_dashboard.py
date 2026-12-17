@@ -10,6 +10,7 @@ from pathlib import Path
 from earnings_study import read
 from paper_book import RULES
 import paper_calendar_trial
+import paper_trio as trio
 import paper_quota
 from swing.forward import digest, JST
 import team_session
@@ -31,7 +32,8 @@ def discussion(home, row):
     if (plan["source_sha256"] != row["source"] or meta["source_sha256"] != row["source"]
             or plan["model"] != row["rules"]["model"] or cases.keys() != row["firms"].keys()):
         raise ValueError("日次記録と資料の対応が不正です")
-    result, fresh = team_session.evaluate(out, plan, cases, limit=0)
+    engine = trio if row["rules"]["version"] == 2 else team_session
+    result, fresh = engine.evaluate(out, plan, cases, limit=0)
     if (fresh or result["state"] != "complete" or digest(result) != row["trial"]
             or len(result["logs"]) != row["calls"]):
         raise ValueError("当初の回答と照合できません")
@@ -79,6 +81,8 @@ def brief(home, row):
     summary = {k: row[k] for k in ("date", "recorded", "next", "account", "reason",
                                   "order", "calls", "stopped", "firms")}
     try:
+        summary["cap"] = row["rules"]["calls"]
+        summary["alternatives"] = row.get("alternatives")
         summary["review"] = discussion(home, row)
     except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError, OverflowError):
         summary.update(review=None, mismatch=True)
@@ -134,8 +138,21 @@ def render(data):
 <script>{js}</script></body></html>"""
 
 
+def backtest(home):
+    path = home/"three-roles.json"
+    if not path.exists():
+        return None
+    try:
+        result = read(path)
+        if result.pop("checksum") != digest(result) or set(result["results"]) != set(trio.ARMS):
+            raise ValueError("過去比較の記録が一致しません")
+        return result
+    except (TypeError, ValueError, OSError, KeyError, AttributeError):
+        return {"error": True}
+
+
 def publish(home, ledger, status, pending, at, fetch):
     data = dict(generated=at.astimezone(JST).isoformat(), status=status, pending=pending,
-                rules=RULES, screens=SCREENS, days=[brief(home, rec) for rec in ledger],
+                rules=RULES, screens=SCREENS, backtest=backtest(home), days=[brief(home, rec) for rec in ledger],
                 usage=quota(home, at, fetch))
     replace(home/"dashboard.html", render(data))
