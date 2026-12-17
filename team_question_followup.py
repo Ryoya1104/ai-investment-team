@@ -6,6 +6,7 @@ from html import escape as esc
 from swing.bars import readjust
 from swing.forward import digest
 from swing.materials import MATERIALS
+import team_answer_review as review
 import team_claim_numbers as numeric
 from team_elements import table
 import team_exchange as ex
@@ -149,11 +150,12 @@ def display(bundle, markets, label, entry, subject, result, later):
             continue
         price = f'{check["move"]["pct"]:+.2f}%' if check["move"] else "価格不足"
         rows.append([caption, claim_cell(claim, check["claim"]), issue_cell(focus, check["issue"]), price])
+    conditions = review.display(label, reg, subject, comparisons, result, later)
     head = ["点検日", "主張　"+ITEMS[claim][1], "弱点　"+ITEMS[focus][1], "株価変化"]
     return f"""<section class="follow" id="follow-{label}">
     <h3>両役が次に確かめたかったこと</h3>{lines}
     <small>両役の回答交換後に選んだ確認先です。第4版での追加検査で、事前登録には含みません。{note}
     選んだ確認先にかかわらず、主張と弱点を同じ日に点検します。決算の材料は日足から判定しません。</small>
-    {table(head, rows)}
+    {conditions}{table(head, rows)}
     <small>株価は翌営業日の始値から各日の終値までの分割調整後の変化です。費用と配当を含みません。
     弱点の反転は指標の比較が逆になったことだけを示します。業績や株価の改善は別に確認します。</small></section>"""

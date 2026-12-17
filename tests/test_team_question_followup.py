@@ -26,7 +26,10 @@ def fixture():
 
 def saved(reg, finished):
     return dict(date=reg["date"], state="complete", logs=[dict(finished=finished)],
-                rounds=dict(exchange={"original": {"S01": {"次の確認": "弱点"}},
+                rounds=dict(alone={k: {"S01": {"相手への問い": next(iter(follow.trial.QUESTIONS))}}
+                                   for k in follow.trial.ACTORS},
+                            answer={k: {"S01": {"問いへの回答": "持続性を疑う"}} for k in follow.trial.ACTORS},
+                            exchange={"original": {"S01": {"次の確認": "弱点"}},
                                       "peer": {"S01": {"次の確認": "別資料"}}}))
 
 
