@@ -32,6 +32,9 @@ class ReadingTests(unittest.TestCase):
         facts["actual"]["check"] = [dict(end="2025-03-31", field="OP")]
         item = dict(code="12340", name="試験会社", amounts=facts)
         self.source = dict(date=t.day, source=t.spec["source"], companies={"S01": item}, latest=False)
+        location = patch.object(finance.windows, "root_dir", return_value=t.root)
+        self.addCleanup(location.stop)
+        location.start()
         patcher = patch.object(finance.windows, "inspect", return_value=dict(snapshots=[self.source]))
         self.addCleanup(patcher.stop)
         self.inspect = patcher.start()
