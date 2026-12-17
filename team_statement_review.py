@@ -17,6 +17,7 @@ import team_independent_review as separate
 from team_inputs import private_folder
 from team_monthly_cash_view import percent
 import team_partial_finance as finance
+import team_pair_review as pair_review
 import team_priority_score as priority
 import team_risk_notes as notes
 import team_statement_dialogue as debate
@@ -170,7 +171,7 @@ def subsequent(item, calendar, market, day):
     {event}</section>"""
 
 
-def per_company(day, label, report, bundle, decisions, financial, item, checked, independent):
+def per_company(day, label, report, bundle, decisions, financial, item, checked, independent, explanation=""):
     _, samples, _, verified, source, market = bundle
     entry = verified["daily"][day][label]
     origin = samples[day][1]
@@ -209,7 +210,7 @@ def per_company(day, label, report, bundle, decisions, financial, item, checked,
     <div class="grid"><div class="pane"><h3>当初の強気の根拠</h3><p>{esc(evidence)}</p>
     <small>見直す条件　{esc(ex.CHECKS[claim])}</small></div>
     <div class="pane"><h3>{presentation}</h3><p>{information(financial)}</p></div></div>
-    {trial}{discussion}{trace}</article>"""
+    {trial}{explanation}{discussion}{trace}</article>"""
     return row, page
 
 
@@ -260,7 +261,7 @@ def complete(data):
         raise ValueError("保存済みの結果が異なります")
 
 
-def render(report, bundle, decisions, financial, independent, batch, later):
+def render(report, bundle, decisions, financial, independent, batch, later, pairs=None):
     for data in (report, financial, later):
         complete(data)
     _, samples, _, verified, source, _ = bundle
@@ -276,14 +277,17 @@ def render(report, bundle, decisions, financial, independent, batch, later):
     separate.trial.summarize(*independent)
     tally = debate.summarize(*batch)
     totals = intro(tally["counts"], tally["fields"], financial["totals"], watch.summary(later))
+    overview, explain = pair_review.sections(pairs, batch, financial, verified["daily"])
     cards, rows = [], []
     for d, daily in sorted(later["daily"].items()):
         details = independent[0][1][d][1], independent[1][d]
         for label, item in sorted(daily.items()):
             line, word = per_company(d, label, report, bundle, decisions, financial["daily"][d][label],
-                                     item, batch[1][d], details)
+                                     item, batch[1][d], details, explain.get((d, label), ""))
             rows.append(line)
             cards.append(word)
+    if any(lab not in targets[d] or not targets[d][lab]["statement"] for d, lab in explain):
+        raise ValueError("説明がある会社を確認できません")
     style = Path(__file__).with_name("team_dashboard.css").read_text(encoding="utf-8")
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -293,8 +297,9 @@ def render(report, bundle, decisions, financial, independent, batch, later):
     .later h3{{color:var(--teal)}}.grid .pane table{{font-size:14px}}
     </style></head><body><main id="top"><header><div class="brand"><span class="mark"></span>AUTOVEST</div>
     <small>{min(samples)} 〜 {source["date"]}　／　月初{len(samples)}回　／　事後検証</small></header>
-    <nav><a href="#companies">会社別の結果</a><a href="#method">資料と検証方法</a></nav>
-    {totals}<section class="box" id="companies"><h2>会社別の結果　延べ{len(rows)}社</h2>
+    <nav><a href="#companies">会社別の結果</a><a href="#method">資料と検証方法</a>
+    {'<a href="#pairs">説明を加えた差</a>' if overview else ""}</nav>
+    {totals}{overview}<section class="box" id="companies"><h2>会社別の結果　延べ{len(rows)}社</h2>
     <p>日付から会社別の議論へ移動できます。独立確認のみの会社は別の問いを点検しています。</p>
     {table(["候補日", "会社", "当初の選択", "補足で仮説全体が変わったか"], rows)}</section>
     <details class="box" id="method"><summary>資料と検証方法</summary>
@@ -319,12 +324,14 @@ def generate(args):
     if n:
         raise ValueError("対話を再生できません")
     later = watch.from_priority(args, bundle, decisions, reviews, financial)
-    return render(report, bundle, decisions, financial, independent, (study, results), later)
+    pairs = pair_review.load(study, results, financial) if args.pairs else None
+    return render(report, bundle, decisions, financial, independent, (study, results), later, pairs)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     watch.filings.add_options(parser)
+    parser.add_argument("--pairs", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     private_folder(args.out.parent)
