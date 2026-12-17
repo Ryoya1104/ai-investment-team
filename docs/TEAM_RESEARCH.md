@@ -721,3 +721,26 @@ python team_monthly_weights_view.py --from-month $fromMonth --as-of $asOf --fold
 ```
 
 上記の段階別試算を保存した後、新しいファイルに表示します。統括に決算を加えた前後が初めから開いています。単独と統括の比較や、順序と価格ずれを変えた結果も開けます。各月の差を選ぶと、両方の仮配分先と金額、選外の理由を確認できます。合計差が「1か月除く差」の範囲で正と負に分かれる場合、1か月の差を引くだけで優劣が変わり得ます。
+
+### 全論点への応答と当初の統括
+
+当初の統括には各専門役、強気、弱気の主な反証、再応答、リスク確認が渡ります。その後に行った全論点の個別検討は、強気の仮説を再検討するための別試験でした。その試験での「支持を弱める」を当初の「慎重」に読み替えた集計はできません。
+
+このため、当初の統括の資料と回答形式を復元して比較します。元の質問、見直す期間の説明、追加する論点の質問、論点ごとの実際の応答を段階ごとに区別します。全論点を表示するときは1項目にまとめず、追加の論点がない会社も残します。資料は銘柄記号と判定可能な観測、確認事項、選択式の回答に限り、モデルに社名や後の成績を伝えません。統括は元と同じモデルです。選択肢の逆順は評価と根拠が対象で、会社や発言を読む順は変えません。
+
+#### 全論点の対話を比較する実行手順
+
+```powershell
+# 当初の質問と、固定した決算込みの資料を照合して必要な依頼数を表示
+python team_deliberation.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --snapshot $snapshot --archive $archive --limit 0 --inspect
+# 同じ引数で、新規実行は --inspect を外し --limit を変更して --codex を指定
+python team_deliberation.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --snapshot $snapshot --archive $archive --limit 8 --codex $codex --through $firstDay
+# 実測で当初から第4版を使い、全論点の対話が済んでいる場合
+python team_deliberation.py --folder $out --input $inputPath --limit 0 --inspect
+# 旧版の実測から同じ時点の第4版で読み直した試験が済んでいる場合
+python team_deliberation.py --folder $out --input $inputPath --revised $revised --limit 0 --inspect
+```
+
+月初の決算込みの対話は全対象日を確定した後に使います。第4版の再検査だけが先に済んだ場合、追加討論のために最大5回を使います。当初と同じ設定の公式CLIを使い、各回に上限を設けます。追加日数や会社数は入力に依存します。最後は同じ資料で `--limit 0` だけにして再照合します。エラー・欠落はその日で止めます。
+
+資料・評価・根拠は同じ会社記号で比較します。質問と対話の差は通常順と同文の反復、逆順の3組です。どちらかが揺れた場合は「安定した変化」に含めません。当初の回答を含む3組の独立した標本としては数えません。対話を加える対象が1件もなければ同文の繰り返しと時点を分ける説明だけを検査します。
