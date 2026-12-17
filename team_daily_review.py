@@ -17,6 +17,7 @@ from team_extension import baseline
 import team_hypotheses
 from team_inputs import load, private_folder
 import team_notes
+import team_note_scope as note_scope
 import team_pair_reasons_view as reasons
 import team_price_view
 import team_reply_watch as watch
@@ -191,8 +192,7 @@ def overlap(label, decisions, reply):
 def dossier(label, title, bundle, case, decisions, fact, later, tests, detail, support, schedule):
     data, _, _, reply, _ = bundle
     risk = decisions["リスク"]["確認"]
-    cautions = "".join(f'<li>{team_notes.FLAGS[k]}　{team_notes.QUESTIONS[k]}</li>' for k in fact["notes"])
-    flags = f"<ul>{cautions}</ul>" if cautions else ""
+    flags = note_scope.panel(case, fact, later if data["revised"] else None)
     return f"""<article id="{label}"><div class="heading"><h2>{title}</h2><a href="#overview">一覧へ</a></div>
     <p>初回のリスク担当　{esc(risk)}　／　{esc(dash.risk_reason(case, decisions, fact))}</p>{flags}
     {schedule}

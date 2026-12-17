@@ -20,6 +20,7 @@ import team_focus
 import team_note_probe
 from team_inputs import load, private_folder
 import team_notes
+import team_note_scope as note_scope
 import team_objections
 import team_price_view
 import team_quality_view as quality_view
@@ -44,7 +45,7 @@ def risk_reason(case, row, details):
     if selected == "資料不足":
         return "、".join(GAPS[v] for v in case["missing"].values())
     if selected == "F5":
-        return "決算の比較に注意（" + "・".join(team_notes.FLAGS[k] for k in details["notes"]) + "）"
+        return note_scope.selection(case, details)
     return ITEMS[selected][1] + "の再確認" if risk["確認"] == "要確認" else ITEMS[selected][1]
 
 
@@ -69,7 +70,8 @@ def reason(summary, cases, details):
         if block:
             extra = risk_reason(case, row, details[single])
             if block == "リスク担当が要確認":
-                phrases.append(f"リスク担当が「{extra}」を要確認としたため、プログラムがこの会社を優先対象から外しました。")
+                phrases.append(f"リスク担当が「{extra}」を要確認としたため、プログラムがこの会社を優先対象から外しました。"
+                               + note_scope.extra(case, row, details[single]))
             else:
                 phrases.append(f"除外理由は「{block}」です。プログラムがこの会社を優先対象から外しました。")
     if lead == SKIP and not phrases:
@@ -141,13 +143,9 @@ def consistency(repeated, label):
             + '<p class="muted">強気の発言を変えず、弱気だけを再検査。回答の揺れと並び順の影響は分離しきれません。</p></details>')
 
 
-def note_box(details):
-    if not details["notes"]:
-        return ""
-    items = "".join(f'<li><b>{team_notes.FLAGS[k]}</b>　{team_notes.QUESTIONS[k]}</li>' for k in details["notes"])
-    return f"""<div class="notice"><b>元資料で確かめた決算上の注意</b><ul>{items}</ul>
-    初回のAIには比較上の注意があることだけを伝えました。変更の種類は同じ時点の資料を端末で再確認して補いました。
-    金額への影響は未確認です。</div>"""
+def note_box(details, case=None):
+    return note_scope.panel(case or {}, details)
+
 
 def extension_section(label, case, extra):
     if not extra:
@@ -229,7 +227,7 @@ def company(label, record, case, row, details, repeated, extra, comparison=None,
       <p><strong>リスクの注目点と主な反証</strong>{team_focus.explanation(case, row)}</p>
       <p><strong>優先の扱い</strong>{'対象外　' + caution if caution else '研究上の優先対象に含めて比較'}</p>
       {volume_note(case)}
-      {note_box(details)}
+      {note_box(details, case)}
       {extension_section(label, case, extra)}
       {team_objections.company(concerns)}
       {quality_view.discussion(audit, label)}
