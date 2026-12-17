@@ -80,6 +80,16 @@ def bars_data(bars):
     return [[b.date, b.code, b.o, b.h, b.l, b.c, b.factor] for b in bars]
 
 
+def funding_issue(account, limit, stop):
+    gross, fee = cost(limit)
+    loss = gross+fee-cost(stop)[0]+cost(stop)[1]
+    if gross+fee > account["cash"]:
+        return "手数料込みの買付額が現金残高を超過"
+    if loss > account["cash"]*RULES["risk_pct"]/100:
+        return "手数料込みの想定損失が現金残高の2%を超過"
+    return None
+
+
 def proposal(day, account, firm, close):
     screen = firm["screen"]
     if screen["status"] != "passed" or account["active"] or firm["risk"] != "追跡可":
@@ -90,9 +100,7 @@ def proposal(day, account, firm, close):
     if (close.date != day or close.code != firm["code"] or not all(map(math.isfinite, (limit, stop, width)))
             or not 0 < stop < limit or width <= 0 or screen["shares"] < RULES["shares"]):
         raise ValueError("仮注文の不整合")
-    gross, fee = cost(limit)
-    loss = gross+fee-cost(stop)[0]+cost(stop)[1]
-    if gross+fee > account["cash"] or loss > account["cash"]*RULES["risk_pct"]/100:
+    if funding_issue(account, limit, stop):
         return None
     return dict(name=firm["name"], code=firm["code"], limit=limit, stop=stop, width=width,
                 dates=[day], bars=digest(bars_data([close])), capital=account["cash"])

@@ -104,9 +104,38 @@ function focusFor(row){
  const picks=[row.review?.lead,row.review?.single,...Object.keys(row.firms)];
  return picks.find(k=>k&&Object.hasOwn(row.firms,k));
 }
+function rankPanel(r){
+ const s=r.selection;
+ if(r.selection_error)return empty("選考資料と帳簿が一致しないため順位を表示できません。");
+ if(!s)return "";
+ const chosen=s.items.filter(x=>x.label), eligible=s.items.filter(x=>x.rank);
+ const historical=s.comparison;
+ function row(x){
+  const title=x.views.map(v=>v==="trend"?"上昇トレンド":"60日高値突破").join("・");
+  const grade=x.rank?'<b>'+x.rank+'位　'+x.score+'点</b>':"";
+  const state=x.label?label(historical?"新方式なら対象":"選出","green"):label(x.rank?"枠外":"除外","slate");
+  const why=x.reason||"購入の事前条件を通過";
+  const terms=x.terms?.map(t=>'<span class="'+signed(t.points)+'">'+(t.points>0?"+":"")+t.points+" "+esc(t.text)+'</span>').join("")||"";
+  return `<div class="rankRow">
+   <div><b>${esc(clean(x.name))}</b><small>${esc(x.code.slice(0,4))}　${title}</small></div>
+   <div>${state} ${grade}</div>
+   <div>${esc(why)}${x.rank?'　<span>100株の想定損失 '+yen(x.loss)+'（費用前）</span>':""}
+   <small>${esc(x.calendar)}</small>${terms?'<div class="points">'+terms+'</div>':""}</div></div>`;
+ }
+ return `<details class="box ranking" ${!Object.keys(r.firms).length?"open":""}>
+ <summary><span>${icon("chart")} 選出・除外の理由 ${historical?label("新方式で再集計","blue"):""}</span>
+ <span class="funnel">一次候補 ${s.items.length}社　→　条件通過 ${eligible.length}社　→　${historical?"新方式なら":"審査対象 "}${chosen.length}社</span>${icon("down")}</summary>
+ <div class="inside">
+ ${historical?'<p class="warn">当日の資料で新方式を試算しました。実際に議論したのは旧方式で抽出した'+Object.keys(r.firms).length+'社です。AIの再審査は行っていません。</p>':""}
+ <p>${fmt(s.universe)}社の日足から、上昇トレンドか高値突破の条件に新たに該当した銘柄を抽出。決算予定・損失上限・余力・保有枠を確認し、通過した上位${s.cap}社までを審査対象とします。</p>
+ <div class="rulesText">次の決算まで${rules.earnings_days}暦日以内、または日付が確認できない場合は除外します。決算予定は照合時点の取得資料に基づきます。</div>
+ ${s.items.map(row).join("")||empty("該当する一次候補なし")}
+ <small>研究用の仮採点です。営業増減益と通期営業利益予想の修正は各±2点、売上・営業CF・75日線の傾き・引けの位置・25日線の回復状況は各±1点。出来高を伴う60日高値更新は＋1点。横ばい・未取得は0点。同点なら100株の想定損失が小さい順、さらに同じならコード順。点数は利益の確率を示しません。</small>
+ </div></details>`;
+}
 function listPanel(){
  const r=now(), firms=Object.entries(r.firms);
- return `<section class="box names">${head("候補銘柄",'<span class="count">'+firms.length+' 社</span>')}
+ return `<section class="box names">${head(r.selection?.comparison?"当日審査した銘柄":"審査対象銘柄",'<span class="count">'+firms.length+' 社</span>')}
  <div class="subHead"><span>銘柄名・コード</span><span>統括の評価</span></div>
  ${firms.map(([k,v])=>{
   const pass=v.screen.status==="passed",active=k===ticker;
@@ -122,6 +151,12 @@ function detail(){
  const r=now(), v=r.firms[ticker], review=r.review;
  if(!v)return empty("この日に審査した銘柄はありません。");
  const result=review?.rows[ticker];
+ const selected=r.selection?.items.find(x=>x.code===v.code);
+ const rankInfo=selected&&!r.selection.comparison?selected.rank+"位 ・ "+selected.score+"点　":"";
+ const reason=selected?'<div class="pickReason">'+esc(rankInfo)+
+  selected.views.map(x=>x==="trend"?"上昇トレンド":"60日高値突破").join("・")+
+  (r.selection.comparison?"　当日は旧方式で抽出":"　事前条件を通過")+
+  '<small>'+esc(selected.calendar)+'</small></div>':"";
  const title='<div class="caseName"><span>'+esc(clean(v.name))+'</span><small>'+esc(v.code.slice(0,4))+'</small></div>';
  const menu=["議論の流れ","専門5役","判断材料"];
  const tabs=menu.map((n,i)=>`<button data-tab="${i}" aria-pressed="${i===tab}">${n}</button>`).join("");
@@ -134,7 +169,7 @@ function detail(){
  }
  let body="";
  if(tab===2){
-  body='<div class="facts"><p>決算予定　'+date(v.schedule)+'　'+label(data.screens[v.screen.status])+'</p>'+
+  body='<div class="facts"><p>決算予定　'+esc(date(v.schedule))+'　'+label(data.screens[v.screen.status])+'</p>'+
    Object.entries(obs).map(([k,t])=>'<div><b>'+esc(k)+'</b>'+esc(t)+'</div>').join("")+'</div>';
  }else if(!result){
   body=empty(r.mismatch?"回答と帳簿を照合できないため、議論の表示を停止しました。":"確定した回答はありません。"+r.reason);
@@ -158,7 +193,7 @@ function detail(){
    '<details><summary>銘柄別の回答記録を開く</summary><pre>'+esc(JSON.stringify(result,null,2))+'</pre></details>';
  }
  return `<section class="box discussion">${head("AIチームの議論",title)}
- <div class="tabs">${tabs}</div><div class="stream">${body}</div>
+ ${reason}<div class="tabs">${tabs}</div><div class="stream">${body}</div>
  <div class="hint">${icon("info")} 選択式の回答と該当する根拠を表示しています。時刻は役ごとの回答完了時刻です。</div></section>`;
 }
 function team(){
@@ -166,7 +201,7 @@ function team(){
  return (page===1&&v?`<section class="box compare">
  <div>単独AIの優先候補<b>${esc(linked(v.single))}</b></div><div>統括AIの優先候補<b>${esc(linked(v.lead))}</b></div>
  <div>資料の締切<b>${stamp(v.cutoff)}</b></div><div>記録確定<b>${stamp(r.recorded)}</b></div></section>`:"")+
- '<div class="team">'+listPanel()+detail()+'</div>';
+ rankPanel(r)+(Object.keys(r.firms).length?'<div class="team">'+listPanel()+detail()+'</div>':empty('審査対象なし　'+r.reason));
 }
 function trend(records){
  if(!records.length)return empty("確定した日次記録がありません。");

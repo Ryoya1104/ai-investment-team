@@ -22,6 +22,18 @@ from swing.materials import Material
 FIELDS = ("published", "received", "headline", "fact", "risk")
 
 
+def news_row(label, reviewed, entry):
+    materials = [asdict(Material(f"N{i}", key, row[key]))
+                 for i, row in enumerate(entry["events"], 1) for key in FIELDS]
+    held = entry["status"] != "observed" or any(e["kind"] == "other" for e in entry["events"])
+    if not held and not materials:
+        raise ValueError("開示の必須項目が不足しています")
+    return dict(label=label, role="news", decision_time=reviewed,
+                status="held" if held else "prepared",
+                reason=entry.get("reason", "unknown_type" if materials else "no_recent") if held else None,
+                materials=[] if held else materials)
+
+
 def prepare(root, day, reviewed, links_sha, packet_sha):
     packet = light_packet.read(root, day, reviewed, links_sha, packet_sha)
     record = light_links.read(root, day, reviewed, links_sha)
@@ -31,16 +43,7 @@ def prepare(root, day, reviewed, links_sha, packet_sha):
         raise ValueError("候補記号の対応が一致しません")
     rows = {}
     for label, code in study["labels"].items():
-        entry = news["entries"][code]
-        materials = [asdict(Material(f"N{i}", key, row[key]))
-                     for i, row in enumerate(entry["events"], 1) for key in FIELDS]
-        held = entry["status"] != "observed" or any(e["kind"] == "other" for e in entry["events"])
-        if not held and not materials:
-            raise ValueError("開示の必須項目が不足しています")
-        rows[label] = dict(label=label, role="news", decision_time=reviewed,
-                           status="held" if held else "prepared",
-                           reason=entry.get("reason", "unknown_type" if materials else "no_recent") if held else None,
-                           materials=[] if held else materials)
+        rows[label] = news_row(label, reviewed, news["entries"][code])
     return dict(packet=packet, news=rows, news_sha256=digest(news),
                 input_sha256=digest([packet_sha, digest(news), rows]), model_calls=0)
 

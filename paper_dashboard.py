@@ -12,6 +12,7 @@ from paper_book import RULES
 import paper_quota
 from swing.forward import digest, JST
 import team_session
+import team_inputs
 from team_exchange import pack, SCREENS
 
 ROOT = Path(__file__).resolve().parent
@@ -46,6 +47,32 @@ def discussion(home, row):
                 logs=[{k: entry[k] for k in LOG_FIELDS} for entry in result["logs"]])
 
 
+def selection(home, row):
+    if not row.get("source"):
+        return None
+    day = row["date"]
+    snapshot = team_inputs.load(home/"sessions"/day/"inputs"/(day+".json"))
+    if digest(snapshot) != row["source"]:
+        raise ValueError("選出時の資料が異なります")
+    result = snapshot.get("selection")
+    comparison = result is None
+    if comparison:
+        path = home/"comparisons"/(day+".json")
+        if not path.exists():
+            return None
+        saved = read(path)
+        if saved.pop("checksum") != digest(saved) or saved["original"] != row["checksum"] or saved["date"] != day:
+            raise ValueError("比較元の帳簿が異なります")
+        result = saved["selection"]
+    items = result["items"]
+    if result["version"] != 1 or len(items) != len({r["code"] for r in items}):
+        raise ValueError("選考の形式または会社の重複を確認してください")
+    chosen = {r["label"]: r["code"] for r in items if "label" in r}
+    if not comparison and chosen != {k: v["code"] for k, v in row["firms"].items()}:
+        raise ValueError("選出先と帳簿が異なります")
+    return dict(result, comparison=comparison)
+
+
 def brief(home, row):
     # 配布用データには生の入力、CLIの設定や保管場所、取引日表を含めない。
     summary = {k: row[k] for k in ("date", "recorded", "next", "account", "reason",
@@ -54,6 +81,10 @@ def brief(home, row):
         summary["review"] = discussion(home, row)
     except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError, OverflowError):
         summary.update(review=None, mismatch=True)
+    try:
+        summary["selection"] = selection(home, row)
+    except (ValueError, OSError, TypeError, KeyError, AttributeError):
+        summary["selection_error"] = True
     return summary
 
 

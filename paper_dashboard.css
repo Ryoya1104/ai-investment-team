@@ -198,3 +198,35 @@ footer{text-align:center;margin:27px 0}
  .by b{font-size:13px}
  .tileHead .ic{display:none}
 }
+
+.ranking{margin:0;overflow:hidden}
+.ranking summary{display:flex;align-items:center;gap:12px;padding:17px 21px;font-size:14px;color:var(--text);font-weight:650}
+.ranking summary:hover{background:#f8fcfc}
+.ranking summary .ic:first-child{color:var(--sea);margin-right:5px}
+.ranking summary .ic:last-child{margin-left:3px;color:var(--sub)}
+.ranking[open] summary>.ic{transform:rotate(180deg)}
+.funnel{margin-left:auto;color:var(--sea);font-size:13px}
+.inside{border-top:1px solid var(--line);padding:0 21px 20px}
+.inside p{margin:14px 0}
+.inside small,.rulesText{display:block;color:var(--sub);line-height:1.8;margin-top:4px}
+.rulesText{font-size:13px;margin-bottom:12px}
+.rankRow{display:grid;grid-template-columns:18% 20% 1fr;gap:12px;border-top:1px solid var(--line);padding:15px 0;font-size:13px}
+.rankRow:nth-last-child(2){border-bottom:1px solid var(--line);margin-bottom:12px}
+.rankRow b{font-size:14px}
+.rankRow .badge{margin-right:4px}
+.points{display:flex;flex-wrap:wrap;gap:5px 15px;margin-top:7px;font-size:12px}
+.pickReason{margin:0 20px 16px;background:#f5f8fa;padding:11px 14px;font-size:13px;border-radius:9px}
+.pickReason small{display:block;margin-top:5px}
+@media(max-width:1020px){
+ .rankRow{grid-template-columns:1fr 1fr}
+ .rankRow>div:last-child{grid-column:1/-1}
+ .ranking summary{flex-wrap:wrap;justify-content:space-between;padding:14px;gap:6px}
+ .funnel{order:3;width:100%;font-size:12px}
+}
+@media(max-width:540px){
+ .inside{padding:0 14px 14px}
+ .rankRow{gap:8px}
+ .rankRow b{display:block}
+ .ranking summary{font-size:13px}
+ .funnel{font-size:11px}
+}

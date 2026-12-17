@@ -22,7 +22,7 @@ from swing.forward import digest, JST
 from swing.record_store import save_once
 import team_exchange as ex
 import team_forward as forward
-import team_input_windows as windows
+import paper_selection as selection
 import team_inputs
 from team_review import Budget
 import team_session as session
@@ -108,7 +108,7 @@ def next_session(home, day, client):
     return forward.sessions(day, data["sessions"])[0]
 
 
-def decide(root, home, day, tomorrow, prior, account, market, labels, now, login):
+def decide(root, home, day, tomorrow, prior, account, market, study, run, now, login):
     directory = home/"sessions"/day
     file = directory/"inputs"/(day+".json")
     trial = directory/"team"
@@ -117,28 +117,25 @@ def decide(root, home, day, tomorrow, prior, account, market, labels, now, login
         return commit(home, prior, day, tomorrow, account, now(), "登録期限超過・新規なし",
                       calls=start_count(trial))
     budget = Budget(RULES["capital"], RULES["risk_pct"], RULES["slots"], RULES["earnings_days"])
-    if not file.exists():
-        team_inputs.freeze(root, directory, budget, day)
-    snapshot = team_inputs.load(file)
+    snapshot = selection.freeze(root, file, run, day, study, market, account, budget)
     report = snapshot["report"]
     cutoff = forward.stamp(report["cutoff"])
     if (snapshot["version"] != 4 or snapshot["date"] != day or Budget(**snapshot["budget"]) != budget
             or not moment(day, 20, 15) <= cutoff <= now()):
         raise ValueError("当日の夜間の固定資料を確認してください")
-    # 保存済みの開示と日足から匿名資料を復元。予定・会社区分の変更を検出する。
-    stage, = windows.inspect(root, [file])["snapshots"]
-    if stage["source"] != digest(snapshot) or stage["daily"]["status"] != "observed":
-        raise ValueError("開示の照合が未完了です")
-    firms = describe(snapshot, labels)
+    firms = describe(snapshot, snapshot["labels"])
+    cases = ex.public_cases(report["rows"], include_flat=True, defer_rebound=True)
+    cases = ex.financial_cases(cases, report.get("filing_notes", {}))
+    ordered = [(r["label"], r["code"]) for r in snapshot["selection"]["items"] if r.get("label")]
+    if (len(firms) > selection.CAP or any(f["screen"]["status"] != "passed" for f in firms.values())
+            or [(k, firms[k]["code"]) for k in cases] != ordered):
+        raise ValueError("順位と審査対象が異なります")
     for label, firm in firms.items():
-        facts = stage["companies"][label]
-        if facts["code"] != firm["code"] or facts["name"] != firm["name"]:
-            raise ValueError("会社の照合先が異なります")
-        firm["observations"] = ex.observations(facts["case"])
+        firm["observations"] = ex.observations(cases[label])
     order = proof = None
     if account["active"]:
         reason = "保有枠使用中"
-    elif not any(f["screen"]["status"] == "passed" for f in firms.values()):
+    elif not firms:
         reason = "仮条件に該当なし"
     elif start_count(trial):
         # 異常終了後は保存済みの完了結果だけを使用。途中から依頼を送り直さない。
@@ -192,14 +189,14 @@ def process(root, home, first, now=clock, login=connect, client=load_client):
         tomorrow = next_session(home, day, client)
         if day < latest and now() < moment(tomorrow, 9):
             raise ValueError("候補日と取引日が一致しません")
-        labels = {}
+        study = None
         if day == latest and now() < moment(tomorrow, 9):
             events = {e["kind"]: e for e in latest_run["events"] if e["date"] == day}
             if ("links" not in events or forward.stamp(events["links"]["reviewed"]) < moment(day, 20, 15)
                     or events["links"]["status"] != "checked"):
                 return ledger, "夜間資料の照合待ち", (day, account)
-            labels = light_study.read_saved(root, day, sha)["labels"]
-        prior = decide(root, home, day, tomorrow, prior, account, market, labels, now, login)
+            study = light_study.read_saved(root, day, sha)
+        prior = decide(root, home, day, tomorrow, prior, account, market, study, latest_run, now, login)
         ledger.append(prior)
         day = tomorrow
     if now() >= moment(day, 17):
