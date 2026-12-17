@@ -112,3 +112,36 @@ class DebateRunTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.start(10)
         self.assertEqual(self.count, 3)
+
+    def test_each_side_can_change_one_condition_within_original_budget(self):
+        self.args.conditions = True
+        self.assertEqual(self.start(0)["step"], "prepare")
+        part = self.start(27)
+        self.assertEqual((part["step"], part["fresh"]), (trial.changes.NAME, 27))
+        self.args.conditions = False
+        with self.assertRaises(ValueError):
+            self.start(32)
+        prior = trial.limits.prepare(self.args)
+        with self.assertRaises(ValueError):
+            trial.limits.conduct(prior)
+        self.args.conditions = True
+        result = self.start(32)
+        self.assertEqual(result["fresh"], 5)
+        self.assertEqual(result["results"][trial.changes.NAME]["requests"], 8)
+        self.assertEqual(result["results"][trial.changes.NAME]["counts"]["responses"], 2)
+        self.assertNotIn(trial.limits.NAME, result["results"])
+        self.assertEqual(self.start(0)["results"], result["results"])
+        self.assertEqual(self.start(32)["fresh"], 0)
+        self.assertEqual(self.count, 32)
+        (self.root/self.day/trial.changes.NAME/"original"/"calls"/"alone").rename(self.root/"other")
+        with self.assertRaises(ValueError):
+            self.start(32)
+
+    def test_previous_choice_prevents_another_eight(self):
+        self.assertEqual(self.start(32)["state"], "complete")
+        self.args.conditions = True
+        with self.assertRaises(ValueError):
+            self.start(8)
+        with self.assertRaises(ValueError):
+            trial.changes.conduct(trial.changes.prepare(self.args))
+        self.assertEqual(self.count, 32)

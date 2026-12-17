@@ -8,6 +8,7 @@ from swing.forward import digest
 import team_context_questions as context
 import team_first_reply as first
 import team_preopen_run as preopen
+import team_question_changes as changes
 import team_question_limits as limits
 import team_reply_context as evidence
 import team_reply_questions as questions
@@ -16,7 +17,8 @@ import team_support_check as support
 
 STEPS = ((questions, questions.LIMIT), (context, questions.LIMIT), (limits, limits.LIMIT))
 LIMIT = sum(cap for _, cap in STEPS)
-NAMES = {questions.NAME: "相互質問", context.NAME: "当日の動きの補足", limits.NAME: "片方の観測だけを確認"}
+NAMES = {questions.NAME: "相互質問", context.NAME: "当日の動きの補足",
+         limits.NAME: "片方の観測だけを確認", changes.NAME: "両役に二つの変化を確認"}
 STATES = {"ready": "未完了", "held": "記録の確認が必要・再送なし", "complete": "完了"}
 
 
@@ -31,15 +33,18 @@ def validate(root, day, rows):
     return records
 
 
-def inventory(root, day):
+def inventory(root, day, steps=STEPS):
+    other = limits if steps[-1][0] is changes else changes
+    if (root/day/other.NAME).exists():
+        raise ValueError("最後の検査の種類が保存済みの記録と異なります")
     rows = []
-    for module, cap in STEPS:
+    for module, cap in steps:
         group = root/day/module.NAME
         protocol = (group/"protocol"/(day+".json")).is_file()
         starts = set(group.glob("*/calls/*/started"))
         replies = set(group.glob("*/calls/*/*.json"))
         complete = (group/"result"/(day+".json")).is_file()
-        stages = limits.STAGES if module is limits else questions.STAGES
+        stages = module.STAGES if module in (limits, changes) else questions.STAGES
         order = [group/actor/"calls"/s/"started" for s in stages for actor in questions.ACTORS]
         if (group.exists() and not protocol or len(starts) > cap or len(replies) > len(starts)
                 or set(order[:len(starts)]) != starts
@@ -57,7 +62,8 @@ def run(args, limit, *, connect=None, notice=None):
     day = proof["date"]
     if set(packets) != {day} or proof["mode"] not in ("live", "supplement"):
         raise ValueError("登録済みの1日だけが対象です")
-    initial = inventory(root, day)
+    steps = (*STEPS[:-1], (changes, changes.LIMIT)) if getattr(args, "conditions", False) else STEPS
+    initial = inventory(root, day, steps)
     saved = validate(root, day, initial)
     start = sum(k["started"] for k in initial)
     new, runner = 0, None
@@ -66,7 +72,7 @@ def run(args, limit, *, connect=None, notice=None):
                 models=list(preopen.MODELS), orders=False, changes_priority=False)
 
     def status(state, step):
-        logs = inventory(root, day)
+        logs = inventory(root, day, steps)
         if sum(k["started"] for k in logs) != start + new:
             raise ValueError("試行記録と今回の新規依頼数が一致しません")
         return dict(base, state=state, step=step, started={r["step"]: r["started"] for r in logs},
@@ -84,13 +90,13 @@ def run(args, limit, *, connect=None, notice=None):
         raise ValueError("元の当日の資料が異なります")
     session.fixed(root/"reply-context", day, prices, bool(limit))
 
-    for index, (module, cap) in enumerate(STEPS):
+    for index, (module, cap) in enumerate(steps):
         if module is questions:
             original = bundle = questions.prepare(args)
         elif module is context:
             extended = bundle = context.prepare(args, prior=original)
         else:
-            bundle = limits.prepare(args, prior=original, supplement=extended)
+            bundle = module.prepare(args, prior=original, supplement=extended)
         folder, config, tasks, reference = bundle[:4]
         spec, subjects = tasks[day]
         if (folder != root or settings != config or spec["source"] != base["source"]
@@ -135,6 +141,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     support.options(parser)
     parser.add_argument("--limit", required=True, type=int)
+    parser.add_argument("--conditions", action="store_true", help="最後の8回を全対象の二つの変化の検査に使う")
     parser.add_argument("--codex", type=Path)
     args = parser.parse_args(argv)
     support.check(parser, args)
