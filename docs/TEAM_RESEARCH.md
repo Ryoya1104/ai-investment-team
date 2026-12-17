@@ -809,3 +809,12 @@ python team_deliberation_live_view.py --input $source --folder $personal --revis
 ```
 
 実測用です。当初の登録・試行を照合してから、期限前の事前登録と期限後の補足を分けます。期限後の補足を希望する場合だけ `--supplement` を付けます。当初と異なる版で再検査した場合は `--revised` も指定します。期限前に始めても登録が間に合わなかった検査は補足です。外部アクセス、発注、追加のモデル実行はなく、未受信の期間をゼロ扱いしません。
+
+### 追加の質問と応答を、注意書きを加えない場合にも比べる
+
+```powershell
+python team_deliberation_cross.py --input $source --folder $personal --inspect
+python team_deliberation_cross.py --from-month $fromMonth --as-of $asOf --folder $monthly --prior $prior --snapshot $snapshot --archive $archive --inspect
+```
+
+上の全論点の比較を完了してから実行します。必要があれば実測で `--revised` に同時点の第4版を指定できます。上の検査の質問・応答を照合し、同じ資料・順序・選択肢で統括に注意書きを加えない場合と比べます。対象日の通常順初回、同文と逆順で各2件の日ごと最大6件。全ての論点への対話がなければ追加の依頼はありません。照合は上限0。新規の場合だけ `--inspect` の代わりに `--limit` と `--codex` で確認した件数の範囲と公式CLIを指定します。回答を優先や登録に反映しません。
