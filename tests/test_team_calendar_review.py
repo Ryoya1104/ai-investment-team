@@ -79,3 +79,28 @@ class CalendarTests(unittest.TestCase):
         for key in ("day", "at", "code", "name", "schedule"):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 daily.render(*args, schedules={"S01": dict(item, **{key: "different"})})
+
+    def test_schedules_cover_all_candidates_before_selection(self):
+        choices = [dict(code=k, selected=k != "56780") for k in ("12340", "56780", "90120")]
+        study = dict(labels={"S01": "90120", "S02": "12340"}, candidates=choices)
+        links = dict(entries=[dict(code=k["code"]) for k in choices])
+        plans = {k["code"]: dict(status="empty", sha256=k["code"]) for k in choices}
+        expected = audit.light_dates.counts(plans)
+        filtered = audit.selected_plans(study, links, plans, expected)
+        self.assertEqual(filtered, {"90120": plans["90120"], "12340": plans["12340"]})
+        self.assertEqual(len(plans), 3)
+        wrong = deepcopy(plans)
+        wrong["56780"]["sha256"] = "changed"
+        with self.assertRaises(ValueError):
+            audit.selected_plans(study, links, wrong, expected)
+        with self.assertRaises(ValueError):
+            audit.selected_plans(study, links, filtered, audit.light_dates.counts(filtered))
+        for change in (lambda x: x[0]["labels"].update(S01="56780"),
+                       lambda x: x[0]["labels"].update(S01="12340"),
+                       lambda x: x[0]["candidates"].append(choices[1]),
+                       lambda x: x[1]["entries"].pop(1),
+                       lambda x: x[1]["entries"].append(links["entries"][0])):
+            inputs = deepcopy([study, links, plans, expected])
+            change(inputs)
+            with self.assertRaises(ValueError):
+                audit.selected_plans(*inputs)

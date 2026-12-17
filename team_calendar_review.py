@@ -63,6 +63,20 @@ def saved_run(root, source):
     raise ValueError("固定資料に対応する起動記録を確認できません")
 
 
+def selected_plans(study, record, plans, expected):
+    # 予定の取得と照合値は発掘全社、記号と資料は上限内で選ばれた会社だけ。
+    candidates = [r["code"] for r in study["candidates"]]
+    linked = [r["code"] for r in record["entries"]]
+    chosen = {r["code"] for r in study["candidates"] if r["selected"]}
+    labels = study["labels"]
+    if (len(candidates) != len(set(candidates)) or len(linked) != len(set(linked))
+            or set(candidates) != set(linked) or set(plans) != set(candidates)
+            or len(labels) != len(chosen) or set(labels.values()) != chosen
+            or light_dates.counts(plans) != expected):
+        raise ValueError("発表予定の全社または分析対象が当時の記録と一致しません")
+    return {code: plans[code] for code in labels.values()}
+
+
 def inspect(root, source):
     report, day = source["report"], source["date"]
     run = saved_run(root, source)
@@ -80,10 +94,7 @@ def inspect(root, source):
         raise ValueError("銘柄と比較資料が一致しません")
     plans = {}
     if "dates" in check and "dates_error" not in check:
-        plans = light_dates.attach(root, record)
-        if (light_dates.counts(plans) != check["dates"]
-                or set(plans) != set(study["labels"].values()) or len(plans) != len(study["labels"])):
-            raise ValueError("発表予定の資料が当時の記録と一致しません")
+        plans = selected_plans(study, record, light_dates.attach(root, record), check["dates"])
     result = {}
     for lab, code in study["labels"].items():
         row = report["rows"][lab]
