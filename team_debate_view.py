@@ -7,6 +7,7 @@ from html import escape as esc
 from pathlib import Path
 
 from swing.forward import digest, JST
+import team_change_view as change_view
 import team_context_questions as context
 import team_context_view as extra
 import team_daily_review as daily
@@ -14,6 +15,7 @@ from team_elements import evidence, table, tag
 from team_forward import stamp
 import team_exchange as ex
 import team_opening_check as opening
+import team_question_changes as changes
 import team_question_followup as follow
 import team_question_limits as limits
 import team_question_view as shared
@@ -100,22 +102,23 @@ def discussion(label, entry, case, subject, old, after, facts, compared):
     再検討によるばらつきの可能性は残ります。</small></details>"""
 
 
-def verify_limits(reg, spec, data, result, now):
+def verify_limits(reg, spec, data, result, now, method=limits):
     if not data:
         if result["state"] != "not_applicable":
             raise ValueError("対象外の会社で追加の回答があります")
         return ""
     if (result["state"] != "complete" or result["protocol"] != digest(spec)
-            or result["date"] != reg["date"] or len(result["logs"]) != limits.LIMIT
-            or result["counts"] != limits.counts(data, result["rounds"])):
+            or result["date"] != reg["date"] or len(result["logs"]) != method.LIMIT
+            or result["counts"] != method.counts(data, result["rounds"])):
         raise ValueError("仮定の検査結果に不足か相違があります")
-    stages = [(s, a) for s in limits.STAGES for a in questions.ACTORS]
+    stages = [(s, a) for s in method.STAGES for a in questions.ACTORS]
     for (stage, actor), log in zip(stages, result["logs"], strict=True):
-        task = limits.job(data, stage, actor, result["rounds"])
+        task = method.job(data, stage, actor, result["rounds"])
         if (log["actor"] != actor or log["name"] != stage or log["request"] != digest(task)
                 or log["status"] != "completed" or set(result["rounds"][stage][actor]) != set(task["schema"]["properties"])):
             raise ValueError("仮定の検査で問いや回答の取り違えがあります")
-    return "片方だけを確認した仮定　"+report_time(result, reg, now)
+    name = "二つの変化を仮定" if method is changes else "片方だけを確認した仮定"
+    return name+"　"+report_time(result, reg, now)
 
 
 def timeline(bundle, label):
@@ -141,7 +144,7 @@ def timeline(bundle, label):
     return '<small class="actual">実際の値動き　'+"<br>".join(esc(line) for line in rows)+"</small>"
 
 
-def cards(bundle, markets, comparison, cases, later, facts, initial, extended, extra_test, final, now, starts):
+def cards(bundle, markets, comparison, cases, later, facts, initial, extended, extra_test, final, now, starts, method):
     _, reg, record, _, snapshot = bundle
     day = reg["date"]
     _, _, packets, ref = initial
@@ -157,7 +160,14 @@ def cards(bundle, markets, comparison, cases, later, facts, initial, extended, e
     if affected:
         last = stamp(original["logs"][-1]["finished"])
         notes.append("当日の動きを補足　"+shared.steps_for(context_spec, added, updated, last, now))
-    notes.append(verify_limits(reg, plan, data, final, now))
+    selected = plan["selection"]
+    if method is changes:
+        if set(data) != set(subjects) or plan["instructions"] != digest(changes.GUIDE):
+            raise ValueError("見直す条件と当初の資料が異なります")
+    if set(selected) != set(subjects):
+        raise ValueError("当初の質問の対象が異なります")
+    overlap = sum(row["selected"] for row in selected.values())
+    notes.append(verify_limits(reg, plan, data, final, now, method))
     contrasts = context.inspect(affected, original, updated)
     articles, links = [], []
     for label, row in snapshot["report"]["rows"].items():
@@ -174,7 +184,8 @@ def cards(bundle, markets, comparison, cases, later, facts, initial, extended, e
             topic = added[label] if related else subjects[label]
             detail = discussion(label, entry, later[label], topic, original, updated, observed[label], contrasts.get(label))
             if label in data:
-                detail += single_side(label, data, final)
+                show = change_view.company if method is changes else single_side
+                detail += show(label, data, final)
             follow_text = follow.display(bundle, markets, label, entry, topic, original, updated if related else None)
             detail += timeline(bundle, label)
             detail += "<details><summary>主張と弱点を実際の日足で照合する</summary>"+follow_text+"</details>"
@@ -183,7 +194,7 @@ def cards(bundle, markets, comparison, cases, later, facts, initial, extended, e
             detail = f'<p>第4版で{why}ため、相互質問はありません。</p>'+timeline(bundle, label)
         articles.append(f"""<article id="{label}"><div class="heading"><h2>{title}</h2><a href="#top">一覧へ</a></div>
         <small>寄り付き前の統括　{decision}　／　{support}</small>{detail}{starts.get(label, "")}</article>""")
-    return links, articles, [t for t in notes if t], len(subjects), len(data)
+    return links, articles, [t for t in notes if t], len(subjects), overlap
 
 
 def build(args, clock):
@@ -204,15 +215,17 @@ def build(args, clock):
     comparison = first["comparison"]
     initial = questions.prepare(args)
     extended = context.prepare(args, prior=initial)
-    extra_test = limits.prepare(args, prior=initial, supplement=extended)
-    result, n = limits.conduct(extra_test)
+    method = changes if (initial[0]/reg["date"]/changes.NAME).exists() else limits
+    extra_test = method.prepare(args, prior=initial, supplement=extended)
+    result, n = method.conduct(extra_test)
     if n:
         raise ValueError("保存した相互質問だけで再現できません")
     schedules = daily.calendar.inspect(root, raw)
     amounts = daily.money.live(root, raw, schedules)
     starts = opening.sections(bundle, raw, markets, amounts)
     links, articles, times, count, overlap = cards(bundle, markets, comparison, cases, later, facts,
-                                                   initial, extended, extra_test, result, now, starts)
+                                                   initial, extended, extra_test, result, now, starts, method)
+    report = change_view.overview(result) if method is changes and count else ""
     registered = reg["initial"]
     firms = raw["report"]["rows"]
 
@@ -248,7 +261,7 @@ def build(args, clock):
     <h1>{title}</h1><p>{explanation}</p><div class="scores">{top}</div></section>
     <aside class="notice">強気役と弱気役の相互質問は追加検査です。{extra_word}
     観測に基づく選択式の問いと回答です。仮定と実際の値動きを分けています。初回の優先は変更しません。発注はありません。</aside>
-    {"".join(articles)}
+    {report}{"".join(articles)}
     <section class="box" id="times"><h2>検査の範囲</h2>
     <p>資料の照合　{daily.live.time_label(registered["cutoff"])}　／　初回の登録　{daily.live.time_label(reg["frozen_at"])}</p>
     <p>{timing}</p><small>日本時間。事前登録の締め切り　{daily.live.time_label(reg["deadline"])}。
