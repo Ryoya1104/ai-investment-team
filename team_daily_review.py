@@ -334,7 +334,7 @@ def build(args, clock):
     if getattr(args, "risk_review", False):
         independent = risks.live(args.folder, ledger, bundle[1], plan, cases, first, notes)
     compare = context_view.display if getattr(args, "context", False) else None
-    mutual = mutual_view.display(args, bundle, later, now, compare)
+    mutual = mutual_view.display(args, bundle, later, now, compare, markets)
     return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support,
                   schedules, amounts, independent, values, filings, mutual)
 

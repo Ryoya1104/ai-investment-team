@@ -99,7 +99,7 @@ def display(args, source, before, now):
     if fresh or set(spec["affected"]) != set(comparisons):
         raise ValueError("補足を含む相互質問の検査が未完了です")
     if not comparisons:
-        return {}, "当日の動きの補足は対象なし"
+        return {}, "当日の動きの補足は対象なし", None
     last = initial.stamp(old["logs"][-1]["finished"])
     when = initial.steps_for(spec, subjects, result, last, now)
     sections = {}
@@ -108,4 +108,4 @@ def display(args, source, before, now):
         if facts["day"] != day or facts["code"] != reference["daily"][day]["rows"][label]["code"]:
             raise ValueError("当日と異なる資料です")
         sections[label] = section(label, subjects[label], facts, before, result, pair)
-    return sections, "当日の動きを伝えた"+when
+    return sections, "当日の動きを伝えた"+when, result
