@@ -800,3 +800,12 @@ python team_deliberation_prices.py --input $source --folder $personal --revised 
 ```
 
 初回の資料・登録・会社の対応・既存の比較結果を照合し、価格のある期間だけ追加の判断を計算します。補足を明示すると事前登録済みと分けた参考照合です。第4版へ差し替えた比較では、元の登録の統括と第4版の統括を別々に表示します。主な評価期間は5営業日。初回の単独と統括はそれぞれの「追跡」を等分して比べます。優先を変えず、売買や資金配分に使いません。
+
+### 統括の再検討とその後の会社別の値動き
+
+```powershell
+python team_deliberation_live_view.py --input $source --folder $personal --out $privatePage
+python team_deliberation_live_view.py --input $source --folder $personal --revised $version4 --supplement --out $extraPage
+```
+
+実測用です。当初の登録・試行を照合してから、期限前の事前登録と期限後の補足を分けます。期限後の補足を希望する場合だけ `--supplement` を付けます。当初と異なる版で再検査した場合は `--revised` も指定します。期限前に始めても登録が間に合わなかった検査は補足です。外部アクセス、発注、追加のモデル実行はなく、未受信の期間をゼロ扱いしません。
