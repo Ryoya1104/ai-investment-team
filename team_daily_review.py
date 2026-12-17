@@ -21,6 +21,7 @@ import team_notes
 import team_note_scope as note_scope
 import team_pair_reasons_view as reasons
 import team_price_view
+import team_question_view as mutual_view
 import team_reply_watch as watch
 import team_risk_notes as risks
 import team_session
@@ -204,7 +205,7 @@ def dossier(label, title, bundle, case, decisions, fact, later, tests, detail, s
 
 
 def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, support=None,
-           schedules=None, amounts=None, independent=None, values=None, filings=None):
+           schedules=None, amounts=None, independent=None, values=None, filings=None, mutual=None):
     check(bundle, raw, plan, cases, first, facts, later)
     data, reg, record, _, _ = bundle
     base = reg["initial"]
@@ -220,6 +221,9 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
     differences, when = support or ({}, "")
     if when:
         time = (("二つの観測の比較　"+time+"。") if time else "")+"根拠の重複の点検　"+when
+    discussions, ended = mutual or ({}, "")
+    if ended:
+        time = (time+"。" if time else "") + ended + "。"
     mode = "別枠で事前登録　"+live.time_label(record["frozen_at"]) if not data["supplemental"] else (
         "締め切り後の補足" if data["late"] else "事前登録に含めない補足")
     if data["revised"]:
@@ -254,7 +258,7 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, s
             measure = amounts[label]
             money.verify(measure, base["rows"][label]["code"], reg["date"], row["research"]["screen"])
             schedule += money.render(measure)
-        schedule += figures.get(label, "") + statements.get(label, "")
+        schedule += discussions.get(label, "") + figures.get(label, "") + statements.get(label, "")
         note = screen(case, answer, facts[label], measure)
         summary.append([f'<a href="#{label}">{title}</a>', esc(answer["単独"]["評価"]),
                         esc(lead["評価"]), evidence(case, lead["根拠"]), note])
@@ -328,8 +332,9 @@ def build(args, clock):
     independent = None
     if getattr(args, "risk_review", False):
         independent = risks.live(args.folder, ledger, bundle[1], plan, cases, first, notes)
+    mutual = mutual_view.display(args, bundle, later, now)
     return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support,
-                  schedules, amounts, independent, values, filings)
+                  schedules, amounts, independent, values, filings, mutual)
 
 
 def main(argv=None):
@@ -337,6 +342,7 @@ def main(argv=None):
     live.follow.arguments(parser)
     parser.add_argument("--numbers", action="store_true")
     parser.add_argument("--filings", action="store_true")
+    parser.add_argument("--mutual", action="store_true")
     parser.add_argument("--risk-review", action="store_true")
     parser.add_argument("--reasons", action="store_true")
     parser.add_argument("--support", action="store_true")
