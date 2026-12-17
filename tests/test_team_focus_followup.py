@@ -1,5 +1,8 @@
 from copy import deepcopy
 from datetime import date, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -46,6 +49,27 @@ class TestFollow(unittest.TestCase):
         self.assertEqual(result["summary"]["new_dates"]["optional"]["issues"], 0)
         with patch.object(follow, "evaluate", return_value=(result, data[2])):
             self.assertEqual(follow.main(["--from-month", "2026-04-01", "--as-of", "2026-04-06", "--folder", "."]), 0)
+
+    def test_filing_followup_uses_the_same_archive_as_the_input(self):
+        packets, answers, source, trace, quality = fixture()
+        day = next(iter(packets))
+        followup = dict(input=digest(source), source=digest(trace),
+                        horizons={h: dict(daily={day: {"S01": {}}}) for h in trace["horizons"]})
+        with TemporaryDirectory() as tmp:
+            folder, shared = Path(tmp)/"study", Path(tmp)/"shared"
+            args = SimpleNamespace(folder=folder, archive=shared, snapshot=date(2026, 4, 8))
+            with patch("light_windows.root_dir", return_value=Path(tmp)/"daily"), \
+                    patch.object(follow.optional, "inputs", return_value=(folder, packets, {}, source)), \
+                    patch.object(follow.optional, "verify", return_value=answers), \
+                    patch.object(follow.trial.filing, "load", return_value=("ref", "base")), \
+                    patch.object(follow.claims, "evaluate", return_value=(trace, quality)), \
+                    patch.object(follow.filings, "evaluate", return_value=followup) as later:
+                result, _ = follow.evaluate(args, save=True)
+                self.assertEqual(result["follow"], digest(followup))
+                later.assert_called_once_with("ref", "base", (shared/"monthly-filings").resolve(),
+                                              "2026-04-08", trace)
+                self.assertEqual(follow.evaluate(args), (result, source))
+                self.assertFalse(shared.exists())
 
     def test_other_model_keeps_or_checks_the_issue(self):
         packets, answers, *_ = fixture()

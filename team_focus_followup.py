@@ -11,6 +11,7 @@ import team_focus_optional as optional
 import team_focus_trial as trial
 import team_monthly_claims as claims
 import team_monthly_followup as filings
+from team_monthly_filings import locations
 
 MODES = ("separate", "optional")
 ORDER = tuple((a, o) for a in trial.ACTORS for o in trial.ORDERS)
@@ -157,7 +158,8 @@ def evaluate(args, *, save=False):
         base = trial.monthly.load(folder, args.from_month, args.as_of, args.prior)
     trace, quality = claims.evaluate(folder, base, ref)
     if args.archive:
-        follow = filings.evaluate(ref, base, args.archive, args.snapshot.isoformat(), trace)
+        _, archive = locations(args)
+        follow = filings.evaluate(ref, base, archive, args.snapshot.isoformat(), trace)
     compared = combine(packets, results, source, trace, quality, follow)
     claims.check(target, "focus-followup", compared, save=save)
     return compared, source
