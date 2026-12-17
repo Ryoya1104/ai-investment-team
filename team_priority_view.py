@@ -17,6 +17,7 @@ from team_history_view import anchor, company
 from team_inputs import private_folder
 from team_monthly_cash_view import percent, yen
 import team_priority_score as score
+import team_risk_notes as risks
 
 LABEL = dict(single="単独の優先", lead="統括の優先", first_single="単独の選択肢の先頭",
              first_lead="統括の選択肢の先頭", questions="質問のみ", dialogue="応答あり",
@@ -133,8 +134,11 @@ def review(case, prior, risk):
     return (f'{esc(risk["確認"])}<small>{text}</small>', focus+(" ／ "+esc(reply) if reply else ""))
 
 
-def card(day, row, checks, result, data, amounts, batch):
+def card(day, row, checks, result, data, amounts, batch, independent=None):
     header, notes = [], []
+    reviewed = []
+    if independent is not None and set(independent) != set(row["passed"]):
+        raise ValueError("リスク確認の会社が異なります")
     for label, item in checks.items():
         amount = amounts[day, label]
         money.verify(amount, row["codes"][label], day, item["screen"])
@@ -144,6 +148,8 @@ def card(day, row, checks, result, data, amounts, batch):
         single = lead = risk = debate = "—"
         if status == "passed":
             case = data["cases"][label]
+            if independent is not None:
+                reviewed.append(risks.display(independent[label], result["risks"][label], company=item["name"]))
             risk, debate = review(case, data["prior"][label], result["risks"][label])
             for arm in ("single", "lead"):
                 thought = result["turns"].get(arm, {}).get("rows", {}).get(label)
@@ -175,7 +181,7 @@ def card(day, row, checks, result, data, amounts, batch):
     <details><summary>単独・統括と、質問と応答を比較した各回の優先</summary>
     {table(["条件", "優先", "仮の損益", "仮残高"], focus)}</details>
     {('<details><summary>仮の購入金額と想定損失</summary>'+"".join(notes)+'</details>') if notes else ""}
-    </article>"""
+    {"".join(reviewed)}</article>"""
 
 
 def other_runs(report):
@@ -194,9 +200,11 @@ def other_runs(report):
     return "".join(body)+table(["費用の仮定", "単独の優先", "統括の優先", "応答ありの優先"], rows)
 
 
-def render(report, bundle, decisions, amounts):
+def render(report, bundle, decisions, amounts, independent=None):
     _, samples, _, verified, source, _ = bundle
     days = sorted(samples)
+    if independent is not None and sorted(independent) != days:
+        raise ValueError("リスクの比較日が違います")
     if (not days or report.get("checksum") != digest({k: v for k, v in report.items() if k != "checksum"})
             or report["schedule"] != digest(verified) or report["source"] != digest(source)
             or report["decisions"] != digest(decisions) or report["plan"] != score.PLAN
@@ -231,7 +239,8 @@ def render(report, bundle, decisions, amounts):
         counts["same"] += (bool(row["groups"]["lead"]) and row["groups"]["single"] == row["groups"]["lead"])
         counts["difference"] += row["groups"]["questions"] != row["groups"]["dialogue"]
         rows.append(decision_line(d, row, checks, batch))
-        details.append(card(d, row, checks, result, data, amounts, batch))
+        more = independent[d] if independent is not None else None
+        details.append(card(d, row, checks, result, data, amounts, batch, more))
     worst = min((d for d in days if lead["history"][d]["legs"]),
                 key=lambda d: D(lead["history"][d]["net"]), default=None)
     loss = ""
@@ -277,6 +286,7 @@ def render(report, bundle, decisions, amounts):
     <small>各月の保有期間終了時点の残高。最大下落率は仮の日次残高のピークからの最大の落ち込みです。</small>
     <details><summary>条件をそろえた月だけの比較と、費用を変えた結果</summary>
     {other_runs(report)}</details></section>
+    {risks.overview(independent)}
     <section class="box" id="months"><h2>月初ごとの判断</h2>
     <p>日付を選ぶと、その月の全候補の仮条件・指摘・値動きに移ります。「—」は仮の配分なし。</p>
     {table(["候補日", "通過社数", "統括の選択肢", "単独の優先", "単独の損益", "統括の優先", "統括の損益"], rows)}</section>
@@ -302,6 +312,7 @@ def render(report, bundle, decisions, amounts):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     score.trial.dates.filings.add_options(parser)
+    parser.add_argument("--risk-review", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     private_folder(args.out.parent)
@@ -309,7 +320,8 @@ def main(argv=None):
         parser.error("新規のHTMLを指定してください")
     report, bundle, decisions = score.evaluate(args)
     values = money.monthly(*bundle[3:])
-    page = render(report, bundle, decisions, values)
+    independent = risks.monthly(bundle, decisions) if args.risk_review else None
+    page = render(report, bundle, decisions, values, independent)
     with args.out.open("x", encoding="utf-8") as output:
         output.write(page)
     print("月初の優先と仮の配分を保存。モデルへの新規依頼なし")
