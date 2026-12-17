@@ -117,11 +117,10 @@ class DailyTest(unittest.TestCase):
         self.link("light_study.market", (self.market, {}))
         self.link("light_study.read_saved", dict(labels={"S01": "33330"}))
         self.link("next_session", TOMORROW)
-        self.link("team_inputs.freeze", None)
-        self.link("team_inputs.load", self.source)
-        self.stage = dict(daily=dict(status="observed"), companies=dict(S01=dict(
-            code="33330", name=self.item["name"], case=dict(signs=dict(T1=1)))))
-        self.link("windows.inspect", dict(snapshots=[self.stage]))
+        self.item["research"].update(signals={"T1": 1}, missing={
+            k: "insufficient" for k in ("fundamental", "breakout", "news", "rebound")})
+        self.source.update(labels={"S01": "33330"}, selection={"items": [{"code": "33330", "label": "S01"}]})
+        self.freeze = self.link("selection.freeze", self.source)
         self.call = self.link("analyze", None)
         self.result = dict(comparison=dict(complete=True, lead="S01", rows={"S01": {
             "強気": "T1", "統括": {"評価": "追跡", "根拠": "T1"}, "リスク": {"確認": "追跡可", "注目": "T1"},
@@ -133,7 +132,6 @@ class DailyTest(unittest.TestCase):
         return p.start()
 
     def process(self):
-        self.stage["source"] = daily.digest(self.source)
         return daily.process(self.home, self.home, DAY, now=lambda: self.now)
 
     def test_replay_weekend_and_one_registration(self):
@@ -158,13 +156,15 @@ class DailyTest(unittest.TestCase):
         self.run["events"][0]["status"] = "partial"
         self.assertFalse(self.process()[0])
         self.run["events"][0]["status"] = "checked"
-        self.stage["daily"]["status"] = "pending"
+        self.freeze.side_effect = ValueError("日別取得未完了")
         with self.assertRaises(ValueError):
             self.process()
         self.call.assert_not_called()
 
     def test_no_screened_company_means_zero_calls(self):
-        self.item["research"]["screen"] = dict(status="unknown_schedule")
+        self.source["report"]["rows"] = {}
+        self.source["labels"] = {}
+        self.source["selection"]["items"] = []
         row = self.process()[0][0]
         self.assertEqual(row["calls"], 0)
         self.assertIsNone(row["order"])
@@ -182,7 +182,7 @@ class DailyTest(unittest.TestCase):
         self.call.assert_not_called()
 
     def test_material_changes_are_rejected(self):
-        self.stage["companies"]["S01"]["code"] = "40400"
+        self.source["labels"]["S01"] = "40400"
         with self.assertRaises(ValueError):
             self.process()
         self.call.assert_not_called()
