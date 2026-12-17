@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 
 from swing.forward import digest
+import team_condition_finance as finance
 import team_context_questions as context
 import team_exchange as ex
 import team_focus_trial as trials
@@ -35,6 +36,10 @@ GUIDE = dict(parent=context.GUIDE, stages=STAGES, options=OPTIONS, start=START, 
              target="all-compared", orders=False, changes_priority=False)
 
 
+def guide(spec):
+    return dict(GUIDE, finance=finance.GUIDE) if "financial_context" in spec else GUIDE
+
+
 def panel(subjects):
     result = {}
     for label, row in subjects.items():
@@ -48,6 +53,7 @@ def panel(subjects):
                              主張だけ崩れる=[row["見直す条件"], row["指摘"][focus]],
                              弱点だけ反転=[support, describe(focus, 1, include_flat=True, forecast=True)])
     return result
+
 
 def job(data, stage, actor, rounds):
     if not data or stage not in STAGES or actor not in first.ACTORS:
@@ -64,7 +70,14 @@ def job(data, stage, actor, rounds):
                 source = rounds["alone"][role][label]
                 row[title] = {k: source[k] for k in FIELDS}
     prompt = first.ACTORS[actor]+"を担当。"+START+(AGAIN if again else "")
-    return ex.job(stage, prompt, items, {k: OPTIONS for k in items}, reverse=stage == "reverse")
+    use_finance = {finance.KEY in row for row in items.values()}
+    if len(use_finance) != 1:
+        raise ValueError("決算の補足の有無が揃っていません")
+    options = OPTIONS
+    if True in use_finance:
+        prompt += finance.PROMPT
+        options = {**OPTIONS, **finance.OPTIONS}
+    return ex.job(stage, prompt, items, {k: options for k in items}, reverse=stage == "reverse")
 
 
 def contrast(rounds, label, actor):
@@ -107,6 +120,7 @@ def study(data, call):
             current[actor] = items
     return dict(state="complete", rounds=rounds, counts=counts(data, rounds))
 
+
 def prepare(args, prior=None, supplement=None):
     source = first.prepare(args) if prior is None else prior
     extended = context.prepare(args, prior=source) if supplement is None else supplement
@@ -115,7 +129,11 @@ def prepare(args, prior=None, supplement=None):
     base, _ = tasks[day]
     expanded = extended[2][day][1]
     data = panel(expanded or source[2][day][1])
-    spec = dict(base, subjects=digest(data), instructions=digest(GUIDE))
+    spec = dict(base)
+    path = root/day/NAME/"protocol"/(day+".json")
+    if data and finance.enabled(args, path):
+        data, spec["financial_context"] = finance.attach(args, base, reference, data)
+    spec.update(subjects=digest(data), instructions=digest(guide(spec)))
     return root, settings, {day: (spec, data)}, reference, old, later
 
 
@@ -128,8 +146,10 @@ def conduct(bundle, limit=0, runner=None):
         raise ValueError("同じ会社と両役の元の回答を確認してください")
     if (root/day/previous.NAME).exists():
         raise ValueError("同じ資料で片方の観測を確認する検査を既に選んでいます")
+    if any((finance.KEY in row) != ("financial_context" in spec) for row in data.values()):
+        raise ValueError("決算の補足の設定と資料が異なります")
     results, fresh = trials.run(root, packets, settings, limit, runner, None, None,
-                                name=NAME, instructions=GUIDE, per_day=LIMIT, experiment=study)
+                                name=NAME, instructions=guide(spec), per_day=LIMIT, experiment=study)
     result = results[day]
     if result["state"] == "complete":
         last = stamp((later if later["state"] == "complete" else old)["logs"][-1]["finished"])
