@@ -40,3 +40,17 @@
 ### 本人確認中に定刻を過ぎた場合
 
 復旧を開いた時点と本人確認後の記録を比べ、先に終了した定刻の失敗で本人確認後の回収まで取り消さないようにする。完了条件は、当日の定刻の記録待ちが記録なし・失敗・未完了に変わった場合だけ、同じ未取得分を1回取得できること。保存完了・実行中・別の手動試行・過去の記録の変更があれば追加の起動はしない。定刻の判定は開始時刻によるもので、手動と自動の起動元を区別できない。
+
+## 5. 発注なしで楽天RSSの応答を確認する
+
+既存の日足取得とは別の単発試験。Windows PowerShell から実行する。既存のExcelが起動中なら `busy` で中止する。別のブックは開いたり閉じたりしない。専用の未保存ブックだけを使い、Excelのイベントと自動マクロを無効にして、楽天の署名を検証した登録済みのアドインを読み込む。本人認証、利用同意、発注許可・注文の操作はしない。
+
+| コマンド | 確認範囲 |
+| --- | --- |
+| `powershell.exe -NoProfile -NonInteractive -File rss/ReadOnlyProbe.ps1` | マーケットスピード II の画面分類、Excel起動とアドイン読込 |
+| `powershell.exe -NoProfile -NonInteractive -File rss/ReadOnlyProbe.ps1 -Demo` | 実機のExcelで架空の注文・約定・保有の3シートを検査。RSS関数の呼び出しなし |
+| `powershell.exe -NoProfile -NonInteractive -File rss/ReadOnlyProbe.ps1 -Lists` | 本人のログイン後に公開銘柄コードの応答を確認し、現物の3一覧の応答種別だけを表示 |
+
+- `login` は本人のログイン待ち。`idle` は未実行。`fictional_only` は架空の確認。`responses_only` は応答種別の確認まで。いずれも注文や証券会社での約定を証明しない。
+- 参照先は楽天の[注文・約定・保有の照会関数](https://marketspeed.jp/ms2_rss/onlinehelp/ohm_002/ohm_002_05.html)と[取得項目一覧](https://marketspeed.jp/ms2_rss/onlinehelp/ohm_002/ohm_002_07.html)。3一覧の各2列を参照し、明細、識別子、価格や数量の値をファイル・標準出力に残さない。
+- `rows` は先頭数量欄の数値、`end_marker` は区切り線、`no_match` は該当なしの表示を観測した状態。応答種別が繰り返し一致しても、全件受信や口座全体の残高ゼロは断定できない。未認識の応答、切断、空白、時間切れを「注文・保有なし」に変換しない。
