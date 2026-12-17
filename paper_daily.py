@@ -230,7 +230,7 @@ def publish(home, ledger, status, pending, at):
     refresh(home, ledger, at)
 
 
-def refresh(home, ledger, at):
+def refresh(home, ledger, at, *, offline=False):
     state = {}
     try:
         saved = read(home/"dashboard-state.json")
@@ -242,7 +242,7 @@ def refresh(home, ledger, at):
     if state.get("checked"):
         status += "（帳簿確認 "+state["checked"][:16].replace("T", " ")+"）"
     dashboard.publish(home, ledger, status, state.get("pending"), at,
-                      lambda: paper_quota.request(installed_cli()))
+                      None if offline else lambda: paper_quota.request(installed_cli()))
 
 
 def main(argv=None):
