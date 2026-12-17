@@ -102,7 +102,15 @@ def proposal(day, account, firm, close):
         raise ValueError("仮注文の不整合")
     if funding_issue(account, limit, stop):
         return None
-    return dict(name=firm["name"], code=firm["code"], limit=limit, stop=stop, width=width,
+    return simulated_order(day, account, firm["code"], firm["name"], screen, close)
+
+
+def simulated_order(day, account, code, name, screen, close):
+    if (account["active"] or close.code != code or close.date != day or screen["status"] != "passed"
+            or not 0 < screen["stop"] < screen["limit"] or screen["width"] <= 0
+            or screen["shares"] < RULES["shares"] or funding_issue(account, screen["limit"], screen["stop"])):
+        raise ValueError("仮注文を作成できません")
+    return dict(name=name, code=code, limit=screen["limit"], stop=screen["stop"], width=screen["width"],
                 dates=[day], bars=digest(bars_data([close])), capital=account["cash"])
 
 
