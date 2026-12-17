@@ -76,7 +76,7 @@ def job_name(arm, part):
     return "statement_"+arm+"_"+part
 
 
-def request(rows, arm, part, rounds):
+def request(rows, arm, part, rounds, *, reverse_after=False):
     content = {}
     for label, item in rows.items():
         row = content[label] = item["before"].copy()
@@ -102,7 +102,8 @@ def request(rows, arm, part, rounds):
             guide += "強気側の応答を読んで再検討する。見方を変える理由がなければ維持する。"
             data.update(自分の初回=rounds["first"], 強気側の応答=rounds["reply"])
         options = dict(業績面=EFFECT, 仮説全体=ex.APPRAISE, 主な材料=REASON, 次の確認=CHECK)
-    return ex.job(job_name(arm, part), guide, data, {k: options for k in rows}, reverse=part == "reverse")
+    invert = part == "reverse" or (part == "after" and reverse_after)
+    return ex.job(job_name(arm, part), guide, data, {k: options for k in rows}, reverse=invert)
 
 
 def unsupported(sent, arm, rows):
