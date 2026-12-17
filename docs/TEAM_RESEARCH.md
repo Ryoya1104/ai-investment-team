@@ -1027,3 +1027,19 @@ python team_calendar_review.py --input $inputFile
 本人用の当日画面でも会社別に表示します。初回の実行と同じ日の直近データでも、後から取得した予定は使いません。受信と照合の記録を当初の起動に戻し、候補日までの公表分に限ります。入力当時に取得記録がない場合はその旨を示します。取得ミス、空の履歴、日程未定の公表、過去の履歴のみで次の予定日がない状態を区別します。未確認のときに直近の決算がないとは判断できません。
 
 発表予定日は変更される可能性があります。[J-Quants 決算発表予定日](https://jpx-jquants.com/ja/spec/fin-earnings-date)を参照。確認のための再取得、モデルの呼び出しや判断の更新は行いません。
+
+### 月初の予定を別枠で復元する
+
+当初の月初比較は日程が未確認のため、優先は全て留保に限定されています。「追跡」とした会社での試算とは区別します。次の手順では決算を付けて照合済みの当初と同じ月初のフォルダ、決算履歴の保存先と取得版を使用します。
+
+```powershell
+$monthlyDates = @('--from-month', $firstMonth, '--as-of', $asOf, '--folder', $monthly, '--prior', $prior, '--archive', $archive, '--snapshot', $snapshot)
+python team_monthly_dates.py @monthlyDates --inspect
+python team_monthly_dates.py @monthlyDates --fetch
+python team_monthly_dates.py @monthlyDates --save
+python team_monthly_dates.py @monthlyDates --check
+```
+
+通信は `--fetch` だけです。対象銘柄の予定履歴を一度取得し、同じ銘柄の確認済み記録を使います。確認できない通信や形式の不備は未定や空欄と扱いません。途中の失敗時に同じ場所を指定して再開できます。日次取得のフォルダを参照先に指定できません。
+
+[J-Quantsの予定履歴](https://jpx-jquants.com/ja/spec/fin-earnings-date)は掲載された公表日で区切ります。データごとの配信時刻が分からないため、候補日の15時30分を判断時点とした場合、当日分は除きます。同日公表の新規・変更情報は件数のみ記録します。直近実績との決算期末・四半期のつながりを確認できない場合は予定未確認を維持します。後日訂正の影響は排除できません。仮条件の通過だけで優先銘柄を決めません。

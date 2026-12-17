@@ -42,7 +42,8 @@ def plan(source, snapshot):
                 releases=light_news.WINDOW, stage="publication_time_only")
 
 
-def obtain(folder, archive, spec, clock, client=None, *, progress=None):
+def obtain(folder, archive, spec, clock, client=None, *, progress=None, storage=None):
+    lookup, acquire = storage or (light_history.as_of, light_history.capture)
     writing = client is not None
     day, ref = spec["date"], spec["snapshot"]
     fixed(folder / "plan", day, spec, writing)
@@ -56,14 +57,14 @@ def obtain(folder, archive, spec, clock, client=None, *, progress=None):
     if at > now or at.tzinfo is None:
         raise ValueError("履歴の照合時刻が不正です")
     for i, code in enumerate(spec["codes"], 1):
-        record = light_history.as_of(archive, ref, code, at)
+        record = lookup(archive, ref, code, at)
         if record is None or record["status"] not in ("observed", "empty"):
             if not writing or stamp:
                 raise ValueError("銘柄別の履歴に不足があります")
-            record = light_history.capture(client, archive, ref, code, clock=clock)
+            record = acquire(client, archive, ref, code, clock=clock)
             if record["status"] not in ("observed", "empty"):
                 raise ValueError("銘柄別の履歴を取得できませんでした")
-            if record != light_history.as_of(archive, ref, code, clock()):
+            if record != lookup(archive, ref, code, clock()):
                 raise ValueError("取得内容が一致しません")
         records[code] = record
         if progress:
