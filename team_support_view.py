@@ -10,6 +10,7 @@ import team_deliberation_live_view as live
 from team_elements import evidence, table, tag
 from team_inputs import private_folder
 import team_support_trial as study
+import team_support_lead_view as leader
 
 STRONG = dict(initial="元の応答", response="同文で再試行", guided="説明を追加",
               filtered="重複を除外", reverse="除外・逆順")
@@ -73,12 +74,19 @@ def company(day, label, data, report, result):
     {markup}"""
 
 
-def charts(bundle):
+def source(args):
+    if getattr(args, "support_lead", False):
+        return leader.lead.inputs(args)
+    return study.prepare(args), None
+
+
+def charts(bundle, comparison=None):
     _, _, samples, prior = bundle
     results, n = study.replay(bundle)
     if n or prior["checksum"] != digest({k: v for k, v in prior.items() if k != "checksum"}):
         raise ValueError("資料の確認が必要です")
     counts = study.summarize(samples, results)
+    notes, summary = leader.compare(comparison, results) if comparison else ({}, "")
     entries, stamps = {}, []
     for day, (plan, data) in samples.items():
         result = results[day]
@@ -93,7 +101,9 @@ def charts(bundle):
             stamps.append((logs[0]["started"], logs[-1]["finished"]))
         labels = sorted({x[0] for x in data["eligible"].values()})
         for label in labels:
-            entries[day, label] = company(day, label, data, prior, result)
+            entries[day, label] = company(day, label, data, prior, result)+notes.get((day, label), "")
+    if not notes.keys() <= entries.keys():
+        raise ValueError("統括と議論の対象会社が異なります")
     if stamps:
         start, end = min(a for a, _ in stamps), max(b for _, b in stamps)
         timing = "追加検査　"+live.time_label(start)+" 〜 "+live.time_label(end)+"（日本時間）"
@@ -103,11 +113,11 @@ def charts(bundle):
         timing = "弱気役の再判定は保留。強気役の回答のみ照合しました"
     else:
         timing = "今回の根拠の選び直しは対象なし"
-    return entries, counts, timing
+    return entries, counts, timing, summary
 
 
 def daily(args, bundle):
-    inputs = study.prepare(args)
+    inputs, comparison = source(args)
     prior = inputs[-1]
     data, reg, saved, result, _ = bundle
     day = reg["date"]
@@ -115,7 +125,7 @@ def daily(args, bundle):
             or prior["discussion"] != digest({day: result})
             or prior["mode"] != ("supplement" if data["supplemental"] else "live")):
         raise ValueError("表示している実測の日付・登録と根拠の確認が異なります")
-    sections, _, timing = charts(inputs)
+    sections, _, timing, _ = charts(inputs, comparison)
     notes = {}
     for (_, label), body in sections.items():
         if prior["daily"][day]["companies"][label]["code"] != reg["initial"]["rows"][label]["code"]:
@@ -160,9 +170,9 @@ def overview(prior, counts):
     元の応答をもう一度見せるだけで評価が変わる場合は、先に区別します。</p>{peer}"""
 
 
-def render(bundle):
+def render(bundle, comparison=None):
     prior = bundle[-1]
-    entries, counts, timing = charts(bundle)
+    entries, counts, timing, summary = charts(bundle, comparison)
     mode = dict(supplement="実測の補足", live="実測の登録後に再検討", filing="月初の事後検査")[prior["mode"]]
     stats = [("重複を選べた論点", counts.get("eligible", 0)), ("元の応答で重複", counts.get("initial", 0)),
              ("同じ問いで再び重複", counts.get("twice", 0)), ("説明後も重複が継続", counts.get("guided_after_twice", 0))]
@@ -188,7 +198,7 @@ def render(bundle):
     <p>{study.audit.NOTE}</p><div class="scores">{scores}</div></section>
     <aside class="notice">調査対象は候補時点の値動きです。その後も当初の高値を保つかどうかは別途確認します。
     選択肢から外せば重複は防げます。議論の正しさや利益への効果は別に確かめる必要があります。{CAUTION}</aside>
-    <section class="box"><h2>元の議論と根拠を選び直した結果</h2>{overview(prior, counts)}
+    <section class="box"><h2>元の議論と根拠を選び直した結果</h2>{overview(prior, counts)}{summary}
     <small>強気役の指定 {study.audit.debate.MODELS[0]}、弱気役の指定 {study.audit.debate.MODELS[1]}。
     元の回答を確認した後に設計した検査です。</small></section>
     <section class="box" id="index"><h2>候補日と会社から確認する</h2>
@@ -199,13 +209,14 @@ def render(bundle):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     study.audit.options(parser)
+    parser.add_argument("--support-lead", action="store_true")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args(argv)
     study.audit.check(parser, args)
     private_folder(args.out.parent)
     if args.out.exists() or args.out.suffix.lower() != ".html":
         parser.error("新しいHTMLファイルを指定してください")
-    page = render(study.prepare(args))
+    page = render(*source(args))
     with args.out.open("x", encoding="utf-8") as file:
         file.write(page)
     print("反論の支えを点検。モデルの依頼・発注なし")

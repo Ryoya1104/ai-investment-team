@@ -165,6 +165,23 @@ def followup(reply, case, label, detail):
     {live.debate.exchange(case, reply, label)}{watchlist}</details>"""
 
 
+def overlap(label, decisions, reply):
+    stages = []
+    current = decisions.get("再応答")
+    if decisions["強気"] == "B1" and current and current["追加根拠"] == "T1":
+        stages.append("初回の反証への再応答")
+    topic = reply["topics"].get(label)
+    if topic and topic["強気"] == "B1":
+        n = sum(reply["rounds"]["response"][label+"_"+key]["応答"] == support_view.study.DUPLICATE
+                for key in topic["論点"])
+        if n:
+            stages.append(f"全論点の追加検査の{n}件")
+    if not stages:
+        return ""
+    return (f'<aside class="notice"><b>{"、".join(stages)}で根拠が重複</b>　'
+            +support_view.study.audit.NOTE+"</aside>")
+
+
 def dossier(label, title, bundle, case, decisions, fact, later, tests, detail, support):
     data, _, _, reply, _ = bundle
     risk = decisions["リスク"]["確認"]
@@ -172,7 +189,7 @@ def dossier(label, title, bundle, case, decisions, fact, later, tests, detail, s
     flags = f"<ul>{cautions}</ul>" if cautions else ""
     return f"""<article id="{label}"><div class="heading"><h2>{title}</h2><a href="#overview">一覧へ</a></div>
     <p>初回のリスク担当　{esc(risk)}　／　{esc(dash.risk_reason(case, decisions, fact))}</p>{flags}
-    {monitored(data["horizons"], tests, label)}{dash.volume_note(case)}
+    {monitored(data["horizons"], tests, label)}{dash.volume_note(case)}{overlap(label, decisions, reply)}
     <details><summary>初回の主張、反証、再応答と専門5役</summary>
     {dash.debate(case, decisions)}{dash.evidence_rows(case, decisions)}</details>
     {followup(reply, later, label, detail)}{support}</article>"""
@@ -260,7 +277,7 @@ def build(args, clock):
             or notes != {k: row["notes"] for k, row in facts.items()}):
         raise ValueError("表示中に比較する資料・注記が変わりました")
     extra = questions(bundle, markets, args) if args.reasons else None
-    support = support_view.daily(args, bundle) if args.support else None
+    support = support_view.daily(args, bundle) if args.support or getattr(args, "support_lead", False) else None
     return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support)
 
 
@@ -269,6 +286,7 @@ def main(argv=None):
     live.follow.arguments(parser)
     parser.add_argument("--reasons", action="store_true")
     parser.add_argument("--support", action="store_true")
+    parser.add_argument("--support-lead", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     private_folder(args.out.parent)
