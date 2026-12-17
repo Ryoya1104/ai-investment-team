@@ -130,15 +130,90 @@ function matchCards(results){
   ${s.latest?'<p>保有　'+s.held+'<br>次回　'+s.latest+'</p>':""}</div>`;
  }).join("")+'</div>';
 }
+function dailyChart(t){
+ const colors=["#16726a","#c47514","#5264cc"];
+ const plots=arms.map(([k])=>t.results[k].days.map(x=>x.equity));
+ const values=plots.flat();
+ const start=t.rules.capital,low=Math.floor(Math.min(start,...values)/5000)*5000;
+ const high=Math.max(low+5000,Math.ceil(Math.max(start,...values)/5000)*5000);
+ const y=v=>12+175*(high-v)/(high-low),x=i=>1000*i/(t.sessions-1);
+ const lines=plots.map((p,j)=>'<polyline fill="none" stroke="'+colors[j]+'" stroke-width="2.1" vector-effect="non-scaling-stroke" points="'+p.map((v,i)=>x(i).toFixed(1)+','+y(v).toFixed(1)).join(" ")+'"/>').join("");
+ return `<div class="dailyChart"><div class="keyList">${arms.map((a,i)=>'<b style="color:'+colors[i]+'">● '+a[1]+'</b>').join("")}</div>
+ <div class="graph"><div><small>${yen(high)}</small><small>${yen(low)}</small></div>
+ <svg id="equities" viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label="3口座の日々の模擬資産。下のスライダーで日付を選択">
+ <path d="M0 12h1000M0 99h1000M0 187h1000" stroke="#e0e5ee"/>
+ <path d="M0 ${y(start)}h1000" stroke="#8a9ca8" stroke-dasharray="6 6"/>${lines}
+ <path id="cursor" d="M999 0v200" stroke="#8295ae" vector-effect="non-scaling-stroke"/></svg></div>
+ <input aria-label="営業日の選択" id="scrub" type="range" min="0" max="${t.sessions-1}" value="${t.sessions-1}">
+ <div class="spans"><small>${date(t.first)}</small><small>破線は元手30万円</small><small>${date(t.last)}</small></div>
+ <div id="quoteDay">${dailyState(t,t.sessions-1)}</div></div>`;
+}
+function dailyState(t,i){
+ const r=t.results;
+ return '<b>'+date(r.rule.days[i].day)+'</b><div class="dayStates">'+arms.map(([k,title])=>{
+  const d=r[k].days[i];
+  return `<div><small>${title}</small><b>${yen(d.equity)}</b>
+   <small>${esc(d.event)} ${d.name?esc(clean(d.name)):""} ${d.pnl==null?"":delta(d.pnl)}</small>
+   <small>翌営業日　${d.next?esc(clean(d.next)):esc(d.reason)}</small></div>`;
+ }).join("")+'</div>';
+}
+function moveDay(i){
+ const t=data.allSessions;
+ document.querySelector("#cursor").setAttribute("d","M"+(1000*i/(t.sessions-1))+" 0v200");
+ document.querySelector("#quoteDay").innerHTML=dailyState(t,i);
+ document.querySelector("#scrub").value=i;
+}
+app.addEventListener("input",e=>{if(e.target.id==="scrub")moveDay(+e.target.value)});
+app.addEventListener("pointerdown",e=>{
+ const chart=e.target.closest("#equities");
+ if(!chart)return;
+ const rect=chart.getBoundingClientRect();
+ moveDay(Math.round(Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width))*(data.allSessions.sessions-1)));
+});
+function allSessions(t){
+ if(!t)return "";
+ if(t.error)return empty("毎営業日の検証記録を照合できません。");
+ const res=t.results;
+ const leading=res.lead.net-res.single.net;
+ const gaps=Object.keys(res.rule.months).map(m=>res.lead.months[m].change-res.single.months[m].change);
+ const accountRows=[["期末資産","ending"],["確定損益","realized"],["保有分損益","unrealized"],["売買費用（控除済み）","fees"],["未約定・失効","unfilled"]];
+ const accounts=grid(accountRows.map(([title,key])=>[title,...arms.map(([k])=>key==="unfilled"?res[k][key]+"件":yen(res[k][key]))])).replace("資料日","口座内訳");
+ const comparison="単独AIに対する3役の損益差は "+delta(leading)+"。月間損益は3役が上回った月が"+gaps.filter(v=>v>0).length+"、同額が"+gaps.filter(v=>v===0).length+"、下回った月が"+gaps.filter(v=>v<0).length+"です。";
+ const months=Object.keys(res.rule.months).map(m=>[m.replace("-","/"),...arms.map(([k])=>{
+  const x=res[k].months[m];
+  return '<b class="'+signed(x.change)+'">'+delta(x.change)+'</b><small>決済 '+x.trades+'件</small>';
+ })]);
+ const scenarios=[["通常",""],["片道費用0.10%","higher_cost"],["高値が先","high_first"],["指値に触れただけなら未約定","strict_fill"]];
+ const stress=grid(scenarios.map(([title,key])=>[title,...arms.map(([k])=>{
+  const x=key?res[k].sensitivity[key]:res[k];
+  return '<b class="'+signed(x.net)+'">'+delta(x.net)+'</b>';
+ })])).replace("資料日","仮定");
+ const fills=arms.map(([k,n])=>{
+  const rows=res[k].orders.map(o=>'<tr><td>'+date(o.signal)+'</td><td>'+esc(clean(o.name))+'<small>'+esc(o.code.slice(0,4))+'</small></td><td>'+yen(o.limit)+'</td><td>'+(o.fill?md(o.fill)+"　"+yen(o.buy):"—")+'</td><td>'+esc(o.state)+(o.sold?'<small>'+md(o.sold)+'　'+yen(o.sell)+'</small>':"")+'</td><td>'+(o.pnl==null?"—":delta(o.pnl))+'</td></tr>');
+  return '<details><summary>'+n+'　仮注文 '+rows.length+'件</summary><div class="monthTable"><table><thead><tr><th>資料日</th><th>銘柄</th><th>指値</th><th>買付</th><th>結果</th><th>損益</th></tr></thead><tbody>'+rows.join("")+'</tbody></table></div></details>';
+ }).join("");
+ return `<section class="box pad">${head("毎営業日の比較",label(t.sessions+" 営業日・過去検証","blue"))}
+ <p class="matchPeriod">${date(t.first)} 〜 ${date(t.last)}　現金・保有株を毎日繰り越し、終値で評価</p>
+ ${matchCards(res)}<p class="matchPeriod">${comparison}</p>${dailyChart(t)}
+ <details><summary>期末資産・確定損益・未約定</summary>${accounts}</details>
+ <small>購入は翌営業日限定の指値、1社100株。追従損切り、原則5営業日で決済。日中は安値が先と仮定、費用は片道0.05%。最終日に決めた翌日の注文は損益に含みません。</small>
+ <details><summary>月ごとの増減・決済数</summary>${grid(months).replace("資料日","年月")}</details>
+ ${fills}</section>
+ <section class="box pad">${head("約定の仮定を変えた場合")}${stress}
+ <small>各条件で口座を初日から計算。指値の検査は始値が指値より高く、安値が指値と同額のときだけ未約定に変更。税・配当・契約費は対象外です。</small>
+ <details><summary>検証範囲と限界</summary><p class="matchPeriod">一次候補延べ${fmt(t.price_count)}社。決算予定が不明な銘柄を除き、購入条件を通過した延べ${fmt(t.screened)}社のうち各日上位5社まで、延べ${fmt(t.selected)}社を審査。日付・社名・将来の価格を伏せ、完全に同じ観測をまとめた${fmt(t.unique)}例に指定モデル ${esc(t.model)} で${t.calls}回依頼。実行モデル名は未確認。決算は当日20時15分、予定は前日公表まで。後日取得した資料を使うため、訂正・受信遅延や日中の約定順は完全には再現できません。</p></details>
+ </section>`;
+}
 function trioSummary(full=false){
  const live=liveStats(), test=data.backtest;
  const hasTest=test&&!test.error;
- const dataSet=live||(hasTest?test.results:null);
+ const daily=data.allSessions&&!data.allSessions.error?data.allSessions:null;
+ const dataSet=live||daily?.results||(hasTest?test.results:null);
  if(!dataSet&&!full)return "";
- const title=live?"3方式の模擬成績":"3方式の過去試算";
+ const title=live?"3方式の模擬成績":daily?"毎営業日の過去比較":"3方式の過去試算";
  const go='<button class="more" data-nav="4">比較を見る '+icon("right")+'</button>';
  if(!full)return `<section class="box pad">${head(title,go)}${matchCards(dataSet)}
- <small>${live?"選択日までの確定記録。含み損益を含みます。":"2025年4月〜2026年12月の月初21回。日次の比較は次の確定記録から始まります。"}</small></section>`;
+ <small>${live?"選択日までの確定記録。含み損益を含みます。":daily?date(daily.first)+" 〜 "+date(daily.last)+"　"+daily.sessions+"営業日。各30万円で開始、保有株の評価損益を含みます。":"2025年4月〜2026年12月の月初21回。日次の比較は次の確定記録から始まります。"}</small></section>`;
  const records=days.slice(0,index+1).filter(x=>x.alternatives);
  let body='<section class="box pad">'+head("毎日の模擬運用",label(records.length+" 営業日"))+
  (live?matchCards(live):empty("この日までに新方式の確定記録はありません。旧方式の成績は含みません。"))+
@@ -149,21 +224,22 @@ function trioSummary(full=false){
    return yen(a.account.equity)+"<small>"+(a.order?orders(a.order):esc(a.reason))+"</small>";
   })]))+'</section>';
  }
- if(!hasTest)return body+empty("照合済みの過去試算がありません。");
+ body=allSessions(data.allSessions)+body;
+ if(!hasTest)return data.allSessions?body:body+empty("照合済みの過去試算がありません。");
  const res=test.results, months=res.rule.months;
  const line=months.map((row,i)=>[date(row.day),...arms.map(([k])=>{
   const x=res[k].months[i];
   return (x.name?esc(clean(x.name)):"—")+'<small>'+esc(x.event)+(x.name?"　"+delta(x.pnl):"")+"</small>";
  })]);
  const a=res.rule,b=res.single,c=res.lead;
- return body+`<section class="box pad">${head("過去の月初試算",label("事後検証","orange"))}
+ return body+`<details class="box pad"><summary>過去の月初試算（旧条件）</summary>
  <p class="matchPeriod">${date(months[0].day)} 〜 ${date(months.at(-1).day)}　月初${test.months}回・条件通過延べ${test.eligible}社</p>
  ${matchCards(res)}
  <p class="matchPeriod">元手30万円・1枠100株。翌日限定の指値で、追従する損切りに達した水準で売却し、原則5営業日で決済。日中は安値が先と仮定。片道費用0.05%を含み、税・配当・契約費は含みません。</p>
  <div class="stress"><b>損切り日に終値で売った場合</b>
  <p>AIなし ${delta(a.close_exit)}　単独AI ${delta(b.close_exit)}　3役 ${delta(c.close_exit)}</p></div>
  <details><summary>月ごとの銘柄・損益を確認する</summary>${grid(line)}</details>
- <small>旧方式の保存候補に当時の公表日で決算予定を復元した試算です。将来の価格と社名を伏せてまとめて分類しました。指定モデル ${esc(test.model)}・全期間で${test.calls}回。日次の将来成績は未検証です。</small></section>`;
+ <small>旧方式の保存候補に当時の公表日で決算予定を復元した試算です。将来の価格と社名を伏せてまとめて分類しました。指定モデル ${esc(test.model)}・全期間で${test.calls}回。日次の将来成績は未検証です。</small></details>`;
 }
 function grid(rows){
  return '<div class="monthTable"><table><thead><tr><th>資料日</th>'+arms.map(x=>'<th>'+x[1]+'</th>').join("")+'</tr></thead><tbody>'+

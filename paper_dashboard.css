@@ -289,3 +289,23 @@ footer{text-align:center;margin:27px 0}
  .matchCards p{grid-column:1/-1}
  .matchCards small{font-size:11px}
 }
+
+.dailyChart{margin:17px 0}
+.keyList,.spans{display:flex;align-items:center;justify-content:center;gap:20px;font-size:13px}
+.spans{justify-content:space-between;padding-left:69px;gap:4px}
+.graph{display:flex;gap:10px;align-items:stretch;margin:7px 0}
+.graph>div{display:flex;flex-direction:column;justify-content:space-between;flex:none;width:59px;padding:9px 0}
+.graph small,.spans small{margin:0}
+.graph svg{width:100%;min-width:0;height:210px;cursor:crosshair}
+#scrub{width:calc(100% - 69px);margin:0 0 0 69px;accent-color:var(--sea);cursor:pointer}
+#quoteDay{padding:12px 16px;background:#f6f8fb;border-radius:10px;margin-top:12px}
+.dayStates{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.dayStates small{margin:3px 0}
+.dayStates b{font-size:16px}
+@media(max-width:650px){
+ .dayStates{grid-template-columns:1fr}
+ .dayStates>div{border-top:1px solid var(--line);padding-top:5px}
+ .keyList{font-size:12px;gap:9px}
+ .graph svg{height:162px}
+ .spans small:nth-child(2){display:none}
+}

@@ -151,8 +151,29 @@ def backtest(home):
         return {"error": True}
 
 
+def every_session(home):
+    path = home/"all-sessions.json"
+    if not path.exists():
+        return None
+    try:
+        raw = read(path)
+        comparison = raw["content"]
+        results = comparison["results"]
+        dates = [row["day"] for row in results["rule"]["days"]]
+        if (raw["checksum"] != digest(comparison) or set(results) != set(trio.ARMS)
+                or len(dates) != comparison["sessions"] or len(dates) < 2
+                or dates != sorted(set(dates)) or dates[0] != comparison["first"]
+                or dates[-1] != comparison["last"]
+                or any([row["day"] for row in arm["days"]] != dates for arm in results.values())):
+            raise ValueError("日次比較の記録が一致しません")
+        return comparison
+    except (TypeError, ValueError, OSError, KeyError, AttributeError):
+        return {"error": True}
+
+
 def publish(home, ledger, status, pending, at, fetch):
     data = dict(generated=at.astimezone(JST).isoformat(), status=status, pending=pending,
-                rules=RULES, screens=SCREENS, backtest=backtest(home), days=[brief(home, rec) for rec in ledger],
+                rules=RULES, screens=SCREENS, backtest=backtest(home),
+                allSessions=every_session(home), days=[brief(home, rec) for rec in ledger],
                 usage=quota(home, at, fetch))
     replace(home/"dashboard.html", render(data))

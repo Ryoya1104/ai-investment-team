@@ -82,9 +82,9 @@ def published(row):
     return datetime.fromisoformat("T".join(light_results.release(row))).replace(tzinfo=JST)
 
 
-def observations(d, code, record):
+def observations(d, code, record, *, cutoff_time=CUTOFF):
     current_day = date.fromisoformat(d)
-    cutoff = datetime.combine(current_day, CUTOFF, JST)
+    cutoff = datetime.combine(current_day, cutoff_time, JST)
     received = datetime.fromisoformat(record["received"])
     if received < cutoff or record["code"] != code or record["status"] not in ("observed", "empty"):
         raise ValueError("履歴と対象銘柄または取得日時が一致しません")
