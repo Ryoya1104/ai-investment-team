@@ -26,6 +26,40 @@ $cli = (Get-Command codex.exe -CommandType Application | Select-Object -First 1)
 python team_inputs.py --date $day --out $folder --capital 300000 --risk-pct 2 --positions 2 --earnings-days 3
 ```
 
+## 第4版で当日の候補を検証する
+
+日次取得は資料を準備します。この試験の登録とモデルへの依頼は別に開始します。日足だけの受信時点と、夕方・夜間の決算を反映した時点を混ぜないでください。まず当日に照合が終わった日付で、前の節の `$day` と保存先を決め、入力を1回だけ固定します。すでに固定した日は元と同じ入力とフォルダを使います。
+
+| いつ | 何を見るか |
+| --- | --- |
+| 日足を受け取った後 | 前営業日の登録があれば、その入力で1営業日目の価格を点検。新しい日付の候補と、前日の記号を混同しない |
+| 夜間の更新後から翌営業日の9時前まで | 資料の日付、停止理由、開示と予定、試験の上限を確認。初回、リスクと統括の対照、全論点をこの順番で別々に登録 |
+| 議論の登録後 | 当初の追跡・優先と見送り、反対材料、次に確かめる条件を確認。後からの補足は別枠。本人用画面から発注はできない |
+| 1・5・20営業日目の日足を受け取った後 | 変更していない入力と同じ保存先で再生。比較ETFと当初の見直し条件を点検。価格不足を次の日で置き換えない |
+
+通信・新規登録・モデルの依頼をせずに状態を確認します。
+
+```powershell
+python team_preopen_status.py --input $inputFile --folder $run
+python team_preopen_run.py --input $inputFile --folder $run --limit 0
+```
+
+当日の登録を進めるときだけ、上限を指定します。以下の80は全段階を通した上限です。新しい依頼は未実施の分だけです。営業日の初回照合にはJ-Quantsへの接続が必要です。開始済みで結果が確認できない場合は保留し、同じ問いを再送しません。期限後に初回の判断をさかのぼって登録することもできません。
+
+```powershell
+$preopenCap = 80
+python team_preopen_run.py --input $inputFile --folder $run --limit $preopenCap --register --codex $cli
+```
+
+3つの登録を確認したら、当初の結果と後日の価格を読むための新しいHTMLを出力します。確認したい日に出力名だけを変えて同じ資料を再生できます。
+
+```powershell
+$personalPage = Join-Path $folder ('review-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.html')
+python team_daily_review.py --input $inputFile --folder $run --risk-review --out $personalPage
+```
+
+初回が旧版で、全論点の検査を後から追加した場合は、[後日の点検](#前日までの評価を再点検する)にある補足の手順を使います。下の段階別の手順は個別の比較に使います。同じ日の登録を最初から重ねて試す必要はありません。
+
 ## 1回の検証
 
 試験用の1件ずつの依頼をまとめる入口です。追加の回数は各実行で明示します。初回だけを実行し、翌営業日の9時前に価格比較用の登録を確定させてから、残りの対照試験へ進めます。実際にモデルを使うときも有料の生成API用キーは不要です。
@@ -219,7 +253,11 @@ python team_filing_view.py --input $inputFile --revised $revisedFile --folder $r
 
 ```powershell
 $monthly = Join-Path $env:LOCALAPPDATA "Autovest/monthly-sample"
-$months = @("--from-month","2025-04-01","--as-of","2026-12-16","--folder",$monthly,"--prior",$historyFile)
+$firstMonth = '2025-04-01'
+$fromMonth = $firstMonth
+$asOf = '2026-12-16'
+$prior = Join-Path $past "history/$asOf.json"
+$months = @("--from-month",$firstMonth,"--as-of",$asOf,"--folder",$monthly,"--prior",$prior)
 python team_monthly.py @months --plan
 python team_monthly.py @months --fetch
 python team_monthly.py @months --freeze
@@ -288,6 +326,7 @@ python team_monthly_view.py @months --out (Join-Path $monthly "summary.html")
 
 ```powershell
 $version = "2026-12-17"
+$snapshot = $version
 $archive = Join-Path $env:LOCALAPPDATA "Autovest/research-disclosures"
 $disclosures = $months + @("--snapshot",$version,"--archive",$archive)
 python team_monthly_filings.py @disclosures --fetch
@@ -950,7 +989,7 @@ python team_preopen_status.py --input $inputFile --folder $run
 
 ```powershell
 python team_preopen_run.py --input $inputFile --folder $run --limit 0
-python team_preopen_run.py --input $inputFile --folder $run --limit $cap --register --codex $officialCli
+python team_preopen_run.py --input $inputFile --folder $run --limit $cap --register --codex $cli
 ```
 
 実測の朝に使う当日資料は第4版に限ります。初回を先に固定し、リスクと統括の対照、全論点の統括を別枠で登録します。審査用に直した資料を当初の登録へ差し替えることはできません。
@@ -974,7 +1013,7 @@ python team_support_check.py --from-month $firstMonth --as-of $asOf --folder $mo
 
 ```powershell
 python team_support_trial.py --input $inputFile --folder $run --limit 0 --inspect
-python team_support_trial.py --input $inputFile --folder $run --limit $cap --codex $officialCli
+python team_support_trial.py --input $inputFile --folder $run --limit $cap --codex $cli
 python team_support_trial.py --input $inputFile --folder $run --limit 0
 ```
 
@@ -1096,7 +1135,7 @@ python team_priority_score.py @monthlyDates
 ### 優先を選べた理由と仮の損益を月ごとに見る
 
 ```powershell
-python team_priority_view.py @monthlyDates --out "$studyRoot/priority-review.html"
+python team_priority_view.py @monthlyDates --out "$monthly/priority-review.html"
 ```
 
 仮配分を保存した後に同じ引数で実行し、本人用の新しい出力先を指定します。月の一覧で日付を選ぶと、各会社の決算予定、当時の仮条件と想定損失、弱気担当の主な反証、リスク担当の指摘、最終的に選べた会社を確認できます。仮条件の通過と仮配分は別です。1単元が購入可能でも月初の仮残高の半分を超えれば配分しません。
@@ -1120,7 +1159,7 @@ python team_priority_risk.py @monthlyDates --limit 0
 ### リスク担当の手元に両方の確認先を残す
 
 ```powershell
-python team_priority_view.py @monthlyDates --risk-review --out "$studyRoot/priority-and-risk.html"
+python team_priority_view.py @monthlyDates --risk-review --out "$monthly/priority-and-risk.html"
 ```
 
 月初は上のリスク担当の再検査を完了した後に使います。当日分では `team_daily_review.py` の通常の引数に `--risk-review` を追加し、新しい出力名を使います。初回に寄り付き前の対照も登録済みであることを確認します。
@@ -1156,7 +1195,7 @@ python team_priority_exits.py @monthlyDates
 ### どの価格を仮定すると金額が変わるか
 
 ```powershell
-python team_priority_view.py @monthlyDates --exit-review --out "$studyRoot/priority-exits.html"
+python team_priority_view.py @monthlyDates --exit-review --out "$monthly/priority-exits.html"
 ```
 
 先に月初の優先比較と入口・出口の試算を保存してください。両方を再計算して一致を確認し、追加のモデル呼び出しなしで表示します。リスク再検査も終わっている場合は `--risk-review` を併用できます。
@@ -1180,7 +1219,7 @@ python team_independent_dialogue.py @monthlyDates --limit 0
 ### 追加した問いと次の確認を読む
 
 ```powershell
-python team_priority_view.py @monthlyDates --independent-dialogue --out "$studyRoot/independent.html"
+python team_priority_view.py @monthlyDates --independent-dialogue --out "$monthly/independent.html"
 ```
 
 月初の独立確認とその補足が保存済みなら、リスクの確認を含めて読み出します。売却条件の試算も保存済みの場合は `--exit-review` を併用できます。「独立確認で追加した点」から各社の同名の欄へ移り、開いてください。反証側が回答を読む前、同文反復、読んだ後の3回を区別します。独立して挙がった材料の扱いが変わっても、元の判定や仮の優先は変わりません。
@@ -1233,7 +1272,7 @@ python team_statement_watch.py @monthlyDates
 ### 会社別に決算・応答・後日の結果を見る
 
 ```powershell
-python team_statement_review.py @monthlyDates --out "$studyRoot/statement-review.html"
+python team_statement_review.py @monthlyDates --out "$monthly/statement-review.html"
 ```
 
 優先の仮配分、独立確認で追加した問い、金額による業績比較とその対話、その後の照合を保存した後に使用します。既存のHTMLは変更せず新規ファイルを指定してください。
@@ -1257,7 +1296,7 @@ python team_statement_pairs.py @monthlyDates --limit 0
 ### 元の応答に説明を加えた違いを、会社ごとに開く
 
 ```powershell
-python team_statement_review.py @monthlyDates --pairs --out "$studyRoot/statement-pairs.html"
+python team_statement_review.py @monthlyDates --pairs --out "$monthly/statement-pairs.html"
 ```
 
 「説明を加えた差」から対象の会社を開きます。以前の応答、追加で選んだ二つの材料または説明保留を確認します。「反証側が説明を読んだときの違い」に、両条件での初回、反復、選択肢逆順の回答があります。両条件とも決算を補っており、それより前の決算補足の有無の比較とは分けています。後日の値動きは別の段にあります。既存の依頼と回答の照合だけを行い、追加依頼はしません。
