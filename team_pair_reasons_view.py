@@ -162,7 +162,7 @@ def summary_rows(summary):
             + "<h3>全ての仮定での違い</h3>"+table(["比較する回答", "全体の内訳"], contrast))
 
 
-def render(inputs, result, bundle, markets):
+def verify(inputs, result, bundle):
     _, _, spec, panel, prior, first_inputs = inputs
     data, reg, _, previous, snapshot = bundle
     if (digest(previous) != spec["baseline"] or digest(prior) != spec["prior"]
@@ -182,6 +182,13 @@ def render(inputs, result, bundle, markets):
         timing = "追加検査　"+live.time_label(begin)+" 〜 "+live.time_label(end)+"（日本時間）"
     elif result["state"] != "not_applicable" or prior["state"] != "not_applicable":
         raise ValueError("対象のない日に回答が含まれています")
+    return timing
+
+
+def render(inputs, result, bundle, markets):
+    timing = verify(inputs, result, bundle)
+    _, _, _, panel, prior, _ = inputs
+    data, reg, *_ = bundle
     sections = [section(key, entry, inputs, result, bundle, markets) for key, entry in panel.items()]
     links = "".join(x for x, _ in sections)
     content = "".join(x for _, x in sections)
