@@ -39,12 +39,12 @@ def obtain(folder, archive, spec, clock, client=None, progress=None):
     return filings.obtain(folder, archive, spec, clock, client, progress=progress, storage=(light_dates.as_of, fetch))
 
 
-def calendar(day, code, summary, history):
+def calendar(day, code, summary, history, *, cutoff_time=filings.CUTOFF):
     at = datetime.fromisoformat(history["received"])
     current = summary.get("current")
     if (history["code"] != code or summary["code"] != code or history["status"] not in ("observed", "empty")
             or at.tzinfo is None or at.astimezone(JST).date() < date.fromisoformat(day)
-            or current and filings.published(current) > datetime.combine(date.fromisoformat(day), filings.CUTOFF, JST)):
+            or current and filings.published(current) > datetime.combine(date.fromisoformat(day), cutoff_time, JST)):
         raise ValueError("当時の会社・直近実績と発表予定の履歴が一致しません")
     rows = history["rows"]
     if history["status"] == "observed":
