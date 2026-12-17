@@ -144,7 +144,7 @@ def analyze(samples):
     return counts
 
 
-def inspect(args, *, observe=None):
+def inspect(args, *, observe=None, observe_day=None):
     folder = debate.team_inputs.private_folder(args.folder)
     saved = None
     if args.input:
@@ -189,6 +189,8 @@ def inspect(args, *, observe=None):
             if any(None in v for v in bars.values()):
                 raise ValueError("当日までの日足が不足しています")
         daily[d] = audit(d, rows, packets[d], results[d], bars)
+        if observe_day:
+            observe_day(d, packets[d][1], daily[d], bars)
     report = dict(date=day, mode=mode, saved=saved, sources=digest(packets), discussion=digest(results),
                   counts=analyze(daily), daily=daily, orders=False, changes_priority=False)
     return output, settings, packets, results, dict(report, checksum=digest(report))
