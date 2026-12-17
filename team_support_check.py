@@ -144,7 +144,7 @@ def analyze(samples):
     return counts
 
 
-def inspect(args):
+def inspect(args, *, observe=None):
     folder = debate.team_inputs.private_folder(args.folder)
     saved = None
     if args.input:
@@ -152,6 +152,9 @@ def inspect(args):
         reg, record, _, checked, snapshot = guard.verify(root, guard.forward.ledger_path(), args)
         day = reg["date"]
         saved = digest(record)
+        if observe:
+            origin = checked if args.revised else debate.live_records(args, folder)[3]
+            observe({day: origin})
         packets, settings, source = debate.live(args, folder)
         if source["date"] != day or packets[day][0]["source"] != digest(snapshot):
             raise ValueError("実測の入力が変わりました")
@@ -160,7 +163,7 @@ def inspect(args):
         mode = "supplement" if args.supplement else "live"
     else:
         ref, inputs = debate.filing.load(args)
-        packets, settings, source = debate.archive(ref)
+        packets, settings, source = debate.archive(ref, observe=observe)
         day = source["date"]
         folder /= "publications"
         mode = "filing"

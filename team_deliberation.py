@@ -178,9 +178,11 @@ def live(args, folder):
     return {day: sample(day, snapshot, first, data, "live")}, plan["settings"], source
 
 
-def archive(ref):
+def archive(ref, *, observe=None):
     packets = {}
     results = ref.verified()
+    if observe:
+        observe(results)
     for d, group in ref.enriched["packets"].items():
         report = results[d]
         if report["state"] == "complete":
