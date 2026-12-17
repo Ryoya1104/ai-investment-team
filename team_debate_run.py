@@ -58,6 +58,8 @@ def inventory(root, day, steps=STEPS):
 def run(args, limit, *, connect=None, notice=None):
     if type(limit) is not int or not 0 <= limit <= LIMIT or not args.input or args.revised and not args.supplement:
         raise ValueError("実測の入力、版と新規の合計上限を確認してください")
+    if getattr(args, "financial_context", False) and not getattr(args, "conditions", False):
+        raise ValueError("決算の補足には二つの仮定の検査を指定してください")
     root, settings, packets, _, proof = support.inspect(args)
     day = proof["date"]
     if set(packets) != {day} or proof["mode"] not in ("live", "supplement"):
@@ -142,9 +144,12 @@ def main(argv=None):
     support.options(parser)
     parser.add_argument("--limit", required=True, type=int)
     parser.add_argument("--conditions", action="store_true", help="最後の8回を全対象の二つの変化の検査に使う")
+    parser.add_argument("--financial-context", action="store_true", help="二つの仮定で決算の読み取りも検査する")
     parser.add_argument("--codex", type=Path)
     args = parser.parse_args(argv)
     support.check(parser, args)
+    if args.financial_context and not args.conditions:
+        parser.error("--financial-context は --conditions と併用します")
     if not args.input or not 0 <= args.limit <= LIMIT or args.limit and not args.codex:
         parser.error(f"実測と上限0〜{LIMIT}を指定。新規の場合は公式CLIが必要です")
 

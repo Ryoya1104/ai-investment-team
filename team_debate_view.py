@@ -144,7 +144,7 @@ def timeline(bundle, label):
     return '<small class="actual">実際の値動き　'+"<br>".join(esc(line) for line in rows)+"</small>"
 
 
-def cards(bundle, markets, comparison, cases, later, facts, initial, extended, extra_test, final, now, starts, method):
+def cards(bundle, markets, comparison, cases, later, facts, initial, extended, extra_test, final, now, starts, method, checks=None):
     _, reg, record, _, snapshot = bundle
     day = reg["date"]
     _, _, packets, ref = initial
@@ -162,7 +162,7 @@ def cards(bundle, markets, comparison, cases, later, facts, initial, extended, e
         notes.append("当日の動きを補足　"+shared.steps_for(context_spec, added, updated, last, now))
     selected = plan["selection"]
     if method is changes:
-        if set(data) != set(subjects) or plan["instructions"] != digest(changes.GUIDE):
+        if set(data) != set(subjects) or plan["instructions"] != digest(changes.guide(plan)):
             raise ValueError("見直す条件と当初の資料が異なります")
     if set(selected) != set(subjects):
         raise ValueError("当初の質問の対象が異なります")
@@ -186,6 +186,9 @@ def cards(bundle, markets, comparison, cases, later, facts, initial, extended, e
             if label in data:
                 show = change_view.company if method is changes else single_side
                 detail += show(label, data, final)
+                if checks:
+                    answers = plan["financial_context"][label]["answers"]
+                    detail += change_view.financial(label, data[label], final, answers, checks[label])
             follow_text = follow.display(bundle, markets, label, entry, topic, original, updated if related else None)
             detail += timeline(bundle, label)
             detail += "<details><summary>主張と弱点を実際の日足で照合する</summary>"+follow_text+"</details>"
@@ -223,9 +226,15 @@ def build(args, clock):
     schedules = daily.calendar.inspect(root, raw)
     amounts = daily.money.live(root, raw, schedules)
     starts = opening.sections(bundle, raw, markets, amounts)
+    checks = None
+    extra_plan, data = extra_test[2][reg["date"]]
+    if method is changes and "financial_context" in extra_plan:
+        checks = change_view.finance.audit(data, extra_plan["financial_context"], result["rounds"])
     links, articles, times, count, overlap = cards(bundle, markets, comparison, cases, later, facts,
-                                                   initial, extended, extra_test, result, now, starts, method)
+                                                   initial, extended, extra_test, result, now, starts, method, checks)
     report = change_view.overview(result) if method is changes and count else ""
+    if checks:
+        report += change_view.summary(data, checks)
     registered = reg["initial"]
     firms = raw["report"]["rows"]
 
