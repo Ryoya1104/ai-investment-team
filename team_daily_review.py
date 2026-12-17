@@ -18,6 +18,7 @@ import team_pair_reasons_view as reasons
 import team_price_view
 import team_reply_watch as watch
 import team_session
+import team_support_view as support_view
 
 
 def screen(case, row, detail):
@@ -164,7 +165,7 @@ def followup(reply, case, label, detail):
     {live.debate.exchange(case, reply, label)}{watchlist}</details>"""
 
 
-def dossier(label, title, bundle, case, decisions, fact, later, tests, detail):
+def dossier(label, title, bundle, case, decisions, fact, later, tests, detail, support):
     data, _, _, reply, _ = bundle
     risk = decisions["リスク"]["確認"]
     cautions = "".join(f'<li>{team_notes.FLAGS[k]}　{team_notes.QUESTIONS[k]}</li>' for k in fact["notes"])
@@ -174,10 +175,10 @@ def dossier(label, title, bundle, case, decisions, fact, later, tests, detail):
     {monitored(data["horizons"], tests, label)}{dash.volume_note(case)}
     <details><summary>初回の主張、反証、再応答と専門5役</summary>
     {dash.debate(case, decisions)}{dash.evidence_rows(case, decisions)}</details>
-    {followup(reply, later, label, detail)}</article>"""
+    {followup(reply, later, label, detail)}{support}</article>"""
 
 
-def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None):
+def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None, support=None):
     check(bundle, raw, plan, cases, first, facts, later)
     data, reg, record, _, _ = bundle
     base = reg["initial"]
@@ -188,6 +189,9 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None):
     agenda, tests = prices(bundle, markets)
     target, state = next_date(data["horizons"])
     readings, time = extra or ({}, "")
+    differences, when = support or ({}, "")
+    if when:
+        time = (("二つの観測の比較　"+time+"。") if time else "")+"根拠の重複の点検　"+when
     mode = "別枠で事前登録　"+live.time_label(record["frozen_at"]) if not data["supplemental"] else (
         "締め切り後の補足" if data["late"] else "事前登録に含めない補足")
     if data["revised"]:
@@ -207,7 +211,7 @@ def render(bundle, raw, plan, cases, first, facts, later, markets, extra=None):
         summary.append([f'<a href="#{label}">{title}</a>', esc(answer["単独"]["評価"]),
                         esc(lead["評価"]), evidence(case, lead["根拠"]), note])
         articles.append(dossier(label, title, bundle, case, answer, facts[label], later[label],
-                                tests, readings.get(label)))
+                                tests, readings.get(label), differences.get(label, "")))
     css = Path(__file__).with_name("team_dashboard.css").read_text(encoding="utf-8")
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -256,13 +260,15 @@ def build(args, clock):
             or notes != {k: row["notes"] for k, row in facts.items()}):
         raise ValueError("表示中に比較する資料・注記が変わりました")
     extra = questions(bundle, markets, args) if args.reasons else None
-    return render(bundle, raw, plan, cases, first, facts, later, markets, extra)
+    support = support_view.daily(args, bundle) if args.support else None
+    return render(bundle, raw, plan, cases, first, facts, later, markets, extra, support)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     live.follow.arguments(parser)
     parser.add_argument("--reasons", action="store_true")
+    parser.add_argument("--support", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     private_folder(args.out.parent)
