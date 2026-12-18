@@ -28,12 +28,17 @@ def example(prices=GAP):
     return pool, quotes, dict(metrics(report), orders=report["orders"])
 
 
-def archive(root):
+def archive(root, archive_sha="sample", final_order=True):
     pool, quotes, saved = example()
     days = pool["calendar"]
-    prices = dict(prices=quotes, packets={d: {} for d in days})
+    if not final_order:
+        pool["periods"][days[-1]] = []
+        saved["orders"].pop()
+        saved["submitted"] -= 1
+    candidate = dict(screen=dict(status="passed"))
+    prices = dict(prices=quotes, packets={d: dict(candidates={"33330": candidate}) for d in days})
     lock(root/"prices.json", prices)
-    pool.update(prices=digest(prices), archive="sample")
+    pool.update(prices=digest(prices), archive=archive_sha)
     lock(root/"pool.json", pool)
     study = dict(pool=digest(pool), rules=RULES, first=days[0], last=days[-1], sessions=len(days))
     lock(root/"all-sessions.json", study)
