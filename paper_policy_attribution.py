@@ -116,7 +116,7 @@ def describe(report, rows):
                 total=total, weeks={k:summarize(v) for k,v in weeks.items()}, events=events)
 
 
-def review(args, now):
+def verified(args, now):
     check = copy(args)
     check.action = "check"
     state = forward.run(check, now)
@@ -130,7 +130,11 @@ def review(args, now):
         raise ValueError("固定時の指紋または採点時の記録と一致しません")
     if digest(forward.evaluate(args, rows, args.sha.lower())) != digest(saved):
         raise ValueError("採点結果を再現できません")
-    return describe(saved, rows)
+    return saved, rows
+
+
+def review(args, now):
+    return describe(*verified(args, now))
 
 
 def main(argv=None):
