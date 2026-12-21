@@ -350,6 +350,18 @@ python -B paper_policy_cost.py --root LIGHT --home PAPER --start YYYY-MM-DD --ou
 
 注文と約定は当初のまま。費用変更による余力不足や再選考、税、配当は考慮しない。仮費用の影響を切り分ける事後分析で、採点や運用条件は変更しない。
 
+### 売買費用が上がると注文や保有が変わるか調べる
+
+```sh
+python -B paper_policy_stress.py --demo --fee-bps 10
+python -B paper_policy_stress.py --root LIGHT --home PAPER --start YYYY-MM-DD --out STUDY --sha SHA --fee-bps 10
+```
+
+`--fee-bps` は片道の**総費用**を整数で指定する。例の10bpは元の5bpに5bpを加えた研究上の仮定。5bpを指定すると元の結果を検算できる。採点済み資料を再照合し、同じ候補・審査結果で初期資金から6口座を別プロセスで再生する。費用込みの買付余力と想定損失を判断日ごとに計算し直す。審査前の候補の再選出やAIの再依頼は行わない。
+
+- original_net は元の損益、fixed_net は約定を固定した場合、rerun_net は後続の仮注文も見直した場合の費用込み損益。path_delta は再生から固定を引いた金額。約定が同じ場合は丸め差を検算して0とする。order_changes は注文が変わった判断日、fill_changes は買い約定が変わった日。
+- primary と secondary は再生した口座間の期間差と週ごとの時価差。未成立、期末保有、最終日の判定待ちは別に残す。AI費・税・配当は含まない。無約定や回答不足があるときは特に、事後の差を改善の根拠にしない。採点や運用設定は変更しない。
+
 ### 3役の追加効果を判断週ごとに検算する
 
 ```sh
