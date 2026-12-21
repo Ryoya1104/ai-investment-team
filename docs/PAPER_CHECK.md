@@ -362,6 +362,18 @@ python -B paper_policy_stress.py --root LIGHT --home PAPER --start YYYY-MM-DD --
 - original_net は元の損益、fixed_net は約定を固定した場合、rerun_net は後続の仮注文も見直した場合の費用込み損益。path_delta は再生から固定を引いた金額。約定が同じ場合は丸め差を検算して0とする。order_changes は注文が変わった判断日、fill_changes は買い約定が変わった日。
 - primary と secondary は再生した口座間の期間差と週ごとの時価差。未成立、期末保有、最終日の判定待ちは別に残す。AI費・税・配当は含まない。無約定や回答不足があるときは特に、事後の差を改善の根拠にしない。採点や運用設定は変更しない。
 
+### 同じ日足で高値と安値の順序を変えて検査する
+
+```sh
+python -B paper_policy_stress.py --demo --fee-bps 10 --paths
+python -B paper_policy_stress.py --root LIGHT --home PAPER --start YYYY-MM-DD --out STUDY --sha SHA --fee-bps 10 --paths
+```
+
+採点時の安値先行と、高値先行を仮定した場合を同じ費用どうしで比べる。paths 内のキーは片道総費用のbp。元の5bpと指定した総費用でそれぞれ6口座を初日から再生する。日中に初めて指値が付いた買いの当日は、約定前の可能性がある高値を使わず、どちらの仮定でも既存の計算を維持する。日足から実際の日中の値動きは確定できず、両結果が損益の上下限になる保証もない。
+
+- 各口座の low_net と high_net は安値先行・高値先行の費用控除後の期間損益。最大下落率と損益の符号反転も併記する。共通の買いで決済日・決済値・未決済の状態が変わった元の判断日を exit_changes、後続を含む注文と買い約定の違いを order_changes と fill_changes に分ける。
+- 主比較・副比較は仮定ごとの損益差を並べる。差が正から負、または負から正に変わると reversed が true になる。ゼロとの変化は含めない。どちらかの仮定で無約定・同一約定の場合、または回答不足や期限超過がある場合は差の反転判定を保留する。
+
 ### 3役の追加効果を判断週ごとに検算する
 
 ```sh

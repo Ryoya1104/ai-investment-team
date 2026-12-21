@@ -4,7 +4,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 
-from paper_policy_stress import material
+from paper_policy_stress import changed, material
 import paper_trio as trio
 from paper_weekly import same
 import session_accounts as accounts
@@ -29,13 +29,6 @@ def simulate(samples, trace, policy, control, first, last):
     result["weeks"] = weekly(history, result)
     result["pending"] = bool(history[-1]["order"])
     return result
-
-
-def changed(a, b, key):
-    def index(wallet):
-        return {o[key]: o["code"] for o in wallet["orders"] if key in o}
-    left, right = index(a), index(b)
-    return sorted(d for d in left.keys() | right.keys() if left.get(d) != right.get(d))
 
 
 def pair(samples, trace, policy, group, arm, limited):
