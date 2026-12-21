@@ -88,6 +88,10 @@ class CycleTest(TestCase):
                 self.assertEqual(state["recorded"], i)
                 self.assertEqual(state["status"], "ready" if i == 20 else "waiting")
 
+        args.runs = True
+        audited = health.inspect(args, api.now)
+        self.assertEqual(audited["status"], "ready")
+        self.assertEqual([r["state"] for r in audited["runs"].values()], ["checked"]*20)
         args.action = "score"
         score = forward.run(args, api.now)
         self.assertFalse(score["incomplete_coverage"])
@@ -102,5 +106,12 @@ class CycleTest(TestCase):
         self.assertAlmostEqual(costs["primary"]["net_gap_yen"], -2294.81013, places=4)
         self.assertEqual(runner.call_count, 18)
         self.assertEqual(login.call_count, 6)
+        # 起動時刻も照合時刻も同じでも、別の起動記録に差し替えられたら検出する。
+        run_path = args.root/"runs"/health.stamp_id(api.now)/(dates[-1]+".json")
+        run["calls"] += 1
+        run_path.write_text(json.dumps(run), encoding="utf8")
+        changed = health.inspect(args, api.now)
+        self.assertEqual(changed["status"], "attention")
+        self.assertEqual(changed["runs"][dates[-1]]["state"], "unconfirmed")
         network.assert_not_called()
         subprocess_run.assert_not_called()
