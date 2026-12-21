@@ -15,6 +15,7 @@ import paper_policy_attribution as attribution
 import paper_policy_cost as cost
 import paper_policy_forward as forward
 import paper_policy_health as health
+import paper_policy_weeks as weeks
 from swing.synthetic import make_market
 
 
@@ -106,6 +107,12 @@ class CycleTest(TestCase):
         self.assertAlmostEqual(costs["primary"]["net_gap_yen"], -2294.81013, places=4)
         self.assertEqual(runner.call_count, 18)
         self.assertEqual(login.call_count, 6)
+        args.demo = False
+        sensitivity = weeks.analyze(*weeks.material(args, api.now))
+        pair = sensitivity["policies"]["value"]["single"]
+        self.assertEqual(pair["delta"], week["net"])
+        self.assertEqual(len(pair["weeks"]), 5)
+        self.assertIsNone(pair["min_remaining"])
         # 起動時刻も照合時刻も同じでも、別の起動記録に差し替えられたら検出する。
         run_path = args.root/"runs"/health.stamp_id(api.now)/(dates[-1]+".json")
         run["calls"] += 1
