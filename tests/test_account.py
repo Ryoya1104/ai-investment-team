@@ -122,3 +122,13 @@ class AccountTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConditionalNotFilledTest(unittest.TestCase):
+    def test_conditional_buy_is_never_a_fill(self):
+        etf = series(BENCHMARK_CODE, [100] * 5)
+        a = series("11110", [1000] * 5)
+        rec = DayRecord(day(0), [Candidate("11110", ["trend"])], [Verdict("11110", "trend", "recommend")],
+                        [Pick("11110", "conditional_buy", 1000, 940, 100, 100)])
+        acct = simulate_account({BENCHMARK_CODE: etf, "11110": a}, [rec])
+        self.assertEqual(acct.trades, [])

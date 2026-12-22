@@ -16,7 +16,7 @@ class BriefTest(unittest.TestCase):
 
     def test_buy_with_slip_and_watch(self):
         plan = SimpleNamespace(date="2026-09-11")
-        slip = SimpleNamespace(lines=lambda: ["銘柄 1111 テスト", "指値 1,000円"])
+        slip = SimpleNamespace(code="1111", lines=lambda: ["銘柄 1111 テスト", "指値 1,000円"])
         res = SimpleNamespace(picks=[Pick("11110", "buy", 1000, 940, 60, 100), Pick("22220", "watch")],
                               slips=[slip], problems=[])
         text = render_brief(plan, res, {"22220": "見本"})
@@ -28,3 +28,17 @@ class BriefTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConditionalTest(unittest.TestCase):
+    def test_conditional_slip_is_listed_apart_and_age_label(self):
+        from rehearse_day import data_age
+        plan = SimpleNamespace(date="2026-12-22")
+        slip = SimpleNamespace(code="4293", lines=lambda: ["■ 4293"])
+        res = SimpleNamespace(picks=[Pick("42930", "conditional_buy", 500, 466, 56, 100)], slips=[slip], problems=[],
+                              rows=[{"code": "42930", "condition": "短い線が長い線を上回る"}])
+        text = render_brief(plan, res, {})
+        self.assertIn("条件付き 4293：短い線が長い線を上回る（満たすまで入れない）", text)
+        self.assertNotIn("■ 4293", text)
+        self.assertEqual(data_age("2026-12-22", "2026-12-22"), "当日のデータ")
+        self.assertEqual(data_age("2026-09-11", "2026-12-06"), "86日前のデータ")
