@@ -20,7 +20,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from swing.analyst import build_prompt, check_answer, parse_answer
-from swing.lead import StockSheet, apply_lead, build_lead_prompt
+from rehearsal_prompt import build_lead_prompt
+from swing.lead import StockSheet, apply_lead
 from swing.materials import Material, render_materials
 
 TIME = "2026-03-10 取引終了後（その日の日足の取り込み後）"

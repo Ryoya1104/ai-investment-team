@@ -28,7 +28,8 @@ from pathlib import Path
 from swing import backtest as bt
 from swing.bars import bar_from_jquants, group_by_code
 from swing.daily import apply_answers, plan_day
-from swing.lead import LeadParams, apply_lead, build_lead_prompt, build_sheets, dumps
+from rehearsal_prompt import build_lead_prompt
+from swing.lead import LeadParams, apply_lead, build_sheets, dumps
 from swing.paper import save_record
 from swing.screen import ScreenParams
 from swing.universe import stock_codes
