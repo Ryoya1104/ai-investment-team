@@ -8,6 +8,7 @@ from pathlib import Path
 import paper_book as book
 from paper_policy_attribution import outcomes
 import paper_policy_replay as replay
+import paper_policy_disclosures as notices
 from paper_policy_stress import material
 from paper_weekly import same
 from session_accounts import verify_sale
@@ -99,10 +100,14 @@ def main(argv=None):
     parser.add_argument("--start")
     parser.add_argument("--sha")
     parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--disclosures", action="store_true", help="保有日の引け後の決算短信を照合")
     args = parser.parse_args(argv)
     try:
         report, samples = material(args, datetime.now(JST))
-        print(json.dumps(analyze(report, samples), allow_nan=False, indent=2))
+        result = analyze(report, samples)
+        if args.disclosures:
+            result["disclosures"] = notices.inspect(args.root, result, samples)
+        print(json.dumps(result, allow_nan=False, indent=2))
     except (OSError, KeyError, IndexError, TypeError, ValueError, OverflowError, Pending) as exc:
         parser.error(str(exc))
 

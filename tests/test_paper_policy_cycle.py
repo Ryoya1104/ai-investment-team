@@ -7,6 +7,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 import cloud_preview
+import light_fins
 import light_schedule
 import paper_book as book
 import paper_daily
@@ -18,6 +19,7 @@ import paper_policy_forward as forward
 import paper_policy_health as health
 import paper_policy_weeks as weeks
 import paper_policy_risk as risk
+import paper_policy_disclosures as notices
 from swing.synthetic import make_market
 
 
@@ -127,6 +129,21 @@ class CycleTest(TestCase):
         self.assertEqual(pair["delta"], week["net"])
         self.assertEqual(len(pair["weeks"]), 5)
         self.assertIsNone(pair["min_remaining"])
+        # 同じ帳簿でも夜間版の有無を区別し、複数の開示で損益を重複させない。
+        evening = notices.inspect(args.root, losses, inputs[1])
+        self.assertEqual(len(evening["unverified_days"]), 4)
+        for held in evening["unverified_days"]:
+            received = book.moment(dates[dates.index(held)+1], 7)
+            saved = light_fins.as_of(args.root, held, book.moment(held, 23))
+            client = Mock()
+            client._get.return_value = saved["rows"]
+            light_fins.capture(client, args.root, held, clock=lambda: received)
+        overnight = notices.inspect(args.root, losses, inputs[1])
+        self.assertEqual(overnight["unverified_days"], [])
+        self.assertNotEqual(overnight["receipts_sha"], evening["receipts_sha"])
+        group = overnight["accounts"]["value"]["lead"]["groups"]["reported"]
+        self.assertEqual((group["orders"], group["multiple"]), (1, 1))
+        self.assertEqual(group["net"], losses["accounts"]["value"]["lead"]["total"]["net"])
         # 起動時刻も照合時刻も同じでも、別の起動記録に差し替えられたら検出する。
         run_path = args.root/"runs"/health.stamp_id(api.now)/(dates[-1]+".json")
         run["calls"] += 1
