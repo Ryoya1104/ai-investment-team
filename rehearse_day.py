@@ -1,6 +1,6 @@
-"""1日分の流れの予行演習（J-Quants無料版の過去データを「今日」として流す。模擬運用ではない）。
+"""1日分の流れの予行演習（J-Quantsで使える最新の営業日を「今日」として流す。模擬運用ではない）。
 
-J-Quants無料版は約12週間遅れのデータなので、使える最新の営業日を「今日」とみなして、
+J-Quantsで使える最新の営業日を「今日」とみなして（2026年12月16日のLight利用開始後は当日分。無料版なら約12週間遅れ）、
 一次絞り込み → 専門AI（トレンド・ブレイクアウト）→ 統括AI → 注文票 → 記録 を通す。
 実際の注文はしない。数値の既定値はすべて研究用の仮条件。手順書は docs/REHEARSAL.md。
 
@@ -141,7 +141,25 @@ def finish(out: Path) -> str:
     return text
 
 
-def render_brief(plan, res, names, label: str = "予行演習（過去のデータ・注文しない）") -> str:
+def data_age(date: str, today: str | None = None) -> str:
+    """データの日付が、実行した日（日本時間）からどれだけ前か。"""
+    today = today or dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date().isoformat()
+    days = (dt.date.fromisoformat(today) - dt.date.fromisoformat(date)).days
+    if days <= 0:
+        return "当日のデータ"
+    return f"{days}日前のデータ"
+
+
+def split_slips(res):
+    """注文票を、買い推奨と条件付き買い（条件の文と組）に分ける。"""
+    cat = {p.code[:4]: p.category for p in res.picks}  # 注文票は4桁、記録は5桁
+    cond = {str(r.get("code", ""))[:4]: r.get("condition") for r in getattr(res, "rows", [])}
+    buys = [s for s in res.slips if cat.get(s.code[:4]) == "buy"]
+    conds = [(s, cond.get(s.code[:4])) for s in res.slips if cat.get(s.code[:4]) == "conditional_buy"]
+    return buys, conds
+
+
+def render_brief(plan, res, names, label: str = "予行演習（注文しない）") -> str:
     """本人にチャットで届ける短い知らせ。結論と注文票だけ。詳しくは report.md。"""
     lines = [f"AUTOVEST {plan.date}｜{label}"]
     buys = [p for p in res.picks if p.category == "buy"]
@@ -152,8 +170,11 @@ def render_brief(plan, res, names, label: str = "予行演習（過去のデー�
         lines.append(f"今日の買い候補：{len(buys)}件" + (
             "（ほか " + "、".join(f"{p.code[:4]} {names.get(p.code, '')} {CATEGORY_JA.get(p.category, p.category)}"
                                  for p in others) + "）" if others else ""))
-    for s in res.slips:
+    buy_slips, cond_slips = split_slips(res)
+    for s in buy_slips:
         lines += ["```", *s.lines(), "```"]
+    for s, cond in cond_slips:
+        lines.append(f"条件付き {s.code[:4]}：{cond or '条件が空'}（満たすまで入れない）")
     if res.problems:
         lines.append("注意：" + "／".join(res.problems))
     return "\n".join(lines) + "\n"
@@ -163,9 +184,9 @@ def render_report(plan, sheets, res, problems, usage, names) -> str:
     rec = plan.record
     counts = {c: sum(p.category == c for p in res.picks) for c in CATEGORY_JA}
     lines = [
-        f"# AUTOVEST 予行演習：{plan.date}（過去のデータ。模擬運用ではありません。注文はしません）",
+        f"# AUTOVEST 予行演習：{plan.date}（模擬運用ではありません。注文はしません）",
         "",
-        "J-Quants無料版（約12週間遅れ）で使える最新の営業日を「今日」とみなして、1日の流れを通した結果です。"
+        f"J-Quantsで使える最新の営業日（{plan.date}、{data_age(plan.date)}）を「今日」とみなして、1日の流れを通した結果です。"
         "数値の条件（絞り込み・損切り・トレイル幅・1日に見る数）はすべて研究用の仮の値です。",
         "",
         "## 今日の結論",
@@ -175,11 +196,16 @@ def render_report(plan, sheets, res, problems, usage, names) -> str:
         "## 注文票（予行演習なので入れない）",
         "",
     ]
-    if res.slips:
-        for s in res.slips:
+    buy_slips, cond_slips = split_slips(res)
+    if buy_slips:
+        for s in buy_slips:
             lines += ["```", *s.lines(), "```", ""]
     else:
         lines += ["なし", ""]
+    if cond_slips:
+        lines += ["## 条件付き買い（条件を満たすまで入れない。模擬口座では買ったことにしない）", ""]
+        for s, cond in cond_slips:
+            lines += [f"条件：{cond or '（統括AIの条件が空）'}", "```", *s.lines(), "```", ""]
     lines += ["## 統括AIの判断", ""]
     if res.rows:
         lines += ["| 銘柄 | 区分 | 理由 | 想定保有 | 条件 | 確信度 | プログラムの直し |", "| --- | --- | --- | --- | --- | --- | --- |"]
