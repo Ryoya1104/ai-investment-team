@@ -13,6 +13,7 @@ import paper_daily
 import paper_policy_ai as ai
 import paper_policy_attribution as attribution
 import paper_policy_cost as cost
+import paper_policy_calendar as calendar
 import paper_policy_forward as forward
 import paper_policy_health as health
 import paper_policy_weeks as weeks
@@ -111,6 +112,14 @@ class CycleTest(TestCase):
         args.demo = False
         inputs = weeks.material(args, api.now)
         sensitivity = weeks.analyze(*inputs)
+        horizon = calendar.schedule_days(args, *inputs)
+        alternative = calendar.analyze(*inputs, horizon)
+        self.assertEqual(alternative["excluded"], {})
+        self.assertEqual(alternative["primary"], score["primary"])
+        # 保存済みの選考と異なる予定を使わない。
+        firm = next(f for sample in inputs[1] for f in sample[3].values())
+        with patch.dict(firm, schedule="2099-01-01"), self.assertRaises(ValueError):
+            calendar.schedule_days(args, *inputs)
         losses = risk.analyze(*inputs)
         self.assertEqual(losses["primary"]["net_delta"], score["primary"]["delta"])
         self.assertEqual(losses["accounts"]["value"]["lead"]["total"]["closed"], 1)
