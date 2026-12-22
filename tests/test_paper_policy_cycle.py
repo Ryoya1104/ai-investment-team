@@ -16,6 +16,7 @@ import paper_policy_cost as cost
 import paper_policy_forward as forward
 import paper_policy_health as health
 import paper_policy_weeks as weeks
+import paper_policy_risk as risk
 from swing.synthetic import make_market
 
 
@@ -108,7 +109,11 @@ class CycleTest(TestCase):
         self.assertEqual(runner.call_count, 18)
         self.assertEqual(login.call_count, 6)
         args.demo = False
-        sensitivity = weeks.analyze(*weeks.material(args, api.now))
+        inputs = weeks.material(args, api.now)
+        sensitivity = weeks.analyze(*inputs)
+        losses = risk.analyze(*inputs)
+        self.assertEqual(losses["primary"]["net_delta"], score["primary"]["delta"])
+        self.assertEqual(losses["accounts"]["value"]["lead"]["total"]["closed"], 1)
         pair = sensitivity["policies"]["value"]["single"]
         self.assertEqual(pair["delta"], week["net"])
         self.assertEqual(len(pair["weeks"]), 5)
