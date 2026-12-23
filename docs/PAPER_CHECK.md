@@ -375,6 +375,18 @@ python -B paper_policy_calendar.py --root LIGHT --home PAPER --start YYYY-MM-DD 
 - 6口座ごとに元の注文のうち除外対象だった日（removed_orders）、同日に別の会社を選んだ日（replacements）、その他の注文変更日（later_changes）、買い約定が変わった日（fill_changes）を区別する。売買費用込みの期間差額 delta は変更後から元の損益を引く。weeks は時価変化の週別差額。
 - primary と secondary は変更後の口座間比較。期末の保有は時価評価、未確定の仮注文は判定待ち。無約定、同一約定、回答不足や期限超過を区別する。この仮説は事後分析で、事前に固定した主比較や運用には反映しない。
 
+### 決算見送りと費用増を同時に試す
+
+```sh
+python -B paper_policy_scenarios.py --demo --fee-bps 10 --single-yen 30 --lead-yen 100
+python -B paper_policy_scenarios.py --root LIGHT --home PAPER --start YYYY-MM-DD --out STUDY --sha SHA --fee-bps 10 --single-yen 30 --lead-yen 100
+```
+
+上の見送りを、元の片道5bpと指定した片道総費用（5〜10000bpの整数）の両方で検算する。数値は例。各費用で元の条件 original と見送り後 filtered の6口座を独立に再生し、余力・損失枠で注文が変わる場合も含める。期間AI費は分析単独と3役それぞれに指定した仮の円額を期末に一度だけ引く。費用は発生せず、AIの再依頼もない。
+
+- rates の各費用で effect は同じ方式内の見送りによる変化。old_net、new_net と最大下落率には期間AI費を含む。同じ方式の期間AI費は相殺されるので delta は週ごとの時価差の合計と一致する。
+- original と filtered の secondary は3役から各対照を引いた差。net_gap_yen は期間AI費の差も引く。無約定・同一約定や当初の回答不足・期限切れがあれば優劣を判断しない。事後分析の結果は標準出力だけに表示する。
+
 ### 採点後に追加費用と最大下落を比べる
 
 ```sh

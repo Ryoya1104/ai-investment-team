@@ -63,7 +63,7 @@ def compare(before, after, excluded, labels):
                 active=after["active"], pending=after["pending"], unfilled=after["unfilled"])
 
 
-def analyze(report, samples, days):
+def selection(report, samples, days):
     horizon = book.RULES["days"]
     if (len(days) < len(samples)+horizon or days != sorted(set(days))
             or days[:len(samples)] != [s[0] for s in samples]
@@ -86,6 +86,12 @@ def analyze(report, samples, days):
                 else:
                     keep[label] = firm
         retained.append((day, tomorrow, market, keep, answers, expired))
+    return retained, excluded, labels
+
+
+def analyze(report, samples, days):
+    retained, excluded, labels = selection(report, samples, days)
+    horizon = book.RULES["days"]
     groups = replay.compare(retained)["accounts"]
     changes = {p: {arm: compare(report["accounts"][p][arm], wallet, excluded, labels)
                    for arm, wallet in group.items()} for p, group in groups.items()}
