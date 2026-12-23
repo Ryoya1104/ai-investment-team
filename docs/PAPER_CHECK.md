@@ -301,6 +301,21 @@ python -B paper_policy_forward.py score --root LIGHT --home PAPER --start YYYY-M
 - 主比較は3役の相場切替から3役の売買代金方式を引いた、売買費用込み期末評価損益の差額。副比較は各条件の3役から分析単独、AIなしをそれぞれ引いた差。未決済は終値評価、最終日の仮注文は判定待ち。無約定、同一約定、期限切れや回答不足は区別する。未取得の回答を後から作らない。AI費・税・配当は含まない。
 - 結果は score フォルダに一度だけ確定。保存後に差があれば変更を拒否する。短期間の差額や週別の内訳を採用判断に直結させない。後日の研究では期間の重複に注意する。
 
+### 決算見送りと費用の組合せを未知の20営業日で固定する
+
+同じ20営業日を使う任意の追加研究。元の計画を固定した後、初日の寄り付き前に限り登録できる。下の片道総費用と期間AI費は研究用の例。実費や本採用条件を示さない。
+
+```sh
+python -B paper_policy_protocol.py lock --root LIGHT --home PAPER --start YYYY-MM-DD --out STUDY --sha SHA --fee-bps 10 --single-yen 30 --lead-yen 100
+python -B paper_policy_protocol.py check --root LIGHT --home PAPER --start YYYY-MM-DD --out STUDY --sha SHA --receipt RECEIPT
+python -B paper_policy_protocol.py score --root LIGHT --home PAPER --start YYYY-MM-DD --out STUDY --sha SHA --receipt RECEIPT
+```
+
+- 元の SHA に加え、追加計画の receipt を別途控える。STUDY 内の scenario-plan に元の計画の指紋、対象日、除外期間、比較方法、費用と追加コードの版を固定する。最終判断日から5営業日先まで確認できる当初の営業日表が必要。
+- check は進み具合のみ。20日確定後も元の採点がなければ awaiting_score。先に paper_policy_forward.py score を行い、次に追加の score で元の採点を再現し、scenario-score に結果を一度だけ確定する。再実行で内容が変われば停止する。
+- 追加研究の主比較は指定した片道費用での売買代金方式・3役の「決算見送り後 − 元の条件」の期末評価損益。相場切替とAIの追加効果、元の費用での結果は副比較に固定する。元の研究の主比較は変えない。同じ回答を使い、片方に約定がない場合や同一約定、期限切れ、回答不足では差額が出ても判断を保留する。
+- 指紋は手元の保存版との照合に使う。外部の時刻証明はなく、別フォルダに作った計画の期間重複は検出しない。登録後の条件変更や成績による期間選択を避ける。
+
 ### 架空の20営業日で中断と再開を再現する
 
 ```sh
