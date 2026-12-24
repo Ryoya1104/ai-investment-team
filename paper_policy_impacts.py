@@ -146,7 +146,13 @@ def review(args, now):
     check = copy(args)
     check.action = "verify"
     check.demo = False
-    saved = protocol.run(check, now)
+    return details(check, now, protocol.run(check, now))
+
+
+def details(args, now, saved):
+    """検証直後の追加採点と同じ原本を再読する。"""
+    check = copy(args)
+    check.demo = False
     report, samples = material(check, now)
     days = calendar.schedule_days(check, report, samples)
     expected = saved["report"]

@@ -1,11 +1,14 @@
 """連続する20日研究を両採点から再現し、決算見送りと3役の期間別の差を検査する。"""
 import argparse
+from collections import Counter
 from copy import copy
 from datetime import datetime
 import json
 from pathlib import Path
 
 import paper_policy_health as health
+import paper_policy_impacts as impacts
+import paper_policy_monitor as monitor
 import paper_policy_protocol as protocol
 from paper_weekly import same
 from swing.forward import JST, digest
@@ -75,6 +78,60 @@ def summarize(results, plans, checks):
                 ai={p: {a: statistics(rows, not attention) for a, rows in arms.items()} for p, arms in ai.items()})
 
 
+def weekly_contributions(periods, totals, charges):
+    # 期間境界をまたぐISO週は、先に両側の判断日の寄与を合算する。
+    amounts = ("added_profit", "added_loss", "avoided_loss", "missed_profit", "open_delta")
+    counts = ("pending", "unfilled", "gap_cancelled")
+    buckets = ("direct", "replacement", "later")
+    weeks = {}
+    same(sum(charges), totals["ai_difference"])
+    for period, gap, charge in zip(periods, totals["deltas"], charges, strict=True):
+        same(sum(row["net"] for row in period.values()) - charge, gap)
+        for week, row in period.items():
+            result = weeks.setdefault(week, Counter())
+            result["periods"] += 1
+            parts = [row]
+            if "direct" in row:
+                parts = [row[k] for k in buckets]
+                for key in buckets:
+                    result[key] += row[key]["net"]
+            same(sum(item["net"] for item in parts), row["net"])
+            for item in parts:
+                same(sum(item[k] for k in amounts), item["net"])
+                for field in (*amounts, *counts, "net"):
+                    result[field] += item[field]
+    rows = {w: {k: round(v, 5) for k, v in group.items()} for w, group in sorted(weeks.items())}
+    same(sum(r["net"] for r in rows.values()) - totals["ai_difference"], totals["total"])
+    best = max(row["net"] for row in rows.values())
+    winners = [w for w, row in rows.items() if row["net"] == best and best > 0]
+    # 固定の期間AI費は取り戻せない。判断の寄与だけを1週分引く。
+    usable = winners and len(rows) > 1 and totals["comparable"]
+    return dict(weeks=rows, best_weeks=winners,
+                without_best=round(totals["total"] - best, 5) if usable else None)
+
+
+def weekly_report(data, studies, results, checks, now):
+    groups = [impacts.details(item, now, result)["policies"]
+              for item, result in zip(studies, results, strict=True)]
+    schedule = [p["value"]["effect"]["lead"]["weeks"] for p in groups]
+    calendar = weekly_contributions(schedule, data["calendar"], [0] * len(groups))
+    runs = {}
+    for state, period in zip(checks, schedule, strict=True):
+        nightly = monitor.weekly(state)
+        if nightly.keys() != period.keys():
+            raise ValueError("夜間記録と判断週が一致しません")
+        for week, counts in nightly.items():
+            runs.setdefault(week, Counter()).update(counts)
+    ai = {}
+    for policy, arms in data["ai"].items():
+        ai[policy] = {}
+        for arm, totals in arms.items():
+            items = [p[policy]["filtered"][arm] for p in groups]
+            ai[policy][arm] = weekly_contributions([item["weeks"] for item in items], totals,
+                                                    [item["extra_ai_yen"] for item in items])
+    return dict(calendar=calendar, ai=ai, runs=runs)
+
+
 def review(args, now):
     studies, plans = [], []
     # いずれかが途中なら、先の期間の結果も再生しない。
@@ -94,9 +151,12 @@ def review(args, now):
     for item in studies:
         item.action = "verify"
         results.append(protocol.run(item, now))
+    data = summarize(results, plans, checks)
+    if getattr(args, "weeks", False):
+        data["weekly"] = weekly_report(data, studies, results, checks, now)
     if checks != [health.inspect(item, now) for item in studies]:
         raise ValueError("照合中に夜間記録が変わりました")
-    return summarize(results, plans, checks)
+    return data
 
 
 def main(argv=None):
@@ -105,6 +165,7 @@ def main(argv=None):
     parser.add_argument("--home", type=Path, required=True)
     parser.add_argument("--start", required=True)
     parser.add_argument("--study", action="append", nargs=3, metavar=("OUT", "SHA", "RECEIPT"), required=True)
+    parser.add_argument("--weeks", action="store_true", help="判断週の集計と最大寄与週の除外")
     args = parser.parse_args(argv)
     try:
         data = review(args, datetime.now(JST))
