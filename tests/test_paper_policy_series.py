@@ -70,7 +70,13 @@ class SeriesTest(TestCase):
             forward.run(args, end)
             protocol.run(args, end)
         files = {p:p.stat().st_mtime_ns for p in base.rglob("*.json")}
+        args.weeks = True
         data = series.review(args, end)
+        weekly = data["weekly"]
+        self.assertEqual(len(weekly["runs"]), 9)
+        self.assertEqual(weekly["runs"]["2024-W35"]["missing"], 5)
+        self.assertEqual(weekly["calendar"]["weeks"]["2024-W35"]["periods"], 2)
+        self.assertIsNone(weekly["ai"]["value"]["single"]["without_best"])
         self.assertEqual(data["sessions"], 40)
         self.assertEqual(data["attention"], [days[1], days[21]])
         self.assertFalse(data["calendar"]["comparable"])
