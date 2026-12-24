@@ -13,7 +13,7 @@ from swing.forward import JST, digest
 from team_session import Pending
 
 
-def simulate(samples, trace, policy, control, first, last):
+def simulate(samples, trace, policy, control, first, last, *, veto=frozenset()):
     history = []
     for sample, day in zip(samples, trace, strict=True):
         d, tomorrow, market, firms, answers, expired = sample
@@ -23,6 +23,8 @@ def simulate(samples, trace, policy, control, first, last):
         wallet = trio.advance(history[-1] if history else None, d, market)
         arm = control if first <= d <= last else "lead"
         item = trio.allocate(arm, wallet, d, selected, answers, market)
+        if item["order"] and (d, item["order"]["code"]) in veto:
+            item = dict(account=wallet, order=None, reason="決算予定で見送り・繰り上げなし")
         history.append(dict(item, date=d, next=tomorrow))
     accounts.audit_cash(history)
     result = accounts.report([*history[:-1], dict(history[-1], next=None)])

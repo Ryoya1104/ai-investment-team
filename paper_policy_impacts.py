@@ -10,11 +10,14 @@ from pathlib import Path
 import paper_policy_ai as ai
 from paper_policy_attribution import outcomes
 import paper_policy_calendar as calendar
+import paper_policy_cost as cost
 import paper_policy_protocol as protocol
 import paper_policy_replay as replay
-from paper_policy_stress import material
+from paper_policy_stress import changed, material
+from paper_policy_weeks import simulate
 from paper_weekly import same
 from session_accounts import assumptions
+from session_weekly_effects import contrast
 from swing.forward import JST, digest
 from team_session import Pending
 
@@ -69,7 +72,41 @@ def additional(group, missing, costs, limited):
     return comparisons
 
 
-def _weekly(samples, retained, removed, rate, expected):
+def no_promotion(samples, before, after, removed, expected, limited):
+    # 元の順で当日注文可能な最初の1社を選び、予定に該当すればその日は終了。
+    trace = before["days"]
+    wallets = {p: {arm: simulate(samples, trace, p, arm, trace[0]["day"], trace[-1]["day"],
+                                 veto=removed) for arm in group}
+               for p, group in before["accounts"].items()}
+    prices = expected["original"]["accounts"]["value"]
+    costs = cost.analyze(dict(before, accounts=wallets), 0, prices["single"]["ai_yen"], prices["lead"]["ai_yen"])
+    results = {}
+    for policy, group in wallets.items():
+        rows = {}
+        for arm, wallet in group.items():
+            original = before["accounts"][policy][arm]
+            filtered = after["accounts"][policy][arm]
+            skip = contrast(wallet, original)
+            promotion = contrast(filtered, wallet)
+            total = expected["effect"][policy][arm]
+            same(skip["delta"] + promotion["delta"], total["delta"])
+            for week, value in total["weeks"].items():
+                same(skip["weeks"][week] + promotion["weeks"][week], value)
+            adjusted = costs["accounts"][policy][arm]
+            same(adjusted["net_yen"] - total["old_net"], skip["delta"])
+            same(total["new_net"] - adjusted["net_yen"], promotion["delta"])
+            rows[arm] = dict(net_yen=adjusted["net_yen"], drawdown_pct=adjusted["drawdown_pct"],
+                             skip_minus_original=skip, filtered_minus_skip=promotion,
+                             comparable=not limited and promotion["status"] == "compared",
+                             changed_orders=changed(wallet, filtered, "signal"),
+                             changed_fills=changed(wallet, filtered, "fill"),
+                             active=wallet["active"], pending=wallet["pending"],
+                             trades=wallet["trades"], unfilled=wallet["unfilled"])
+        results[policy] = dict(accounts=rows, secondary=costs["secondary"][policy])
+    return results
+
+
+def _weekly(samples, retained, removed, rate, expected, no_replacement):
     with assumptions(fee_bps=rate):
         before = replay.compare(samples)
         after = replay.compare(retained)
@@ -84,10 +121,14 @@ def _weekly(samples, retained, removed, rate, expected):
                 result[name] = additional(accounts, before["missing_answers"],
                                           expected[name]["secondary"][policy], limited)
             policies[policy] = result
+        if no_replacement:
+            alternatives = no_promotion(samples, before, after, removed, expected, limited)
+            for policy, result in alternatives.items():
+                policies[policy]["no_replacement"] = result
         return policies
 
 
-def analyze(report, samples, days, expected):
+def analyze(report, samples, days, expected, *, no_replacement=False):
     if digest(report) != expected["source"]:
         raise ValueError("元の採点結果が異なります")
     retained, excluded, labels = calendar.selection(report, samples, days)
@@ -97,7 +138,8 @@ def analyze(report, samples, days, expected):
     # 指定可能な片道総費用は元の費用以上。等しい場合は同じ1条件だけが残る。
     rate = max(map(int, expected["rates"]))
     with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
-        return pool.submit(_weekly, samples, retained, removed, rate, expected["rates"][str(rate)]).result()
+        return pool.submit(_weekly, samples, retained, removed, rate,
+                           expected["rates"][str(rate)], no_replacement).result()
 
 
 def review(args, now):
@@ -108,7 +150,7 @@ def review(args, now):
     report, samples = material(check, now)
     days = calendar.schedule_days(check, report, samples)
     expected = saved["report"]
-    policies = analyze(report, samples, days, expected)
+    policies = analyze(report, samples, days, expected, no_replacement=getattr(args, "no_replacement", False))
     return dict(stage="post_scenario", source=digest(saved), model_calls=0,
                 fee_bps=max(map(int, expected["rates"])), incomplete_coverage=expected["incomplete_coverage"],
                 policies=policies)
@@ -120,6 +162,7 @@ def main(argv=None):
         parser.add_argument("--"+key, type=Path, required=True)
     for key in ("start", "sha", "receipt"):
         parser.add_argument("--"+key, required=True)
+    parser.add_argument("--no-replacement", action="store_true", help="次点に繰り上げない口座も再生")
     args = parser.parse_args(argv)
     try:
         print(json.dumps(review(args, datetime.now(JST)), allow_nan=False, indent=2))
