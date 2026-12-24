@@ -71,3 +71,46 @@ class ImpactTest(TestCase):
         self.assertEqual(last["direct"]["pending"], 1)
         self.assertEqual(last["direct"]["net"], 0)
         self.assertFalse(group["filtered"]["rule"]["comparable"])
+
+    def alternative(self):
+        report = replay.compare(self.samples)
+        expected = scenarios.analyze(report, self.samples, self.days, 10, 30, 100)
+        groups = impacts.analyze(report, self.samples, self.days, expected, no_replacement=True)
+        return groups["value"]["no_replacement"]
+
+    def second_company(self):
+        _, _, _, firms, answers, _ = self.samples[0]
+        firms["S02"] = dict(firms["S01"], code="44440", schedule=self.days[6])
+        answers["S02"] = deepcopy(answers["S01"])
+        for _, _, market, *_ in self.samples:
+            market["44440"] = [replace(b, code="44440") for b in market["33330"]]
+
+    def test_no_replacement_can_free_the_following_week(self):
+        self.second_company()
+        result = self.alternative()
+        row = result["accounts"]["lead"]
+        self.assertEqual(row["net_yen"], -100)
+        self.assertEqual(row["skip_minus_original"]["delta"], 1218.8)
+        self.assertEqual(row["filtered_minus_skip"]["delta"], -1218.8)
+        self.assertEqual(row["changed_orders"], [s[0] for s in self.samples[:2]])
+        self.assertEqual(row["changed_fills"], [self.samples[1][0]])
+        self.assertEqual(row["filtered_minus_skip"]["status"], "no_fills")
+        self.assertFalse(row["comparable"])
+        self.assertEqual(result["secondary"]["single"]["net_gap_yen"], -70)
+
+    def test_first_ineligible_candidate_does_not_veto_next_one(self):
+        self.second_company()
+        self.samples[0][4]["S01"]["統括"]["評価"] = "見送り"
+        result = self.alternative()["accounts"]
+        self.assertEqual(result["lead"]["changed_orders"], [])
+        self.assertEqual(result["lead"]["skip_minus_original"]["delta"], 0)
+        self.assertEqual(result["rule"]["skip_minus_original"]["delta"], 1218.8)
+
+    def test_no_replacement_keeps_missing_coverage_and_open_positions_separate(self):
+        self.samples = self.samples[:2]
+        self.second_company()
+        self.samples[1] = (*self.samples[1][:4], None, False)
+        result = self.alternative()
+        self.assertFalse(result["accounts"]["lead"]["active"])
+        self.assertEqual(result["accounts"]["lead"]["filtered_minus_skip"]["delta"], 290)
+        self.assertIsNone(result["secondary"]["rule"]["break_even_extra_ai_yen"])

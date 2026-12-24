@@ -340,6 +340,18 @@ python -B paper_policy_impacts.py --root LIGHT --home PAPER --start YYYY-MM-DD -
 - 判断日の週に回避損失と追加利益を正、見送った利益と追加損失を負で集計する。未決済の時価差は open_delta。通常の未成立、寄り付き取消、期末の判定待ちを損失にしない。金曜に判断して翌週に決済した損益も金曜の週に一度だけ計上し、週ごとの時価変化とは合算しない。
 - original、filtered は見送り前後それぞれの3役と各対照の差。判断週の売買費用込み損益を合計した trading_yen から、期間AI費の差 extra_ai_yen を一度だけ引いた net_yen を追加採点と照合する。comparable が偽なら優劣の判断を保留する。内訳は事後分析で、追加計画で固定した主比較は変更しない。
 
+### 決算見送りで次点を繰り上げない場合も再生する
+
+```sh
+python -B paper_policy_impacts.py --root LIGHT --home PAPER --start YYYY-MM-DD --out STUDY --sha SHA --receipt RECEIPT --no-replacement
+```
+
+両採点の再現後にだけ行う事後分析。通常は決算予定に該当する会社を除いて次点を検討する。この検算では、まず元の順序で審査、資金、保有枠を満たす最初の会社を選ぶ。その会社が除外対象なら当日は何も選ばない。翌日以降も独立した余力・保有で再計算する。未選出の上位候補の決算予定だけでは見送らない。
+
+- no_replacement の accounts は各方式の期間AI費込み損益と最大下落率、未成立、未決済、判定待ち。secondary はこの条件下で3役から分析単独・AIなしをそれぞれ引いた差。
+- skip_minus_original は繰り上げなしから元の条件を引いた差。filtered_minus_skip は繰り上げありからなしを引いた差で、後続注文の変化を含む。両者の合計を追加採点の見送り差と照合する。ここでの weeks は時価変化の週。判断週別の直接寄与とは合算しない。
+- changed_orders と changed_fills は繰り上げの有無で仮注文・買い約定が変わった日。comparable は繰り上げ有無の比較について、回答や期限に不備がなく、両方に約定があり約定に差がある場合のみ真。仮説の採用判断は行わない。
+
 ### 架空の20営業日で中断と再開を再現する
 
 ```sh
