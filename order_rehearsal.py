@@ -11,9 +11,9 @@ NEXT = "2026-01-06"
 
 
 def record(path, version, action, day=DAY, until=""):
-    bought = action == "buy"
-    event = dict(action=action, code="0000", day=day, price="500" if bought else "",
-                 fee="55" if bought else "", until=until)
+    executed = action in ("buy", "sell")
+    event = dict(action=action, code="0000", day=day, price="500" if executed else "",
+                 fee="55" if executed else "", until=until)
     return book.append(path, day, version, event)
 
 
@@ -71,6 +71,56 @@ def scenario(mode):
         return dict(reserved=accepted, stopped=state["blocked"], unprotected=state["unprotected"])
 
 
+def overnight(filled):
+    """金曜夜の仮受付から日付をまたいで再読し、未成立と保有中の失効を区別する。"""
+    friday, monday, expiry, later = "2026-01-16", "2026-01-19", "2026-01-20", "2026-01-21"
+    trace = []
+    with TemporaryDirectory() as folder:
+        path = Path(folder)/"overnight.sqlite3"
+        book.initialize(path)
+
+        def check(day, status, count, realized=0):
+            state = book.read(path, day)
+            if (state["status"] != status or state["count"] != count or state["realized"] != realized
+                    or state["unprotected"] != (status == "held") or state["blocked"] != (status != "closed")):
+                raise ValueError(f"{day} の照合状態または手数料込み損益の相違")
+            # 照合済みでも同日の再受付は禁止。読取り直して台帳の不変も検査する。
+            if reserve(path, day, True) or book.read(path, day) != state:
+                raise ValueError("日付をまたぐ手続きの重複")
+            trace.append(dict(day=day, status=status, count=count, realized=realized,
+                              unprotected=state["unprotected"]))
+            return state["version"]
+
+        if not reserve(path, friday, True):
+            raise ValueError("夜間の仮受付に失敗")
+        check(friday, "pending", 1)
+        version = check(monday, "pending", 1)
+        if not filled:
+            record(path, version, "cancel", monday)
+            check(monday, "closed", 2)
+            return trace
+
+        record(path, version, "buy", monday)
+        version = check(monday, "held", 2)
+        record(path, version, "cover", monday, expiry)
+        check(monday, "covered", 3)
+        version = check(expiry, "held", 3)
+        # 売り条件の期限到来は、未成立の買いの取消として処理できない。
+        try:
+            record(path, version, "cancel", expiry)
+        except ValueError:
+            pass
+        else:
+            raise ValueError("保有中の取消を許可")
+        if check(later, "held", 3) != version:
+            raise ValueError("売り条件の照合前に台帳が変化")
+        record(path, version, "cover", later, "2026-01-23")
+        version = check(later, "covered", 4)
+        record(path, version, "sell", "2026-01-22")
+        check("2026-01-22", "closed", 5, -110)
+    return trace
+
+
 CASES = {"duplicate": False, "offline": False, "ack_lost": False, "restart": False,
          "after_fill": True, "sell_rejected": True, "sell_timeout": True,
          "expired": True, "covered": False}
@@ -90,4 +140,8 @@ if __name__ == "__main__":
     for key, result in run().items():
         print(key, "仮受付", result["reserved"], "新規抑止", result["stopped"],
               "売り条件警告", result["unprotected"])
+    for filled, label in ((False, "翌営業日未成立"), (True, "売り期限後も保有")):
+        trace = overnight(filled)
+        print(label, "照合回数", len(trace), "売り条件警告日", [s["day"] for s in trace if s["unprotected"]],
+              "確定損益", trace[-1]["realized"], "円")
     print("架空の一時台帳のみ。外部送信・実注文なし")
