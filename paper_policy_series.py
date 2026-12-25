@@ -10,6 +10,7 @@ import paper_policy_health as health
 import paper_policy_impacts as impacts
 import paper_policy_monitor as monitor
 import paper_policy_protocol as protocol
+from paper_policy_reversion import combine
 from paper_weekly import same
 from swing.forward import JST, digest
 from team_session import Pending
@@ -129,6 +130,13 @@ def weekly_report(data, studies, results, checks, now):
             items = [p[policy]["filtered"][arm] for p in groups]
             ai[policy][arm] = weekly_contributions([item["weeks"] for item in items], totals,
                                                     [item["extra_ai_yen"] for item in items])
+    if studies[0].replay_weeks:
+        calendar["replay"] = combine([p["value"]["replay"]["calendar"] for p in groups],
+                                     data["calendar"], calendar["weeks"])
+        for policy, arms in ai.items():
+            for arm, item in arms.items():
+                item["replay"] = combine([p[policy]["replay"][arm] for p in groups],
+                                         data["ai"][policy][arm], item["weeks"])
     return dict(calendar=calendar, ai=ai, runs=runs)
 
 
@@ -139,6 +147,7 @@ def review(args, now):
         item = copy(args)
         item.out, item.sha, item.receipt = Path(folder), sha, receipt
         item.action, item.runs = "check", True
+        item.replay_weeks = getattr(args, "replay_weeks", False)
         state = protocol.run(item, now)
         if state["status"] != "ready" or not (item.out/"scenario-score"/(state["last"]+".json")).is_file():
             raise ValueError("すべての期間で元の採点と追加採点が必要です")
@@ -152,7 +161,7 @@ def review(args, now):
         item.action = "verify"
         results.append(protocol.run(item, now))
     data = summarize(results, plans, checks)
-    if getattr(args, "weeks", False):
+    if getattr(args, "weeks", False) or studies[0].replay_weeks:
         data["weekly"] = weekly_report(data, studies, results, checks, now)
     if checks != [health.inspect(item, now) for item in studies]:
         raise ValueError("照合中に夜間記録が変わりました")
@@ -166,6 +175,7 @@ def main(argv=None):
     parser.add_argument("--start", required=True)
     parser.add_argument("--study", action="append", nargs=3, metavar=("OUT", "SHA", "RECEIPT"), required=True)
     parser.add_argument("--weeks", action="store_true", help="判断週の集計と最大寄与週の除外")
+    parser.add_argument("--replay-weeks", action="store_true", help="境界を含む1週ずつ対照へ戻す（週別集計も表示）")
     args = parser.parse_args(argv)
     try:
         data = review(args, datetime.now(JST))

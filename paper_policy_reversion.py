@@ -56,3 +56,33 @@ def analyze(samples, policy, before, after, costs, attribution):
         result[name] = replay_pair(samples, policy, arm, after, before if calendar else after,
                                    costs, target, detail)
     return result
+
+
+def combine(results, totals, weeks):
+    """同じ判断週に属する部分だけを各期で再生し、他の期間はそのまま残す。"""
+    groups = {}
+    for result, delta in zip(results, totals["deltas"], strict=True):
+        same(result["total"], delta)
+        for name, row in result["weeks"].items():
+            same(row["remaining"] + row["effect"], delta)
+            groups.setdefault(name, []).append(row)
+    if groups.keys() != weeks.keys():
+        raise ValueError("再生した判断週と週別集計が異なります")
+    rows = {}
+    for name, week in weeks.items():
+        parts = groups[name]
+        if len(parts) != week["periods"]:
+            raise ValueError("期間境界の判断週に過不足があります")
+        same(sum(p["attributed"] for p in parts), week["net"])
+        effect = round(sum(p["effect"] for p in parts), 5)
+        remaining = round(totals["total"] - effect, 5)
+        dates = {key: [day for p in parts for day in p[key]]
+                 for key in ("changed_orders", "later_orders", "changed_fills")}
+        if any(days != sorted(set(days)) for days in dates.values()):
+            raise ValueError("再生した変更日が重複または逆転しています")
+        rows[name] = dict(effect=effect, remaining=remaining,
+                          path_delta=round(week["net"] - effect, 5), **dates)
+    comparable = totals["comparable"] and len(rows) > 1
+    return dict(weeks=rows, comparable=comparable,
+                minimum_remaining=min(r["remaining"] for r in rows.values()) if comparable else None,
+                reversed=[w for w,r in rows.items() if r["remaining"] * totals["total"] < 0] if comparable else None)
