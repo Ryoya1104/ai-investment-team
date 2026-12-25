@@ -1,0 +1,143 @@
+"""架空5社＋ETFと定型回答だけで20営業日を2期間、夜間の障害から週別検算まで試す。"""
+import argparse
+from datetime import timedelta
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import cloud_preview
+import light_schedule
+import paper_book as book
+import paper_daily
+import paper_policy_forward as forward
+import paper_policy_health as health
+import paper_policy_protocol as protocol
+import paper_policy_series as series
+from paper_policy_summary import render
+from swing.synthetic import make_market
+
+
+class Market(cloud_preview.Fixture):
+    def __init__(self, *, length=170, codes=("10140", "10840", "10910", "11260", "12030")):
+        super().__init__()
+        # 固定乱数のうち、保有、未成立、最終日注文を含む5社と比較ETFだけを残す。
+        market = make_market(30, length, seed=5)
+        self.market = {c: market[c] for c in (*codes, "13060")}
+        self.dates = {b.date: i for i, b in enumerate(self.market["13060"])}
+
+    def announcements(self):
+        current, _, prior = super().announcements()
+        return [dict(row, Code=code, DiscNo=code+row["DiscDate"].replace("-", ""))
+                for code in self.market if code != "13060" for row in (current, prior)]
+
+
+def respond(model, job):
+    reply = {}
+    for label, options in job["schema"]["properties"].items():
+        values = options["enum"]
+        reply[label] = next((v for v in values if job["name"] == "lead" and v.startswith("候補 ")), values[0])
+    return dict(text=json.dumps(reply), ms=1, reported_model=None,
+                input_tokens=10, output_tokens=1, cached_input_tokens=0)
+
+
+class TwoPeriods(Market):
+    def __init__(self):
+        super().__init__(length=190, codes=("10630", "11960", "11400", "11610", "12030"))
+
+    def _get(self, path, params):
+        rows = super()._get(path, params)
+        if path == "/fins/earnings-date" and int(params["code"]) % 3 == 0:
+            rows[0]["SchDate"] = (self.now.date() + timedelta(days=5)).isoformat()
+        return rows
+
+
+def night(args, api, i):
+    def job(factory, moment):
+        return light_schedule.job(args.root, factory=factory, clock=lambda: moment,
+                                  first=moment.date(), min_stocks=5)
+
+    early = book.moment(api.day, 20, 30)
+    if i == 3:
+        # 起動は記録し、終了記録の確定だけを中断する。
+        original = light_schedule.save_once
+
+        def interrupt(folder, day, data, **options):
+            if "finished" in data:
+                raise InterruptedError
+            return original(folder, day, data, **options)
+
+        with patch.object(light_schedule, "save_once", interrupt):
+            try:
+                job(Mock(side_effect=OSError), early)
+            except InterruptedError:
+                pass
+            else:
+                raise AssertionError("終了記録の中断を再現できません")
+    if i == 21 and job(Mock(side_effect=OSError), early)["status"] != "error":
+        raise AssertionError("夜間取得の失敗を再現できません")
+    if job(lambda: api, api.now)["status"] != "ok":
+        raise AssertionError("夜間記録を確定できません")
+
+
+def run():
+    with TemporaryDirectory() as folder:
+        base = Path(folder)
+        api = TwoPeriods()
+        days = list(api.dates)[149:]
+        args = SimpleNamespace(home=base/"paper", root=base/"light", start=days[0], study=[],
+                               fee_bps=10, single_yen=30, lead_yen=100, replay_weeks=True, runs=True)
+        runner = Mock(side_effect=respond)
+        login = Mock(return_value=("fixture", runner))
+
+        def process():
+            return paper_daily.process(args.root, args.home, args.start, now=lambda: api.now,
+                                       login=login, client=lambda: api)[0]
+
+        for i, day in enumerate(days):
+            api.day = day
+            api.now = book.moment(day, 21)
+            night(args, api, i)
+            with patch("team_session.datetime") as clock:
+                clock.now.return_value = api.now
+                if i == 3:
+                    with patch.object(paper_daily, "commit", side_effect=InterruptedError):
+                        try:
+                            process()
+                        except InterruptedError:
+                            if runner.call_count != 3:
+                                raise AssertionError("3回答の保存前に中断しました")
+                        else:
+                            raise AssertionError("確定直前の中断を再現できません")
+                    login.side_effect = AssertionError("再開時に再依頼")
+                ledger = process()
+                login.side_effect = None
+            if len(ledger) != i+1 or runner.call_count != sum(row["calls"] for row in ledger):
+                raise AssertionError("確定日数か定型回答数が一致しません")
+            if i in (20, 40):
+                state = health.inspect(args, api.now)
+                failed = 3 if i == 20 else 21
+                if state["runs"][days[failed]] != dict(attempts=2, incomplete=int(i == 20),
+                                                       errors=int(i == 40), state="recovered"):
+                    raise AssertionError("未完了と取得エラーを区別できません")
+                args.action = "score"
+                forward.run(args, api.now)
+                protocol.run(args, api.now)
+            if i in (0, 20):
+                args.out = base/f"study-{i}"
+                args.action, args.sha = "lock", None
+                args.sha = forward.run(args, api.now)["sha"]
+                args.receipt = protocol.run(args, api.now)["receipt"]
+                args.study.append((args.out, args.sha, args.receipt))
+
+        result = series.review(args, api.now)
+        if result["attention"] or [p["recovered"] for p in result["periods"]] != [1, 1]:
+            raise AssertionError("各期間1日の復旧を確認できません")
+        return result
+
+
+if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    print("架空の障害試験・定型回答のみ。実測ではありません。")
+    print(render(run()))
