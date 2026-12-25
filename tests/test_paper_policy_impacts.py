@@ -114,3 +114,44 @@ class ImpactTest(TestCase):
         self.assertFalse(result["accounts"]["lead"]["active"])
         self.assertEqual(result["accounts"]["lead"]["filtered_minus_skip"]["delta"], 290)
         self.assertIsNone(result["secondary"]["rule"]["break_even_extra_ai_yen"])
+
+    def replay_week(self, rate=10):
+        report = replay.compare(self.samples)
+        saved = scenarios.analyze(report, self.samples, self.days, rate, 30, 100)
+        frozen = deepcopy((self.samples, report, saved))
+        results = impacts.analyze(report, self.samples, self.days, saved, replay_weeks=True)
+        self.assertEqual((self.samples, report, saved), frozen)
+        return results["value"]["replay"]
+
+    def test_calendar_replay_is_not_subtraction_when_next_week_uses_slot(self):
+        self.samples[1][3]["S01"]["screen"].update(limit=98, stop=86, width=10)
+        calendar = self.replay_week(5)["calendar"]
+        week = calendar["weeks"]["2026-W10"]
+        self.assertEqual(week["attributed"], 1209.4)
+        self.assertEqual(week["effect"], 1000.7)
+        self.assertEqual(week["remaining"], 0)
+        self.assertEqual(week["path_delta"], 208.7)
+        self.assertEqual(week["later_orders"], [self.days[1]])
+        self.assertEqual(week["changed_fills"], self.days[1:3])
+        self.assertEqual(week["net_yen"], -1309.4)
+        self.assertTrue(calendar["comparable"])
+
+    def test_ai_replay_keeps_lead_cost_and_friday_fill_in_next_week(self):
+        self.samples[0][3]["S01"]["schedule"] = self.days[-1]
+        pair = self.replay_week()["single"]
+        week = pair["weeks"]["2026-W10"]
+        self.assertEqual(week["effect"], -1218.8)
+        self.assertEqual(week["remaining"], -70)
+        self.assertEqual(week["net_yen"], -100)
+        self.assertEqual(week["changed_fills"], [self.days[1]])
+        self.assertEqual(week["path_delta"], 0)
+        self.assertFalse(pair["comparable"])
+        self.assertIsNone(pair["minimum_remaining"])
+
+    def test_reversion_does_not_restore_missing_answers_or_rewrite_prior_fills(self):
+        self.samples[0] = (*self.samples[0][:4], None, False)
+        result = self.replay_week()
+        self.assertFalse(result["rule"]["comparable"])
+        self.assertEqual(result["single"]["weeks"]["2026-W10"]["effect"], 0)
+        self.assertEqual(result["rule"]["weeks"]["2026-W10"]["changed_orders"], [])
+        self.assertFalse(result["calendar"]["comparable"])
