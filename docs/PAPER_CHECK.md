@@ -352,6 +352,18 @@ python -B paper_policy_impacts.py --root LIGHT --home PAPER --start YYYY-MM-DD -
 - skip_minus_original は繰り上げなしから元の条件を引いた差。filtered_minus_skip は繰り上げありからなしを引いた差で、後続注文の変化を含む。両者の合計を追加採点の見送り差と照合する。ここでの weeks は時価変化の週。判断週別の直接寄与とは合算しない。
 - changed_orders と changed_fills は繰り上げの有無で仮注文・買い約定が変わった日。comparable は繰り上げ有無の比較について、回答や期限に不備がなく、両方に約定があり約定に差がある場合のみ真。仮説の採用判断は行わない。
 
+### 追加研究で1週だけ決算見送りや3役の判断を戻す
+
+```sh
+python -B paper_policy_impacts.py --root LIGHT --home PAPER --start YYYY-MM-DD --out STUDY --sha SHA --receipt RECEIPT --replay-weeks
+```
+
+両採点を再現した後、事前指定の片道総費用で、決算見送り後の3役を基準に1週ずつ別々に再生する。replay の calendar はその週だけ元の決算条件に戻す。single と rule は決算見送りを維持し、その週だけ分析単独またはAIなしにする。売買代金・相場切替それぞれで前週からの保有や仮注文を引き継ぎ、以後の保有・余力も再計算する。3役の期間AI費は全額残す。
+
+- total は基準と全日対照との差。attributed はその判断週に帰属する売買損益差、effect は基準から1週を戻した口座を引いた差。remaining は戻した口座から全日対照を引いた差。path_delta は remaining と単純控除（total − attributed）の差。週ごとの再生は互いに独立で、effect を合計しない。
+- changed_orders は指定週、later_orders はそれ以降に変わった仮注文の判断日。changed_fills は買い約定の変化日。net_yen と drawdown_pct は戻した口座の期間AI費控除後の損益と最大下落率。回答不足、期限超過、片方が無約定、同一約定などの比較保留時は最小残額 minimum_remaining を表示しない。
+- 事後の検算で、元の計画と追加計画の採点、日次の運用は変更しない。
+
 ### 連続する複数の20営業日で差を確かめる
 
 ```sh
