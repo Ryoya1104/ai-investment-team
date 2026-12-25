@@ -384,6 +384,17 @@ python -B paper_policy_series.py --root LIGHT --home PAPER --start YYYY-MM-DD --
 - 直接見送り・同日代替・後続の内訳と、追加損失・回避損失・追加利益・見送り利益・未決済差の内訳は、同じ差額を別々の切り口で示す。二重に足さない。各期の期間AI費差を引いて期間別の差額に一致するか確認する。
 - best_weeks は正の寄与が最大の判断週。同額ならすべて列挙し、without_best ではそのうち1週分だけを除く。期間AI費は全額残す。正の寄与がない場合、単週しかない場合や比較保留時は除外後の数値を出さない。寄与の集中を調べる事後集計で、当該週に取引しなかった場合の保有や注文は再生していない。
 
+### 境界をまたぐ週の判断を対照へ戻す
+
+```sh
+python -B paper_policy_series.py --root LIGHT --home PAPER --start YYYY-MM-DD --study STUDY1 SHA1 RECEIPT1 --study STUDY2 SHA2 RECEIPT2 --replay-weeks
+```
+
+`--weeks` の集計に加え、各判断週を対照へ戻す。週の途中で期間が切り替わる場合、その週に該当する前後両期間の判断を戻す。資金と保有は各期で初期化し、該当しない期間の成績と各期のAI費はそのまま残す。
+
+- weekly の calendar ではその週だけ元の決算条件へ、ai では見送り後の各方式で該当週だけ3役から各対照へ戻す。replay の weeks 内で remaining が全期間の再生後の差、effect が元の差から remaining を引いた額。path_delta は判断週の寄与を単純に引いた場合と比べて再生後の差が何円増減したかを示す。
+- 週内の注文変更日、後続注文の変更日、買い約定の変更日を分ける。残額の最小値 minimum_remaining と符号が反転した週 reversed は、記録の不備や比較保留の期間があれば null。0円への変化は反転に数えない。各週の再生結果を足し合わせない。
+
 ### 架空の20営業日で中断と再開を再現する
 
 ```sh
