@@ -1,0 +1,70 @@
+"""連続する研究の検算結果から、要確認の期間・判断週と費用込みの差を表示する。"""
+
+
+def yen(value):
+    return f"{value:+,.2f}円"
+
+
+def comparison_lines(name, totals, weekly=None):
+    counts = f'正{totals["positive"]}・負{totals["negative"]}・同額{totals["tied"]}期間'
+    lines = [f'{name}　合計差 {yen(totals["total"])}（AI費差 {yen(totals["ai_difference"])} 控除済み）　{counts}']
+    if weekly:
+        week, row = min(weekly["weeks"].items(), key=lambda item: item[1]["net"])
+        if row["net"] < 0:
+            lines.append(f'  差額が最も小さい判断週 {week}　{yen(row["net"])}'
+                         f'　追加損失 {yen(row["added_loss"])}　見送り利益 {yen(row["missed_profit"])}'
+                         f'　追加利益 {yen(row["added_profit"])}　回避損失 {yen(row["avoided_loss"])}'
+                         f'　未決済差 {yen(row["open_delta"])}')
+    if not totals["comparable"]:
+        reasons = []
+        for number, status in enumerate(totals["statuses"], 1):
+            if status == "no_fills":
+                reasons.append(f"第{number}期に無約定あり")
+            elif status == "identical_fills":
+                reasons.append(f"第{number}期は同一約定")
+        lines.append("  比較保留　" + ("、".join(reasons) or "夜間記録・回答を確認"))
+        return lines
+    lines.append(f'  1期間ずつ除いた最小差 {yen(totals["minimum_remaining"])}')
+    if weekly:
+        if weekly["without_best"] is not None:
+            weeks = "、".join(weekly["best_weeks"])
+            lines.append(f'  最大寄与の1週分を単純控除 {yen(weekly["without_best"])}（{weeks}）')
+        replay = weekly["replay"]
+        lines.append(f'  1週ずつ対照へ戻した最小差 {yen(replay["minimum_remaining"])}')
+        if not replay["reversed"]:
+            lines.append("  符号の反転なし")
+        for week in replay["reversed"]:
+            reversal = replay["weeks"][week]
+            lines.append(f'  符号反転 {week}　再生後 {yen(reversal["remaining"])}'
+                         f'　後続注文変更{len(reversal["later_orders"])}日')
+    return lines
+
+
+def render(data):
+    costs = data["costs"]
+    periods = data["periods"]
+    weekly = data["weekly"]
+    lines = [f'事後検算　{len(periods)}期間・{data["sessions"]}営業日　各期の資金と保有は独立',
+             f'片道{costs["fee_bps"]}bp　仮の期間AI費　分析単独 {costs["single_yen"]:,.2f}円'
+             f'　3役 {costs["lead_yen"]:,.2f}円']
+    if data["attention"]:
+        lines.append("記録要確認の開始日　" + "、".join(data["attention"]))
+    for name, counts in weekly["runs"].items():
+        if counts["missing"] or counts["unconfirmed"] or counts["recovered"]:
+            lines.append(f'  {name}　起動なし{counts["missing"]}　対応未確認{counts["unconfirmed"]}'
+                         f'　復旧{counts["recovered"]}')
+    lines.append("売買代金方式・3役の決算見送り前 → 見送り後")
+    for i, row in enumerate(periods, 1):
+        lines.append(f'  第{i}期 {row["first"]} ～ {row["last"]}　{yen(row["original_yen"])} → '
+                     f'{yen(row["filtered_yen"])}　最大下落率 {row["original_drawdown_pct"]:.3f}% → '
+                     f'{row["filtered_drawdown_pct"]:.3f}%')
+        lines.append(f'    見送り後　決済{row["closed"]}　未成立等{row["unfilled"]}　期末保有{int(row["held"])}'
+                     f'　判定待ち{int(row["pending"])}　期限後確定{row["expired"]}　回答不足{row["missing_answers"]}')
+    lines.append("判断週の差額は売買費用込み。期間AI費差は通算で控除し、週を戻しても維持。")
+    lines.extend(comparison_lines("決算見送り後−元", data["calendar"], weekly["calendar"]))
+    lines.extend(comparison_lines("見送り後の3役　相場切替−売買代金", data["filtered_switch"]))
+    for policy, name in (("value", "売買代金"), ("switch", "相場切替")):
+        for arm, other in (("single", "分析単独"), ("rule", "AIなし")):
+            lines.extend(comparison_lines(f"{name}・見送り後の3役−{other}",
+                                          data["ai"][policy][arm], weekly["ai"][policy][arm]))
+    return "\n".join(lines)

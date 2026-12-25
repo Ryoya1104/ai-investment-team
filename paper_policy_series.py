@@ -11,6 +11,7 @@ import paper_policy_impacts as impacts
 import paper_policy_monitor as monitor
 import paper_policy_protocol as protocol
 from paper_policy_reversion import combine
+from paper_policy_summary import render
 from paper_weekly import same
 from swing.forward import JST, digest
 from team_session import Pending
@@ -176,10 +177,13 @@ def main(argv=None):
     parser.add_argument("--study", action="append", nargs=3, metavar=("OUT", "SHA", "RECEIPT"), required=True)
     parser.add_argument("--weeks", action="store_true", help="判断週の集計と最大寄与週の除外")
     parser.add_argument("--replay-weeks", action="store_true", help="境界を含む1週ずつ対照へ戻す（週別集計も表示）")
+    parser.add_argument("--summary", action="store_true", help="週を戻す検算も実行し、日本語の要約を表示")
     args = parser.parse_args(argv)
+    if args.summary:
+        args.replay_weeks = True
     try:
         data = review(args, datetime.now(JST))
-        print(json.dumps(data, allow_nan=False, indent=2))
+        print(render(data) if args.summary else json.dumps(data, allow_nan=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError,
             AttributeError, Pending, RuntimeError) as exc:
         parser.error(str(exc))
