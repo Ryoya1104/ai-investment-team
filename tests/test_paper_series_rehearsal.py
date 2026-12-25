@@ -1,0 +1,25 @@
+from unittest import TestCase
+from unittest.mock import patch
+
+import paper_series_rehearsal as rehearsal
+
+
+class RehearsalTest(TestCase):
+    @patch("socket.socket.connect", side_effect=AssertionError)
+    @patch("subprocess.run", side_effect=AssertionError)
+    def test_two_locks_synthetic_recovery_and_weekly_replay(self, launch, connect):
+        data = rehearsal.run()
+        self.assertEqual(data["sessions"], 40)
+        self.assertEqual(data["model_calls"], 0)
+        self.assertEqual(data["attention"], [])
+        self.assertEqual([p["recovered"] for p in data["periods"]], [1, 1])
+        self.assertEqual(sum(r["checked"] for r in data["weekly"]["runs"].values()), 38)
+        self.assertEqual(data["weekly"]["runs"]["2024-W35"]["recovered"], 1)
+        self.assertEqual(data["calendar"]["deltas"], [0, 73.99345])
+        self.assertEqual(data["ai"]["value"]["single"]["ai_difference"], 140)
+        ai = data["weekly"]["ai"]["value"]["single"]
+        self.assertEqual(ai["weeks"]["2024-W35"]["periods"], 2)
+        self.assertEqual(ai["replay"]["weeks"]["2024-W35"]["remaining"], -4218.82764)
+        self.assertIn("比較保留", rehearsal.render(data))
+        launch.assert_not_called()
+        connect.assert_not_called()

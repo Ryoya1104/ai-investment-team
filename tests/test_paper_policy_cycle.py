@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-import cloud_preview
 import light_fins
 import light_schedule
 import paper_book as book
@@ -20,30 +19,7 @@ import paper_policy_health as health
 import paper_policy_weeks as weeks
 import paper_policy_risk as risk
 import paper_policy_disclosures as notices
-from swing.synthetic import make_market
-
-
-class Market(cloud_preview.Fixture):
-    def __init__(self):
-        super().__init__()
-        # 固定乱数のうち、保有、未成立、最終日注文を含む5社と比較ETFだけを残す。
-        market = make_market(30, 170, seed=5)
-        self.market = {c: market[c] for c in ("10140", "10840", "10910", "11260", "12030", "13060")}
-        self.dates = {b.date: i for i, b in enumerate(self.market["13060"])}
-
-    def announcements(self):
-        current, _, prior = super().announcements()
-        return [dict(row, Code=code, DiscNo=code+row["DiscDate"].replace("-", ""))
-                for code in self.market if code != "13060" for row in (current, prior)]
-
-
-def respond(model, job):
-    reply = {}
-    for label, options in job["schema"]["properties"].items():
-        values = options["enum"]
-        reply[label] = next((v for v in values if job["name"] == "lead" and v.startswith("候補 ")), values[0])
-    return dict(text=json.dumps(reply), ms=1, reported_model=None,
-                input_tokens=10, output_tokens=1, cached_input_tokens=0)
+from paper_series_rehearsal import Market, respond
 
 
 class CycleTest(TestCase):
