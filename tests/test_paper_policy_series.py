@@ -70,9 +70,11 @@ class SeriesTest(TestCase):
             forward.run(args, end)
             protocol.run(args, end)
         files = {p:p.stat().st_mtime_ns for p in base.rglob("*.json")}
-        args.replay_weeks = True
+        args.replay_weeks = args.without_recovery = True
         data = series.review(args, end)
         weekly = data["weekly"]
+        self.assertIsNone(weekly["without_recovery"])
+        self.assertIn("復旧日の検算は保留", series.render(data))
         self.assertEqual(len(weekly["runs"]), 9)
         self.assertEqual(weekly["runs"]["2024-W35"]["missing"], 5)
         self.assertEqual(weekly["calendar"]["weeks"]["2024-W35"]["periods"], 2)

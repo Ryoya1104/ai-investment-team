@@ -21,6 +21,13 @@ class RehearsalTest(TestCase):
         self.assertIn("未完了1回", rehearsal.render(data))
         self.assertEqual(data["calendar"]["deltas"], [0, 73.99345])
         self.assertEqual(data["ai"]["value"]["single"]["ai_difference"], 140)
+        trials = data["weekly"]["without_recovery"]["value"]["lead"]
+        self.assertEqual(trials[0]["delta"], 0)
+        self.assertEqual(trials[1]["delta"], -717.32967)
+        self.assertEqual(trials[1]["skipped_orders"], ["2024-08-29"])
+        self.assertEqual(trials[1]["changed_fills"], ["2024-08-30"])
+        self.assertEqual(trials[1]["net_yen"], -1221.83783)
+        self.assertIn("直接 -717.33円", rehearsal.render(data))
         fees = data["sensitivity"]
         self.assertEqual(fees["calendar"]["rates"]["5"]["deltas"], [0, -45.44075])
         self.assertEqual(fees["calendar"]["rates"]["10"], data["calendar"])

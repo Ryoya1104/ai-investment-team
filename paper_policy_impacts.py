@@ -12,6 +12,7 @@ from paper_policy_attribution import outcomes
 import paper_policy_calendar as calendar
 import paper_policy_cost as cost
 import paper_policy_protocol as protocol
+import paper_policy_recovery as recovery
 import paper_policy_replay as replay
 import paper_policy_reversion as reversion
 from paper_policy_stress import changed, material
@@ -107,7 +108,7 @@ def no_promotion(samples, before, after, removed, expected, limited):
     return results
 
 
-def _weekly(samples, retained, removed, rate, expected, no_replacement, replay_weeks):
+def _weekly(samples, retained, removed, rate, expected, no_replacement, replay_weeks, recovered=None):
     with assumptions(fee_bps=rate):
         before = replay.compare(samples)
         after = replay.compare(retained)
@@ -128,10 +129,14 @@ def _weekly(samples, retained, removed, rate, expected, no_replacement, replay_w
             alternatives = no_promotion(samples, before, after, removed, expected, limited)
             for policy, result in alternatives.items():
                 policies[policy]["no_replacement"] = result
+        if recovered is not None:
+            trials = recovery.analyze(retained, after, expected["filtered"]["accounts"], recovered)
+            for policy, result in trials.items():
+                policies[policy]["without_recovery"] = result
         return policies
 
 
-def analyze(report, samples, days, expected, *, no_replacement=False, replay_weeks=False):
+def analyze(report, samples, days, expected, *, no_replacement=False, replay_weeks=False, recovered=None):
     if digest(report) != expected["source"]:
         raise ValueError("元の採点結果が異なります")
     retained, excluded, labels = calendar.selection(report, samples, days)
@@ -142,7 +147,7 @@ def analyze(report, samples, days, expected, *, no_replacement=False, replay_wee
     rate = max(map(int, expected["rates"]))
     with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
         return pool.submit(_weekly, samples, retained, removed, rate,
-                           expected["rates"][str(rate)], no_replacement, replay_weeks).result()
+                           expected["rates"][str(rate)], no_replacement, replay_weeks, recovered).result()
 
 
 def review(args, now):
@@ -152,7 +157,7 @@ def review(args, now):
     return details(check, now, protocol.run(check, now))
 
 
-def details(args, now, saved):
+def details(args, now, saved, *, recovered=None):
     """検証直後の追加採点と同じ原本を再読する。"""
     check = copy(args)
     check.demo = False
@@ -160,7 +165,7 @@ def details(args, now, saved):
     days = calendar.schedule_days(check, report, samples)
     expected = saved["report"]
     policies = analyze(report, samples, days, expected, no_replacement=getattr(args, "no_replacement", False),
-                       replay_weeks=getattr(args, "replay_weeks", False))
+                       replay_weeks=getattr(args, "replay_weeks", False), recovered=recovered)
     return dict(stage="post_scenario", source=digest(saved), model_calls=0,
                 fee_bps=max(map(int, expected["rates"])), incomplete_coverage=expected["incomplete_coverage"],
                 policies=policies)
