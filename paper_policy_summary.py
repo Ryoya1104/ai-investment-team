@@ -67,6 +67,24 @@ def sensitivity_lines(stress):
     return lines
 
 
+def recovery_lines(trials):
+    if trials is None:
+        return ["復旧日の検算は保留（起動記録・期限・回答を確認）"]
+    lines = ["決算見送り後の新規判断　通常再生−全復旧日見送り（期間AI費は維持）"]
+    for policy, name in (("value", "売買代金"), ("switch", "相場切替")):
+        for arm, role in (("lead", "3役"), ("single", "分析単独"), ("rule", "AIなし")):
+            for i, row in enumerate(trials[policy][arm], 1):
+                if not row["skipped_orders"]:
+                    continue
+                note = {"no_fills": "（無約定あり）", "identical_fills": "（同一約定）"}.get(row["status"], "")
+                lines.append(f'  第{i}期 {name}・{role}　{"、".join(row["skipped_orders"])}'
+                             f'　差 {yen(row["delta"])}　直接 {yen(row["direct"])}'
+                             f'　後続 {yen(row["later"])}　後続注文変更{len(row["later_orders"])}日{note}')
+    if len(lines) == 1:
+        lines.append("  復旧日に該当する仮注文なし")
+    return lines
+
+
 def render(data):
     costs = data["costs"]
     periods = data["periods"]
@@ -88,6 +106,8 @@ def render(data):
                      f'{row["filtered_drawdown_pct"]:.3f}%')
         lines.append(f'    見送り後　決済{row["closed"]}　未成立等{row["unfilled"]}　期末保有{int(row["held"])}'
                      f'　判定待ち{int(row["pending"])}　期限後確定{row["expired"]}　回答不足{row["missing_answers"]}')
+    if "without_recovery" in weekly:
+        lines.extend(recovery_lines(weekly["without_recovery"]))
     lines.extend(sensitivity_lines(data["sensitivity"]))
     lines.append("判断週の差額は売買費用込み。期間AI費差は通算で控除し、週を戻しても維持。")
     lines.extend(comparison_lines("決算見送り後−元", data["calendar"], weekly["calendar"]))

@@ -148,8 +148,13 @@ def weekly_contributions(periods, totals, charges):
 
 
 def weekly_report(data, studies, results, checks, now):
-    groups = [impacts.details(item, now, result)["policies"]
-              for item, result in zip(studies, results, strict=True)]
+    groups = []
+    skip = getattr(studies[0], "without_recovery", False)
+    for item, result, state in zip(studies, results, checks, strict=True):
+        recovered = None
+        if skip and not data["attention"]:
+            recovered = [d for d, run in state["runs"].items() if run["state"] == "recovered"]
+        groups.append(impacts.details(item, now, result, recovered=recovered)["policies"])
     schedule = [p["value"]["effect"]["lead"]["weeks"] for p in groups]
     calendar = weekly_contributions(schedule, data["calendar"], [0] * len(groups))
     runs, incidents = {}, {}
@@ -175,7 +180,12 @@ def weekly_report(data, studies, results, checks, now):
             for arm, item in arms.items():
                 item["replay"] = combine([p[policy]["replay"][arm] for p in groups],
                                          data["ai"][policy][arm], item["weeks"])
-    return dict(calendar=calendar, ai=ai, runs=runs, incidents=incidents)
+    weekly = dict(calendar=calendar, ai=ai, runs=runs, incidents=incidents)
+    if skip:
+        weekly["without_recovery"] = None if data["attention"] else {
+            p: {arm: [g[p]["without_recovery"][arm] for g in groups]
+                for arm in ("rule", "single", "lead")} for p in ai}
+    return weekly
 
 
 def review(args, now):
@@ -199,7 +209,7 @@ def review(args, now):
         item.action = "verify"
         results.append(protocol.run(item, now))
     data = summarize(results, plans, checks)
-    if getattr(args, "weeks", False) or studies[0].replay_weeks:
+    if getattr(args, "weeks", False) or studies[0].replay_weeks or getattr(args, "without_recovery", False):
         data["weekly"] = weekly_report(data, studies, results, checks, now)
     if checks != [health.inspect(item, now) for item in studies]:
         raise ValueError("照合中に夜間記録が変わりました")
@@ -214,6 +224,7 @@ def main(argv=None):
     parser.add_argument("--study", action="append", nargs=3, metavar=("OUT", "SHA", "RECEIPT"), required=True)
     parser.add_argument("--weeks", action="store_true", help="判断週の集計と最大寄与週の除外")
     parser.add_argument("--replay-weeks", action="store_true", help="境界を含む1週ずつ対照へ戻す（週別集計も表示）")
+    parser.add_argument("--without-recovery", action="store_true", help="復旧日の新規判断を全て見送る事後検算")
     parser.add_argument("--summary", action="store_true", help="週を戻す検算も実行し、日本語の要約を表示")
     args = parser.parse_args(argv)
     if args.summary:
