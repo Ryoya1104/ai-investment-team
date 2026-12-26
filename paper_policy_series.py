@@ -49,18 +49,29 @@ def comparison(group, left, right, difference):
                 ai=difference["ai_gap_yen"], status=difference["status"])
 
 
-def summarize(results, plans, checks):
-    periods, calendar, switching = [], [], []
+def sensitivity(rates, *, ai):
+    # 各期の費用差は同額。1期間を外すと、残る期数分だけAI費を負担する。
+    low, high = rates[min(rates)], rates[max(rates)]
+    valid = len(rates) == 2 and low["comparable"] and high["comparable"]
+    threshold = None
+    if valid and ai:
+        n = len(low["deltas"])
+        threshold = min((r["minimum_remaining"] / (n - 1)) + r["ai_difference"] / n
+                        for r in rates.values())
+    return dict(rates={str(k): v for k, v in rates.items()},
+                reversed_periods=[i for i, (a, b) in enumerate(zip(low["deltas"], high["deltas"], strict=True), 1)
+                                  if a * b < 0] if valid else None,
+                reversed_total=low["total"] * high["total"] < 0 if valid else None,
+                minimum_remaining=min(low["minimum_remaining"], high["minimum_remaining"]) if valid else None,
+                break_even_extra_ai_per_period=round(threshold, 5) if threshold and threshold > 0 else None)
+
+
+def at_rate(results, bps, complete):
+    calendar, switching = [], []
     ai = {p: {a: [] for a in ("single", "rule")} for p in ("value", "switch")}
-    costs = plans[0]["costs"]
-    attention = []
-    for saved, plan, state in zip(results, plans, checks, strict=True):
-        start = plan["days"][0]
-        report = saved["report"]
-        if state["status"] != "ready" or report["incomplete_coverage"]:
-            attention.append(start)
-        rate = report["rates"][str(costs["fee_bps"])]
-        item = saved["primary"]
+    for saved in results:
+        rate = saved["report"]["rates"][str(bps)]
+        item = rate["effect"]["value"]["lead"]
         same(item["new_net"] - item["old_net"], item["delta"])
         calendar.append(dict(left=item["new_net"], right=item["old_net"], ai=0, status=item["status"]))
         group = rate["filtered"]
@@ -68,16 +79,40 @@ def summarize(results, plans, checks):
         for p, arms in ai.items():
             for a, entries in arms.items():
                 entries.append(comparison(group, (p, "lead"), (p, a), group["secondary"][p][a]))
+    return dict(calendar=statistics(calendar, complete), filtered_switch=statistics(switching, complete),
+                ai={p: {a: statistics(rows, complete) for a, rows in arms.items()} for p, arms in ai.items()})
+
+
+def summarize(results, plans, checks):
+    periods, attention = [], []
+    costs = plans[0]["costs"]
+    fee = costs["fee_bps"]
+    base = results[0]["report"]["base_bps"]
+    for saved, plan, state in zip(results, plans, checks, strict=True):
+        start = plan["days"][0]
+        report = saved["report"]
+        if state["status"] != "ready" or report["incomplete_coverage"]:
+            attention.append(start)
+        item = saved["primary"]
+        if report["base_bps"] != base or set(report["rates"]) != {str(base), str(fee)}:
+            raise ValueError("売買費用の条件が一致しません")
+        check = report["rates"][str(fee)]["effect"]["value"]["lead"]
+        for key in ("old_net", "new_net", "delta"):
+            same(item[key], check[key])
         periods.append(dict(first=start, last=saved["date"], source=digest(saved),
                             recovered=sum(r["state"] == "recovered" for r in state["runs"].values()),
                             expired=len(state["expired"]), missing_answers=len(state["missing_answers"]),
                             original_yen=item["old_net"], filtered_yen=item["new_net"],
                             original_drawdown_pct=item["old_drawdown_pct"], filtered_drawdown_pct=item["new_drawdown_pct"],
                             closed=item["trades"], unfilled=item["unfilled"], held=item["active"], pending=item["pending"]))
+    rates = {k: at_rate(results, k, not attention) for k in sorted({base, fee})}
+    stress = {key: sensitivity({k: v[key] for k, v in rates.items()}, ai=False)
+              for key in ("calendar", "filtered_switch")}
+    stress["ai"] = {p: {a: sensitivity({k: v["ai"][p][a] for k, v in rates.items()}, ai=True)
+                        for a in arms} for p, arms in rates[fee]["ai"].items()}
     return dict(stage="post_scenario_series", sessions=sum(len(p["days"]) for p in plans),
                 costs=costs, model_calls=0, reset_each_period=True, periods=periods, attention=attention,
-                calendar=statistics(calendar, not attention), filtered_switch=statistics(switching, not attention),
-                ai={p: {a: statistics(rows, not attention) for a, rows in arms.items()} for p, arms in ai.items()})
+                sensitivity=stress, **rates[fee])
 
 
 def weekly_contributions(periods, totals, charges):

@@ -21,6 +21,12 @@ class RehearsalTest(TestCase):
         self.assertIn("未完了1回", rehearsal.render(data))
         self.assertEqual(data["calendar"]["deltas"], [0, 73.99345])
         self.assertEqual(data["ai"]["value"]["single"]["ai_difference"], 140)
+        fees = data["sensitivity"]
+        self.assertEqual(fees["calendar"]["rates"]["5"]["deltas"], [0, -45.44075])
+        self.assertEqual(fees["calendar"]["rates"]["10"], data["calendar"])
+        self.assertIsNone(fees["calendar"]["reversed_total"])  # 第1期が同一約定
+        self.assertEqual(fees["filtered_switch"]["minimum_remaining"], 1064.20082)
+        self.assertIn("5bp -45.44円 → 10bp +73.99円", rehearsal.render(data))
         ai = data["weekly"]["ai"]["value"]["single"]
         self.assertEqual(ai["weeks"]["2024-W35"]["periods"], 2)
         self.assertEqual(ai["replay"]["weeks"]["2024-W35"]["remaining"], -4218.82764)
