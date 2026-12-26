@@ -40,3 +40,21 @@ class RehearsalTest(TestCase):
         self.assertIn("比較保留", rehearsal.render(data))
         launch.assert_not_called()
         connect.assert_not_called()
+
+    @patch("socket.socket.connect", side_effect=AssertionError)
+    @patch("subprocess.run", side_effect=AssertionError)
+    def test_recovered_collection_can_still_expire_at_next_open(self, launch, connect):
+        data = rehearsal.run(late=True)
+        self.assertEqual(data["attention"], ["2024-08-29"])
+        self.assertEqual([p["expired"] for p in data["periods"]], [0, 1])
+        # 通常の試験で第2期初日の新規だけを除いた事後再生と同じ期末値になる。
+        self.assertEqual(data["periods"][1]["filtered_yen"], -1221.83783)
+        row = data["weekly"]["incidents"]["2024-W35"]["2024-08-29"]
+        self.assertEqual((row["state"], row["errors"], row["issues"]), ("recovered", 1, ["expired"]))
+        self.assertIsNone(data["weekly"]["without_recovery"])
+        self.assertFalse(data["filtered_switch"]["comparable"])
+        self.assertIsNone(data["sensitivity"]["filtered_switch"]["minimum_remaining"])
+        self.assertIn("期限後確定", rehearsal.render(data))
+        self.assertIn("復旧日の検算は保留", rehearsal.render(data))
+        launch.assert_not_called()
+        connect.assert_not_called()
