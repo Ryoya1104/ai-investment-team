@@ -41,6 +41,32 @@ def comparison_lines(name, totals, weekly=None):
     return lines
 
 
+def sensitivity_lines(stress):
+    if len(stress["calendar"]["rates"]) == 1:
+        return ["片道費用が同一のため費用増の比較なし"]
+    lines = ["売買費用別の通算差（期間AI費込み、事後検算）"]
+    rows = [("売買代金・3役の決算見送り後−元", stress["calendar"]),
+            ("見送り後の3役　相場切替−売買代金", stress["filtered_switch"])]
+    for policy, name in (("value", "売買代金"), ("switch", "相場切替")):
+        for arm, other in (("single", "分析単独"), ("rule", "AIなし")):
+            rows.append((f"{name}・見送り後の3役−{other}", stress["ai"][policy][arm]))
+    for name, row in rows:
+        amounts = " → ".join(f'{k}bp {yen(v["total"])}' for k, v in row["rates"].items())
+        lines.append(f"  {name}　{amounts}")
+        if row["minimum_remaining"] is None:
+            lines.append("    比較保留（約定差・網羅性・夜間記録を確認）")
+            continue
+        lines.append(f'    両費用で1期間ずつ除いた最小差 {yen(row["minimum_remaining"])}')
+        if row["reversed_total"]:
+            lines.append("    費用増で通算差が符号反転")
+        if row["reversed_periods"]:
+            lines.append("    費用増で符号反転　" + "、".join(f"第{i}期" for i in row["reversed_periods"]))
+        limit = row["break_even_extra_ai_per_period"]
+        if limit is not None:
+            lines.append(f"    1期間除外時の追加AI費の損益分岐点（最小） {limit:,.5f}円/期")
+    return lines
+
+
 def render(data):
     costs = data["costs"]
     periods = data["periods"]
@@ -62,6 +88,7 @@ def render(data):
                      f'{row["filtered_drawdown_pct"]:.3f}%')
         lines.append(f'    見送り後　決済{row["closed"]}　未成立等{row["unfilled"]}　期末保有{int(row["held"])}'
                      f'　判定待ち{int(row["pending"])}　期限後確定{row["expired"]}　回答不足{row["missing_answers"]}')
+    lines.extend(sensitivity_lines(data["sensitivity"]))
     lines.append("判断週の差額は売買費用込み。期間AI費差は通算で控除し、週を戻しても維持。")
     lines.extend(comparison_lines("決算見送り後−元", data["calendar"], weekly["calendar"]))
     lines.extend(comparison_lines("見送り後の3役　相場切替−売買代金", data["filtered_switch"]))
