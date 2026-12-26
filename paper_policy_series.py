@@ -117,13 +117,15 @@ def weekly_report(data, studies, results, checks, now):
               for item, result in zip(studies, results, strict=True)]
     schedule = [p["value"]["effect"]["lead"]["weeks"] for p in groups]
     calendar = weekly_contributions(schedule, data["calendar"], [0] * len(groups))
-    runs = {}
+    runs, incidents = {}, {}
     for state, period in zip(checks, schedule, strict=True):
         nightly = monitor.weekly(state)
         if nightly.keys() != period.keys():
             raise ValueError("夜間記録と判断週が一致しません")
         for week, counts in nightly.items():
             runs.setdefault(week, Counter()).update(counts)
+        for week, events in monitor.incidents(state).items():
+            incidents.setdefault(week, {}).update(events)
     ai = {}
     for policy, arms in data["ai"].items():
         ai[policy] = {}
@@ -138,7 +140,7 @@ def weekly_report(data, studies, results, checks, now):
             for arm, item in arms.items():
                 item["replay"] = combine([p[policy]["replay"][arm] for p in groups],
                                          data["ai"][policy][arm], item["weeks"])
-    return dict(calendar=calendar, ai=ai, runs=runs)
+    return dict(calendar=calendar, ai=ai, runs=runs, incidents=incidents)
 
 
 def review(args, now):

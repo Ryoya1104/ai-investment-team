@@ -15,6 +15,10 @@ class RehearsalTest(TestCase):
         self.assertEqual([p["recovered"] for p in data["periods"]], [1, 1])
         self.assertEqual(sum(r["checked"] for r in data["weekly"]["runs"].values()), 38)
         self.assertEqual(data["weekly"]["runs"]["2024-W35"]["recovered"], 1)
+        incidents = data["weekly"]["incidents"]
+        self.assertEqual(list(incidents), ["2024-W32", "2024-W35"])
+        self.assertEqual(sum(day["errors"] for day in incidents["2024-W35"].values()), 1)
+        self.assertIn("未完了1回", rehearsal.render(data))
         self.assertEqual(data["calendar"]["deltas"], [0, 73.99345])
         self.assertEqual(data["ai"]["value"]["single"]["ai_difference"], 140)
         ai = data["weekly"]["ai"]["value"]["single"]
