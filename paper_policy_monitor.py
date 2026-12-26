@@ -18,18 +18,46 @@ ISSUES = {"overdue": "未確定のまま期限超過", "expired": "期限後確�
           "missing_answers": "回答不足", "audit_issues": "照合票不備"}
 
 
-def weekly(state):
-    weeks = {}
+def run_days(state):
     for day, run in state["runs"].items():
         year, number, _ = date.fromisoformat(day).isocalendar()
-        row = weeks.setdefault(f"{year}-W{number:02d}", dict(
-            checked=0, recovered=0, missing=0, unconfirmed=0, waiting=0))
-        pending = state["waiting"] and day == state["waiting"]["day"]
         key = run["state"]
-        if pending and key in ("missing", "unconfirmed"):
+        if state["waiting"] and day == state["waiting"]["day"] and key in ("missing", "unconfirmed"):
             key = "waiting"
+        yield f"{year}-W{number:02d}", day, key, run
+
+
+def weekly(state):
+    weeks = {}
+    for week, _, key, _ in run_days(state):
+        row = weeks.setdefault(week, dict(checked=0, recovered=0, missing=0, unconfirmed=0, waiting=0))
         row[key] += 1
     return weeks
+
+
+def incidents(state):
+    weeks = {}
+    for week, day, key, run in run_days(state):
+        issues = [k for k in ISSUES if day in state[k]]
+        if key in ("checked", "waiting") and not (issues or run["incomplete"] or run["errors"]):
+            continue
+        weeks.setdefault(week, {})[day] = dict(run, state=key, issues=issues)
+    return weeks
+
+
+def incident_lines(events):
+    labels = dict(checked="夜間照合", recovered="夜間復旧", missing="起動なし",
+                  unconfirmed="対応未確認", waiting="待機中")
+    lines = []
+    for day, event in events.items():
+        parts = [day, labels[event["state"]]]
+        if event["incomplete"]:
+            parts.append(f'未完了{event["incomplete"]}回')
+        if event["errors"]:
+            parts.append(f'取得エラー{event["errors"]}回')
+        parts.extend(ISSUES[k] for k in event["issues"])
+        lines.append("    " + "　".join(parts))
+    return lines
 
 
 def inspect(args, now):
@@ -40,7 +68,8 @@ def inspect(args, now):
     if any(state[k] != registration[k] for k in ("first", "last", "required", "recorded")):
         raise ValueError("点検中に記録が変わりました")
     stage = registration["status"]
-    data = dict(attention=state["status"] == "attention", health=state, weeks=weekly(state))
+    data = dict(attention=state["status"] == "attention", health=state, weeks=weekly(state),
+                incidents=incidents(state))
     if stage == "ready":
         path = args.out/"scenario-score"/(state["last"]+".json")
         if path.is_symlink() or (path.exists() and not path.is_file()):
@@ -63,19 +92,13 @@ def render(data):
              f'　{STAGES[data["stage"]]}　{flag}']
     if state["waiting"]:
         lines.append(f'確定待ち {state["waiting"]["day"]}　期限 {state["waiting"]["deadline"]}')
-    for key, name in ISSUES.items():
-        if state[key]:
-            lines.append(name + "　" + "、".join(state[key]))
-    for day, run in state["runs"].items():
-        if run["state"] in ("missing", "unconfirmed") and not (
-                state["waiting"] and day == state["waiting"]["day"]):
-            lines.append(day + ("　起動なし" if run["state"] == "missing" else "　起動と選考の対応未確認"))
     analysis = data.get("analysis")
     if analysis:
         lines.append(f'研究用の判断週別内訳　片道{analysis["fee_bps"]}bp　期間AI費は通算で控除')
     for week, run in data["weeks"].items():
         lines.append(f'{week}　夜間照合{run["checked"]}　復旧{run["recovered"]}　起動なし{run["missing"]}'
                      f'　未確認{run["unconfirmed"]}　待機{run["waiting"]}')
+        lines.extend(incident_lines(data["incidents"].get(week, {})))
         if analysis:
             group = analysis["policies"]["value"]
             row = group["effect"]["lead"]["weeks"][week]

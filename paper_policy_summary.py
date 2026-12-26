@@ -1,4 +1,5 @@
 """連続する研究の検算結果から、要確認の期間・判断週と費用込みの差を表示する。"""
+from paper_policy_monitor import incident_lines
 
 
 def yen(value):
@@ -50,9 +51,10 @@ def render(data):
     if data["attention"]:
         lines.append("記録要確認の開始日　" + "、".join(data["attention"]))
     for name, counts in weekly["runs"].items():
-        if counts["missing"] or counts["unconfirmed"] or counts["recovered"]:
+        if name in weekly["incidents"]:
             lines.append(f'  {name}　起動なし{counts["missing"]}　対応未確認{counts["unconfirmed"]}'
                          f'　復旧{counts["recovered"]}')
+            lines.extend(incident_lines(weekly["incidents"][name]))
     lines.append("売買代金方式・3役の決算見送り前 → 見送り後")
     for i, row in enumerate(periods, 1):
         lines.append(f'  第{i}期 {row["first"]} ～ {row["last"]}　{yen(row["original_yen"])} → '

@@ -68,3 +68,23 @@ class MonitorTest(TestCase):
             "2026-01-02": {"state": "missing"}})
         self.assertEqual(monitor.weekly(state), {
             "2026-W01": dict(checked=1, recovered=1, unconfirmed=1, missing=0, waiting=1)})
+
+    def test_daily_evidence_keeps_retries_distinct_from_late_recording(self):
+        state = dict(waiting={"day": "2026-01-02"}, runs={
+            "2025-12-29": dict(state="recovered", incomplete=2, errors=1),
+            "2025-12-30": dict(state="checked", incomplete=0, errors=0),
+            "2025-12-31": dict(state="unconfirmed", incomplete=0, errors=2),
+            "2026-01-01": dict(state="missing", incomplete=0, errors=0),
+            "2026-01-02": dict(state="missing", incomplete=0, errors=0)},
+            expired=["2025-12-29"], overdue=["2026-01-01"], missing_answers=[], audit_issues=[])
+        events = monitor.incidents(state)["2026-W01"]
+        self.assertEqual(list(events), ["2025-12-29", "2025-12-31", "2026-01-01"])
+        self.assertEqual(events["2025-12-29"]["issues"], ["expired"])
+        lines = monitor.incident_lines(events)
+        self.assertIn("未完了2回", lines[0])
+        self.assertIn("取得エラー1回", lines[0])
+        self.assertIn("期限後確定", lines[0])
+        self.assertIn("対応未確認", lines[1])
+        self.assertIn("起動なし", lines[2])
+        state["runs"]["2026-01-02"].update(errors=1, state="unconfirmed")
+        self.assertEqual(monitor.incidents(state)["2026-W01"]["2026-01-02"]["state"], "waiting")
