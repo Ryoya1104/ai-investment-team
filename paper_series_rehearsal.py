@@ -13,6 +13,7 @@ import paper_book as book
 import paper_daily
 import paper_policy_forward as forward
 import paper_policy_health as health
+import paper_policy_monitor as monitor
 import paper_policy_protocol as protocol
 import paper_policy_series as series
 from paper_policy_summary import render
@@ -81,7 +82,18 @@ def night(args, api, i):
         raise AssertionError("夜間記録を確定できません")
 
 
-def run():
+def check_deadline(args, day, following):
+    for at, due in ((book.moment(following, 8, 59), False), (book.moment(following, 9), True)):
+        data = monitor.inspect(args, at)
+        state = data["health"]
+        if (data["attention"] != due or data["stage"] != "waiting" or "analysis" in data
+                or state["runs"][day]["state"] != "recovered"
+                or state["overdue"] != ([day] if due else [])
+                or (not due and state["waiting"]["day"] != day)):
+            raise AssertionError("取得の復旧と日次確定の期限を区別できません")
+
+
+def run(*, late=False):
     with TemporaryDirectory() as folder:
         base = Path(folder)
         api = TwoPeriods()
@@ -100,6 +112,12 @@ def run():
             api.day = day
             api.now = book.moment(day, 21)
             night(args, api, i)
+            delayed = late and i == 21
+            if delayed:
+                # 取得は当夜に復旧したが、日次確定は次の寄り付きまで起動しない。
+                check_deadline(args, day, days[i+1])
+                api.now = book.moment(days[i+1], 9)
+                login.side_effect = AssertionError("期限後に再依頼")
             with patch("team_session.datetime") as clock:
                 clock.now.return_value = api.now
                 if i == 3:
@@ -113,7 +131,14 @@ def run():
                             raise AssertionError("確定直前の中断を再現できません")
                     login.side_effect = AssertionError("再開時に再依頼")
                 ledger = process()
-                login.side_effect = None
+            if delayed:
+                row = ledger[-1]
+                if (row["date"] != day or row["recorded"] != api.now.isoformat()
+                        or row["calls"] or row["order"] or row["firms"]
+                        or any(r["order"] for r in row["alternatives"].values())
+                        or process() != ledger):
+                    raise AssertionError("期限超過日の新規なし・再起動時の一意性を確認できません")
+            login.side_effect = None
             if len(ledger) != i+1 or runner.call_count != sum(row["calls"] for row in ledger):
                 raise AssertionError("確定日数か定型回答数が一致しません")
             if i in (20, 40):
@@ -133,12 +158,17 @@ def run():
                 args.study.append((args.out, args.sha, args.receipt))
 
         result = series.review(args, api.now)
-        if result["attention"] or [p["recovered"] for p in result["periods"]] != [1, 1]:
+        if result["attention"] != ([days[21]] if late else []) or [p["recovered"] for p in result["periods"]] != [1, 1]:
             raise AssertionError("各期間1日の復旧を確認できません")
+        if late and (result["periods"][1]["expired"] != 1 or result["filtered_switch"]["comparable"]
+                     or result["weekly"]["without_recovery"] is not None):
+            raise AssertionError("期限後確定時に比較を保留できません")
         return result
 
 
 if __name__ == "__main__":
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--late", action="store_true", help="取得復旧後の日次処理を翌営業日9時に遅らせる")
+    args = parser.parse_args()
     print("架空の障害試験・定型回答のみ。実測ではありません。")
-    print(render(run()))
+    print(render(run(late=args.late)))
