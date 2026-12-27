@@ -111,7 +111,7 @@ def render(data):
     lines.extend(sensitivity_lines(data["sensitivity"]))
     lines.append("判断週の差額は売買費用込み。期間AI費差は通算で控除し、週を戻しても維持。")
     lines.extend(comparison_lines("決算見送り後−元", data["calendar"], weekly["calendar"]))
-    lines.extend(comparison_lines("見送り後の3役　相場切替−売買代金", data["filtered_switch"]))
+    lines.extend(comparison_lines("見送り後の3役　相場切替−売買代金", data["filtered_switch"], weekly["filtered_switch"]))
     for policy, name in (("value", "売買代金"), ("switch", "相場切替")):
         for arm, other in (("single", "分析単独"), ("rule", "AIなし")):
             lines.extend(comparison_lines(f"{name}・見送り後の3役−{other}",

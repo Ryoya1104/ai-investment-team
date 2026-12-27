@@ -6,14 +6,16 @@ from paper_weekly import same
 from swing.forward import digest
 
 
-def replay_pair(samples, policy, arm, after, reference, costs, target, attribution):
+def replay_pair(samples, policy, arm, after, reference, costs, target, attribution, *, control_policy=None):
     # 決算見送りの検算では選考対象だけ、AIの検算では判断役だけを戻す。
     lead = after["accounts"][policy]["lead"]
-    control = reference["accounts"][policy][arm]
+    control_policy = control_policy or policy
+    control = reference["accounts"][control_policy][arm]
     trace = after["days"]
     first, last = trace[0]["day"], trace[-1]["day"]
-    for baseline, wallet, role in ((after, lead, "lead"), (reference, control, arm)):
-        restored = simulate(samples, baseline["days"], policy, role, first, last)
+    for baseline, wallet, role, method in ((after, lead, "lead", policy),
+                                           (reference, control, arm, control_policy)):
+        restored = simulate(samples, baseline["days"], method, role, first, last)
         if digest(restored) != digest(wallet):
             raise ValueError("週の切替前に対照口座を再現できません")
     actual = costs["filtered"]["accounts"][policy]["lead"]
@@ -24,7 +26,8 @@ def replay_pair(samples, policy, arm, after, reference, costs, target, attributi
     weeks = {}
     for name, period in lead["weeks"].items():
         start, end = period["first"], period["last"]
-        selected = [other if start <= day["day"] <= end else day
+        # 条件を戻す週だけ対照の候補を使い、前週からの保有と余力はそのまま引き継ぐ。
+        selected = [{**day, policy: other[control_policy]} if start <= day["day"] <= end else day
                     for day, other in zip(trace, reference["days"], strict=True)]
         trial = simulate(samples, selected, policy, arm, start, end)
         orders = changed(lead, trial, "signal")

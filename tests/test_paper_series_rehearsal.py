@@ -34,6 +34,11 @@ class RehearsalTest(TestCase):
         self.assertIsNone(fees["calendar"]["reversed_total"])  # 第1期が同一約定
         self.assertEqual(fees["filtered_switch"]["minimum_remaining"], 1064.20082)
         self.assertIn("5bp -45.44円 → 10bp +73.99円", rehearsal.render(data))
+        switch = data["weekly"]["filtered_switch"]
+        self.assertEqual(switch["weeks"]["2024-W35"]["periods"], 2)
+        self.assertEqual(switch["best_weeks"], ["2024-W34"])
+        self.assertEqual(switch["replay"]["weeks"]["2024-W34"]["remaining"], 1121.83783)
+        self.assertIn("1週ずつ対照へ戻した最小差 +1,121.84円", rehearsal.render(data))
         ai = data["weekly"]["ai"]["value"]["single"]
         self.assertEqual(ai["weeks"]["2024-W35"]["periods"], 2)
         self.assertEqual(ai["replay"]["weeks"]["2024-W35"]["remaining"], -4218.82764)
@@ -52,6 +57,7 @@ class RehearsalTest(TestCase):
         row = data["weekly"]["incidents"]["2024-W35"]["2024-08-29"]
         self.assertEqual((row["state"], row["errors"], row["issues"]), ("recovered", 1, ["expired"]))
         self.assertIsNone(data["weekly"]["without_recovery"])
+        self.assertIsNone(data["weekly"]["filtered_switch"]["replay"]["minimum_remaining"])
         self.assertFalse(data["filtered_switch"]["comparable"])
         self.assertIsNone(data["sensitivity"]["filtered_switch"]["minimum_remaining"])
         self.assertIn("期限後確定", rehearsal.render(data))
