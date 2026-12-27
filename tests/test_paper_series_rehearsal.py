@@ -21,6 +21,11 @@ class RehearsalTest(TestCase):
         self.assertIn("未完了1回", rehearsal.render(data))
         self.assertEqual(data["calendar"]["deltas"], [0, 73.99345])
         self.assertEqual(data["ai"]["value"]["single"]["ai_difference"], 140)
+        walk = data["walk_forward"]
+        self.assertEqual(walk["net_yen"], -817.32967)
+        self.assertEqual(walk["versus_value"], 1121.83783)
+        self.assertFalse(walk["comparable_switch"])
+        self.assertIn("第2期 相場切替", rehearsal.render(data))
         trials = data["weekly"]["without_recovery"]["value"]["lead"]
         self.assertEqual(trials[0]["delta"], 0)
         self.assertEqual(trials[1]["delta"], -717.32967)
@@ -61,6 +66,7 @@ class RehearsalTest(TestCase):
         self.assertEqual(data["periods"][1]["filtered_yen"], -1221.83783)
         row = data["weekly"]["incidents"]["2024-W35"]["2024-08-29"]
         self.assertEqual((row["state"], row["errors"], row["issues"]), ("recovered", 1, ["expired"]))
+        self.assertIsNone(data["walk_forward"])
         self.assertIsNone(data["weekly"]["without_recovery"])
         self.assertIsNone(data["weekly"]["filtered_switch"]["replay"]["minimum_remaining"])
         self.assertFalse(data["filtered_switch"]["comparable"])

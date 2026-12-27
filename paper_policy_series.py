@@ -10,6 +10,7 @@ import paper_policy_health as health
 import paper_policy_impacts as impacts
 import paper_policy_monitor as monitor
 import paper_policy_protocol as protocol
+import paper_policy_transfer as transfer
 from paper_policy_reversion import combine
 from paper_policy_summary import render
 from paper_weekly import same
@@ -218,6 +219,9 @@ def review(args, now):
         item.action = "verify"
         results.append(protocol.run(item, now))
     data = summarize(results, plans, checks)
+    if getattr(args, "walk_forward", False):
+        held = data["attention"] or len(results[0]["report"]["rates"]) != 2
+        data["walk_forward"] = None if held else transfer.walk(results)
     if getattr(args, "weeks", False) or studies[0].replay_weeks or getattr(args, "without_recovery", False):
         data["weekly"] = weekly_report(data, studies, results, checks, now)
     if checks != [health.inspect(item, now) for item in studies]:
@@ -234,6 +238,7 @@ def main(argv=None):
     parser.add_argument("--weeks", action="store_true", help="判断週の集計と最大寄与週の除外")
     parser.add_argument("--replay-weeks", action="store_true", help="境界を含む1週ずつ対照へ戻す（週別集計も表示）")
     parser.add_argument("--without-recovery", action="store_true", help="復旧日の新規判断を全て見送る事後検算")
+    parser.add_argument("--walk-forward", action="store_true", help="直前期の差だけで次期方式を選ぶ事後検算")
     parser.add_argument("--summary", action="store_true", help="週を戻す検算も実行し、日本語の要約を表示")
     args = parser.parse_args(argv)
     if args.summary:
