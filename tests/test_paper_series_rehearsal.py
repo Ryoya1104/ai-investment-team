@@ -34,6 +34,11 @@ class RehearsalTest(TestCase):
         self.assertIsNone(fees["calendar"]["reversed_total"])  # 第1期が同一約定
         self.assertEqual(fees["filtered_switch"]["minimum_remaining"], 1064.20082)
         self.assertIn("5bp -45.44円 → 10bp +73.99円", rehearsal.render(data))
+        calendar = data["weekly"]["calendar"]
+        self.assertEqual(calendar["gross"], -164.87495)
+        self.assertEqual(calendar["fee_delta"], -238.8684)
+        self.assertEqual(calendar["weeks"]["2024-W38"]["net"], 73.99345)
+        self.assertIn("売買費用差 -238.87円", rehearsal.render(data))
         switch = data["weekly"]["filtered_switch"]
         self.assertEqual(switch["weeks"]["2024-W35"]["periods"], 2)
         self.assertEqual(switch["best_weeks"], ["2024-W34"])

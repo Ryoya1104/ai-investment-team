@@ -172,3 +172,19 @@ class ImpactTest(TestCase):
         saved["rates"]["5"]["filtered"]["primary"]["net_gap_yen"] += 1
         with self.assertRaises(ValueError):
             impacts.analyze(report, self.samples, self.days, saved)
+
+    def test_charge_both_fills_to_signal_week_and_only_buy_for_open(self):
+        result = self.inspect()
+        first, second = result["effect"]["lead"]["weeks"].values()
+        self.assertEqual(first["fee_delta"], -18.8)
+        self.assertEqual(second["fee_delta"], 0)
+        self.samples = self.samples[:2]
+        row = next(iter(self.inspect()["original"]["single"]["weeks"].values()))
+        self.assertEqual(row["fee_delta"], 10)
+        self.assertEqual(row["net"] + row["fee_delta"], 300)
+
+    def test_refuse_inconsistent_fees(self):
+        account = replay.compare(self.samples)["accounts"]["value"]["lead"]
+        account["fees"] += 1
+        with self.assertRaises(ValueError):
+            impacts.weekly_fees(account)

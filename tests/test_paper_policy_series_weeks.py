@@ -7,7 +7,7 @@ def trade(amount, **extra):
     item = dict(added_profit=0, avoided_loss=0, added_loss=0, missed_profit=0, open_delta=0,
                 pending=0, unfilled=0, gap_cancelled=0)
     item.update(extra)
-    return dict(item, net=amount)
+    return dict(item, net=amount, fee_delta=0, gross=amount)
 
 
 class WeekTest(TestCase):
@@ -35,7 +35,7 @@ class WeekTest(TestCase):
         self.assertIsNone(result["without_best"])
 
     def test_calendar_buckets_and_invalid_totals(self):
-        row = dict(net=4, direct=trade(6, avoided_loss=6), replacement=trade(-3, added_loss=-3),
+        row = dict(net=4, gross=4, fee_delta=0, direct=trade(6, avoided_loss=6), replacement=trade(-3, added_loss=-3),
                    later=trade(1, open_delta=1, unfilled=1))
         periods = [{"2024-W35": row}]
         total = dict(total=4, ai_difference=0, comparable=True, deltas=[4])

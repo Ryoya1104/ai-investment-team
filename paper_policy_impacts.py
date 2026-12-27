@@ -7,6 +7,7 @@ import json
 from multiprocessing import get_context
 from pathlib import Path
 
+import paper_book as book
 import paper_policy_ai as ai
 from paper_policy_attribution import outcomes
 import paper_policy_calendar as calendar
@@ -34,6 +35,27 @@ def summary(events):
     return row
 
 
+def weekly_fees(account):
+    # 決済が翌週でも費用は新規判断に帰属。未決済は買いの費用だけ。
+    fees = dict.fromkeys(account["weeks"], 0)
+    for order in account["orders"]:
+        year, number, _ = date.fromisoformat(order["signal"]).isocalendar()
+        for event, price in (("fill", "buy"), ("sold", "sell")):
+            if event in order:
+                fees[f"{year}-W{number:02d}"] += book.cost(order[price])[1]
+    same(sum(fees.values()), account["fees"])
+    return fees
+
+
+def include_fees(weeks, left, right):
+    a, b = weekly_fees(left), weekly_fees(right)
+    if weeks.keys() != a.keys() or a.keys() != b.keys():
+        raise ValueError("売買費用と判断週が一致しません")
+    for week, row in weeks.items():
+        row["fee_delta"] = round(a[week] - b[week], 5)
+        row["gross"] = round(row["net"] + row["fee_delta"], 5)
+
+
 def effect(before, after, removed, expected):
     old, new = outcomes(before), outcomes(after)
     if any(old[k] != new[k] for k in old.keys() & new.keys()):
@@ -54,6 +76,7 @@ def effect(before, after, removed, expected):
     for week, groups in weeks.items():
         totals = {name: summary(events) for name, events in groups.items()}
         weeks[week] = dict(totals, net=round(sum(r["net"] for r in totals.values()), 5))
+    include_fees(weeks, after, before)
     delta = expected["delta"]
     same(sum(w["net"] for w in weeks.values()), delta)
     same(after["net"] - before["net"], delta)
@@ -64,6 +87,7 @@ def additional(group, missing, costs, limited):
     comparisons = {}
     for arm in ("single", "rule"):
         data = ai.pair(group["lead"], group[arm], missing)
+        include_fees(data["weeks"], group["lead"], group[arm])
         check = costs[arm]
         trading = data["total"]["net"]
         same(trading, check["trading_gap_yen"])
@@ -127,6 +151,7 @@ def _weekly(samples, retained, removed, rate, expected, no_replacement, replay_w
             policies[policy] = result
         switch = ai.pair(after["accounts"]["switch"]["lead"], after["accounts"]["value"]["lead"],
                          before["missing_answers"])
+        include_fees(switch["weeks"], after["accounts"]["switch"]["lead"], after["accounts"]["value"]["lead"])
         check = expected["filtered"]["primary"]
         same(check["ai_gap_yen"], 0)
         same(switch["total"]["net"], check["net_gap_yen"])
