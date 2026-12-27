@@ -711,3 +711,17 @@ python -B paper_series_rehearsal.py --late
 連続期間の `paper_policy_series.py` に `--walk-forward` を追加する。`--summary` と併用すると日本語でも確認できる。決算見送り後の3役に限定。直前の20日で、異なる2つの片道費用の両方で約定差があり相場切替−売買代金が正の場合だけ、次の20日を相場切替で評価する。他は売買代金方式にする。全期間の成績や評価先の情報は方式選択に使わない。
 
 第1期を評価合計から除外し、各評価期の指定費用・AI費込みの時価損益と最大下落率、全評価期で各方式を固定した場合との差を示す。各期の資金・保有は独立。方式が一度も異ならない対照、または異なる方式を選んだ期に無約定・同一約定を含む対照は比較保留。片道費用が1種類か記録に不備があれば検算しない。過去の固定計画にこの選択条件は含まれず、結果は事後分析として扱う。
+
+### 直前期の判断を未知の20日に向けて固定する
+
+研究専用。直前期の元の採点と追加採点が完了し、次期の元の計画と追加計画が固定されたら、次期の初日の寄り付き前にだけ登録できる。連続する2期、同じ日次帳簿、同じ費用条件が必要。通常の運用や60営業日試験とは独立している。
+
+```bash
+python -B paper_policy_holdout.py lock --root ROOT --home HOME --start START --study OUT1 SHA1 RECEIPT1 --study OUT2 SHA2 RECEIPT2
+python -B paper_policy_holdout.py check --root ROOT --home HOME --start START --study OUT1 SHA1 RECEIPT1 --study OUT2 SHA2 RECEIPT2 --seal SEAL
+python -B paper_policy_holdout.py verify --root ROOT --home HOME --start START --study OUT1 SHA1 RECEIPT1 --study OUT2 SHA2 RECEIPT2 --seal SEAL
+```
+
+- 直前期の夜間記録と両採点を再現してから、前節と同じ条件で選んだ方式、両計画と直前期の結果の指紋、比較先とコードを OUT2 の holdout-plan に一度だけ保存する。表示された seal は他の指紋と同様に別途保管する。時刻は実行環境の時計に依存する。
+- check は方式と進行状況のみ。verify は次期の両採点後、全記録の照合を通過した場合だけ、指定費用と期間AI費を含む選択方式の時価損益・下落率、売買代金固定との差（主）、相場切替固定との差（副）を返す。comparable が false の対照は同じ方式・同一約定・無約定のため保留。verified は一致の確認であり優位性の判定ではない。
+- `python -B paper_series_rehearsal.py --precommit` で架空40日の第2期開始前に固定し、両採点後に事後再生と照合する。既存の期間にさかのぼって登録できない。

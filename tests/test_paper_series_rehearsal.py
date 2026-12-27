@@ -8,7 +8,10 @@ class RehearsalTest(TestCase):
     @patch("socket.socket.connect", side_effect=AssertionError)
     @patch("subprocess.run", side_effect=AssertionError)
     def test_two_locks_synthetic_recovery_and_weekly_replay(self, launch, connect):
-        data = rehearsal.run()
+        data = rehearsal.run(precommit=True)
+        self.assertEqual(data["holdout"]["comparable"], {"value": True, "switch": False})
+        self.assertEqual(data["holdout"]["status"], "verified")
+        self.assertEqual(data["holdout"]["result"]["versus_value"], 1121.83783)
         self.assertEqual(data["sessions"], 40)
         self.assertEqual(data["model_calls"], 0)
         self.assertEqual(data["attention"], [])
