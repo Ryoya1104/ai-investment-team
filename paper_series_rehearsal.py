@@ -13,6 +13,7 @@ import paper_book as book
 import paper_daily
 import paper_policy_forward as forward
 import paper_policy_health as health
+import paper_policy_holdout as holdout
 import paper_policy_monitor as monitor
 import paper_policy_protocol as protocol
 import paper_policy_series as series
@@ -93,7 +94,7 @@ def check_deadline(args, day, following):
             raise AssertionError("取得の復旧と日次確定の期限を区別できません")
 
 
-def run(*, late=False):
+def run(*, late=False, precommit=False):
     with TemporaryDirectory() as folder:
         base = Path(folder)
         api = TwoPeriods()
@@ -156,6 +157,13 @@ def run(*, late=False):
                 args.sha = forward.run(args, api.now)["sha"]
                 args.receipt = protocol.run(args, api.now)["receipt"]
                 args.study.append((args.out, args.sha, args.receipt))
+                if precommit and i == 20:
+                    request = SimpleNamespace(root=args.root, home=args.home, start=args.start,
+                                              study=list(args.study), action="lock", seal=None)
+                    locked = holdout.run(request, lambda: api.now)
+                    request.action, request.seal = "check", locked["seal"]
+                    if holdout.run(request, lambda: api.now)["status"] != "waiting":
+                        raise AssertionError("次期開始前に待機していません")
 
         result = series.review(args, api.now)
         if result["attention"] != ([days[21]] if late else []) or [p["recovered"] for p in result["periods"]] != [1, 1]:
@@ -163,12 +171,23 @@ def run(*, late=False):
         if late and (result["periods"][1]["expired"] != 1 or result["filtered_switch"]["comparable"]
                      or result["weekly"]["without_recovery"] is not None):
             raise AssertionError("期限後確定時に比較を保留できません")
+        if precommit:
+            request.action = "verify"
+            verified = holdout.run(request, lambda: api.now)
+            if verified["result"] != result["walk_forward"]["tests"][0]:
+                raise AssertionError("事前固定した判断と事後の再生が一致しません")
+            result["holdout"] = verified
         return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--late", action="store_true", help="取得復旧後の日次処理を翌営業日9時に遅らせる")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--precommit", action="store_true", help="第2期の方式を第1期の両採点直後に固定")
+    mode.add_argument("--late", action="store_true", help="取得復旧後の日次処理を翌営業日9時に遅らせる")
     args = parser.parse_args()
     print("架空の障害試験・定型回答のみ。実測ではありません。")
-    print(render(run(late=args.late)))
+    result = run(late=args.late, precommit=args.precommit)
+    print(render(result))
+    if args.precommit:
+        print("第2期の事前固定と両採点後の検算が一致")
