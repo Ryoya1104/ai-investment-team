@@ -127,6 +127,9 @@ def weekly_contributions(periods, totals, charges):
         for week, row in period.items():
             result = weeks.setdefault(week, Counter())
             result["periods"] += 1
+            same(row["gross"] - row["fee_delta"], row["net"])
+            result["gross"] += row["gross"]
+            result["fee_delta"] += row["fee_delta"]
             parts = [row]
             if "direct" in row:
                 parts = [row[k] for k in buckets]
@@ -139,11 +142,14 @@ def weekly_contributions(periods, totals, charges):
                     result[field] += item[field]
     rows = {w: {k: round(v, 5) for k, v in group.items()} for w, group in sorted(weeks.items())}
     same(sum(r["net"] for r in rows.values()) - totals["ai_difference"], totals["total"])
+    gross = round(sum(r["gross"] for r in rows.values()), 5)
+    fees = round(sum(r["fee_delta"] for r in rows.values()), 5)
+    same(gross - fees - totals["ai_difference"], totals["total"])
     best = max(row["net"] for row in rows.values())
     winners = [w for w, row in rows.items() if row["net"] == best and best > 0]
     # 固定の期間AI費は取り戻せない。判断の寄与だけを1週分引く。
     usable = winners and len(rows) > 1 and totals["comparable"]
-    return dict(weeks=rows, best_weeks=winners,
+    return dict(weeks=rows, best_weeks=winners, gross=gross, fee_delta=fees,
                 without_best=round(totals["total"] - best, 5) if usable else None)
 
 

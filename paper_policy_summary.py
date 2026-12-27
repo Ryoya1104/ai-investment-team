@@ -10,10 +10,12 @@ def comparison_lines(name, totals, weekly=None):
     counts = f'正{totals["positive"]}・負{totals["negative"]}・同額{totals["tied"]}期間'
     lines = [f'{name}　合計差 {yen(totals["total"])}（AI費差 {yen(totals["ai_difference"])} 控除済み）　{counts}']
     if weekly:
+        lines.append(f'  売買費用控除前の差 {yen(weekly["gross"])}　売買費用差 {yen(weekly["fee_delta"])}'
+                     '（正は費用増）')
         week, row = min(weekly["weeks"].items(), key=lambda item: item[1]["net"])
         if row["net"] < 0:
             lines.append(f'  差額が最も小さい判断週 {week}　{yen(row["net"])}'
-                         f'　追加損失 {yen(row["added_loss"])}　見送り利益 {yen(row["missed_profit"])}'
+                         f'　売買費用差 {yen(row["fee_delta"])}　追加損失 {yen(row["added_loss"])}　見送り利益 {yen(row["missed_profit"])}'
                          f'　追加利益 {yen(row["added_profit"])}　回避損失 {yen(row["avoided_loss"])}'
                          f'　未決済差 {yen(row["open_delta"])}')
     if not totals["comparable"]:

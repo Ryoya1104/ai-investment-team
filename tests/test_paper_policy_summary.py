@@ -7,8 +7,8 @@ class SummaryTest(TestCase):
     def setUp(self):
         self.totals = dict(total=8, deltas=[13, -5], positive=1, negative=1, tied=0, ai_difference=6,
                            statuses=["compared", "compared"], comparable=True, minimum_remaining=-5)
-        self.weeks = dict(without_best=-2, best_weeks=["2024-W36"], weeks={
-            "2024-W34": dict(net=-4, added_loss=-4, added_profit=0, avoided_loss=0, missed_profit=0, open_delta=0),
+        self.weeks = dict(gross=15, fee_delta=1, without_best=-2, best_weeks=["2024-W36"], weeks={
+            "2024-W34": dict(net=-4, fee_delta=1, added_loss=-4, added_profit=0, avoided_loss=0, missed_profit=0, open_delta=0),
             "2024-W35": dict(net=8), "2024-W36": dict(net=10)},
             replay=dict(reversed=["2024-W35"], minimum_remaining=-6, weeks={
                 "2024-W34": dict(remaining=14), "2024-W35": dict(remaining=-6, later_orders=["2024-09-02"]),
