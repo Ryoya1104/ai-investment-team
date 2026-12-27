@@ -157,6 +157,8 @@ def weekly_report(data, studies, results, checks, now):
         groups.append(impacts.details(item, now, result, recovered=recovered)["policies"])
     schedule = [p["value"]["effect"]["lead"]["weeks"] for p in groups]
     calendar = weekly_contributions(schedule, data["calendar"], [0] * len(groups))
+    switching = [p["switch"]["versus_value"] for p in groups]
+    switch = weekly_contributions([p["weeks"] for p in switching], data["filtered_switch"], [0] * len(groups))
     runs, incidents = {}, {}
     for state, period in zip(checks, schedule, strict=True):
         nightly = monitor.weekly(state)
@@ -174,13 +176,14 @@ def weekly_report(data, studies, results, checks, now):
             ai[policy][arm] = weekly_contributions([item["weeks"] for item in items], totals,
                                                     [item["extra_ai_yen"] for item in items])
     if studies[0].replay_weeks:
+        switch["replay"] = combine([p["replay"] for p in switching], data["filtered_switch"], switch["weeks"])
         calendar["replay"] = combine([p["value"]["replay"]["calendar"] for p in groups],
                                      data["calendar"], calendar["weeks"])
         for policy, arms in ai.items():
             for arm, item in arms.items():
                 item["replay"] = combine([p[policy]["replay"][arm] for p in groups],
                                          data["ai"][policy][arm], item["weeks"])
-    weekly = dict(calendar=calendar, ai=ai, runs=runs, incidents=incidents)
+    weekly = dict(calendar=calendar, filtered_switch=switch, ai=ai, runs=runs, incidents=incidents)
     if skip:
         weekly["without_recovery"] = None if data["attention"] else {
             p: {arm: [g[p]["without_recovery"][arm] for g in groups]

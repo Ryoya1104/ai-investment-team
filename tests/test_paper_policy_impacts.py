@@ -155,3 +155,20 @@ class ImpactTest(TestCase):
         self.assertEqual(result["single"]["weeks"]["2026-W10"]["effect"], 0)
         self.assertEqual(result["rule"]["weeks"]["2026-W10"]["changed_orders"], [])
         self.assertFalse(result["calendar"]["comparable"])
+
+    def test_switch_reverts_selection_not_role_and_checks_target(self):
+        self.samples[1][3]["S01"]["screen"].update(limit=98, stop=86, width=10)
+        report = replay.compare(self.samples)
+        saved = scenarios.analyze(report, self.samples, self.days, 5, 30, 100)
+        result = impacts.analyze(report, self.samples, self.days, saved, replay_weeks=True)
+        pair = result["switch"]["versus_value"]
+        self.assertEqual(pair["weeks"]["2026-W11"]["avoided_loss"], 208.7)
+        self.assertEqual(pair["replay"]["weeks"]["2026-W10"]["effect"], 0)
+        row = pair["replay"]["weeks"]["2026-W11"]
+        self.assertEqual(row["remaining"], 0)
+        self.assertEqual(row["effect"], 208.7)
+        self.assertEqual(row["net_yen"], -308.7)
+        self.assertFalse(pair["comparable"])  # 切替側に約定なし
+        saved["rates"]["5"]["filtered"]["primary"]["net_gap_yen"] += 1
+        with self.assertRaises(ValueError):
+            impacts.analyze(report, self.samples, self.days, saved)

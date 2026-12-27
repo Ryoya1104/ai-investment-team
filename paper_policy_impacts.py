@@ -125,6 +125,17 @@ def _weekly(samples, retained, removed, rate, expected, no_replacement, replay_w
             if replay_weeks:
                 result["replay"] = reversion.analyze(samples, policy, before, after, expected, result)
             policies[policy] = result
+        switch = ai.pair(after["accounts"]["switch"]["lead"], after["accounts"]["value"]["lead"],
+                         before["missing_answers"])
+        check = expected["filtered"]["primary"]
+        same(check["ai_gap_yen"], 0)
+        same(switch["total"]["net"], check["net_gap_yen"])
+        switch.update(delta=check["net_gap_yen"], comparable=not limited and switch["status"] == "compared")
+        if replay_weeks:
+            target = expected["filtered"]["accounts"]["value"]["lead"]
+            switch["replay"] = reversion.replay_pair(samples, "switch", "lead", after, after,
+                                                     expected, target, switch, control_policy="value")
+        policies["switch"]["versus_value"] = switch
         if no_replacement:
             alternatives = no_promotion(samples, before, after, removed, expected, limited)
             for policy, result in alternatives.items():
