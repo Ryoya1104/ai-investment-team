@@ -1,7 +1,8 @@
-"""架空5社＋ETFと定型回答だけで20営業日を2期間、夜間の障害から週別検算まで試す。"""
+"""架空5社＋ETFと定型回答だけで20営業日を2〜3期間、夜間の障害から週別検算まで試す。"""
 import argparse
 from datetime import timedelta
 import json
+import random
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -18,7 +19,7 @@ import paper_policy_monitor as monitor
 import paper_policy_protocol as protocol
 import paper_policy_series as series
 from paper_policy_summary import render
-from swing.synthetic import make_market
+from swing.synthetic import business_dates, make_market, make_series
 
 
 class Market(cloud_preview.Fixture):
@@ -47,6 +48,17 @@ def respond(model, job):
 class TwoPeriods(Market):
     def __init__(self):
         super().__init__(length=190, codes=("10630", "11960", "11400", "11610", "12030"))
+
+    def extend(self):
+        # 前2期は一切作り直さず、最終終値から架空の20営業日を追加する。
+        rng = random.Random(6)
+        future = business_dates(self.market["13060"][-1].date, 21)[1:]
+        for code, bars in self.market.items():
+            benchmark = code == "13060"
+            bars.extend(make_series(code, future, bars[-1].c, 0.0003 if benchmark else 0,
+                                    0.01 if benchmark else 0.02, rng,
+                                    volume=1_000_000 if benchmark else 200_000))
+        self.dates = {b.date: i for i, b in enumerate(self.market["13060"])}
 
     def _get(self, path, params):
         rows = super()._get(path, params)
@@ -77,7 +89,7 @@ def night(args, api, i):
                 pass
             else:
                 raise AssertionError("終了記録の中断を再現できません")
-    if i == 21 and job(Mock(side_effect=OSError), early)["status"] != "error":
+    if i in (21, 41) and job(Mock(side_effect=OSError), early)["status"] != "error":
         raise AssertionError("夜間取得の失敗を再現できません")
     if job(lambda: api, api.now)["status"] != "ok":
         raise AssertionError("夜間記録を確定できません")
@@ -94,10 +106,16 @@ def check_deadline(args, day, following):
             raise AssertionError("取得の復旧と日次確定の期限を区別できません")
 
 
-def run(*, late=False, precommit=False):
+def run(*, late=False, precommit=False, chain=False):
+    precommit = precommit or chain
+    if late and precommit:
+        raise ValueError("期限超過試験は単独で指定してください")
     with TemporaryDirectory() as folder:
         base = Path(folder)
         api = TwoPeriods()
+        if chain:
+            api.extend()
+        requests = []
         days = list(api.dates)[149:]
         args = SimpleNamespace(home=base/"paper", root=base/"light", start=days[0], study=[],
                                fee_bps=10, single_yen=30, lead_yen=100, replay_weeks=True, runs=True,
@@ -142,42 +160,49 @@ def run(*, late=False, precommit=False):
             login.side_effect = None
             if len(ledger) != i+1 or runner.call_count != sum(row["calls"] for row in ledger):
                 raise AssertionError("確定日数か定型回答数が一致しません")
-            if i in (20, 40):
+            if i and i % 20 == 0:
                 state = health.inspect(args, api.now)
-                failed = 3 if i == 20 else 21
+                failed = 3 if i == 20 else i-19
                 if state["runs"][days[failed]] != dict(attempts=2, incomplete=int(i == 20),
-                                                       errors=int(i == 40), state="recovered"):
+                                                       errors=int(i > 20), state="recovered"):
                     raise AssertionError("未完了と取得エラーを区別できません")
                 args.action = "score"
                 forward.run(args, api.now)
                 protocol.run(args, api.now)
-            if i in (0, 20):
+            if i % 20 == 0 and i < len(days)-1:
                 args.out = base/f"study-{i}"
                 args.action, args.sha = "lock", None
                 args.sha = forward.run(args, api.now)["sha"]
                 args.receipt = protocol.run(args, api.now)["receipt"]
                 args.study.append((args.out, args.sha, args.receipt))
-                if precommit and i == 20:
+                if precommit and i:
                     request = SimpleNamespace(root=args.root, home=args.home, start=args.start,
-                                              study=list(args.study), action="lock", seal=None)
+                                              study=args.study[-2:], action="lock", seal=None)
                     locked = holdout.run(request, lambda: api.now)
-                    args.seal = [locked["seal"]]
+                    requests.append(request)
+                    args.seal = [*getattr(args, "seal", []), locked["seal"]]
                     request.action, request.seal = "check", locked["seal"]
                     if holdout.run(request, lambda: api.now)["status"] != "waiting":
                         raise AssertionError("次期開始前に待機していません")
 
         result = series.review(args, api.now)
-        if result["attention"] != ([days[21]] if late else []) or [p["recovered"] for p in result["periods"]] != [1, 1]:
+        expected = [1, 1, 1] if chain else [1, 1]
+        if result["attention"] != ([days[21]] if late else []) or [p["recovered"] for p in result["periods"]] != expected:
             raise AssertionError("各期間1日の復旧を確認できません")
         if late and (result["periods"][1]["expired"] != 1 or result["filtered_switch"]["comparable"]
                      or result["weekly"]["without_recovery"] is not None):
             raise AssertionError("期限後確定時に比較を保留できません")
         if precommit:
-            request.action = "verify"
-            verified = holdout.run(request, lambda: api.now)
-            if verified["result"] != result["walk_forward"]["tests"][0]:
-                raise AssertionError("事前固定した判断と事後の再生が一致しません")
-            result["holdout"] = verified
+            verified = []
+            for request, test in zip(requests, result["walk_forward"]["tests"], strict=True):
+                request.action = "verify"
+                item = holdout.run(request, lambda: api.now)
+                if item["result"] != test:
+                    raise AssertionError("事前固定した判断と事後の再生が一致しません")
+                verified.append(item)
+            result["holdout"] = verified[0]
+            if chain:
+                result["holdouts"] = verified
         return result
 
 
@@ -185,10 +210,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--precommit", action="store_true", help="第2期の方式を第1期の両採点直後に固定")
+    mode.add_argument("--chain", action="store_true", help="第2期・第3期の方式を順次固定し両期を評価")
     mode.add_argument("--late", action="store_true", help="取得復旧後の日次処理を翌営業日9時に遅らせる")
     args = parser.parse_args()
     print("架空の障害試験・定型回答のみ。実測ではありません。")
-    result = run(late=args.late, precommit=args.precommit)
+    result = run(late=args.late, precommit=args.precommit, chain=args.chain)
     print(render(result))
     if args.precommit:
         print("第2期の事前固定と両採点後の検算が一致")
+    if args.chain:
+        print("第2期と第3期の事前固定と両採点後の検算が一致")

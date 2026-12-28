@@ -92,3 +92,29 @@ class RehearsalTest(TestCase):
         self.assertIn("復旧日の検算は保留", rehearsal.render(data))
         launch.assert_not_called()
         connect.assert_not_called()
+
+    @patch("socket.socket.connect", side_effect=AssertionError)
+    @patch("subprocess.run", side_effect=AssertionError)
+    def test_two_prospective_periods_and_shared_decision_week(self, launch, connect):
+        data = rehearsal.run(chain=True)
+        self.assertEqual([p["recovered"] for p in data["periods"]], [1, 1, 1])
+        fixed = data["precommitted"]
+        self.assertEqual([r["source"] for r in fixed["tests"]], [r["source"] for r in data["holdouts"]])
+        self.assertEqual([r["versus_value"] for r in fixed["tests"]], [1121.83783, -54.32799])
+        self.assertEqual(fixed["net_yen"], -188.04597)
+        self.assertEqual(fixed["worst_period_drawdown_pct"], 0.483)
+        self.assertEqual(fixed["ai"]["rule"]["total"], -200)
+        self.assertFalse(fixed["ai"]["rule"]["comparable"])
+        weekly = data["weekly"]["selected_ai"]["single"]
+        self.assertEqual(weekly["weeks"]["2024-W35"]["periods"], 1)
+        self.assertEqual(weekly["weeks"]["2024-W39"]["periods"], 2)
+        self.assertEqual(fixed["ai"]["single"]["ai_difference"], 140)
+        self.assertEqual(fixed["ai"]["single"]["total"], -128.04597)
+        launch.assert_not_called()
+        connect.assert_not_called()
+
+    def test_extension_does_not_rewrite_the_first_two_periods(self):
+        fixture = rehearsal.TwoPeriods()
+        original = {code: list(bars) for code, bars in fixture.market.items()}
+        fixture.extend()
+        self.assertEqual({code: bars[:-20] for code, bars in fixture.market.items()}, original)
