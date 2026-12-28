@@ -102,6 +102,11 @@ class RehearsalTest(TestCase):
         self.assertEqual([r["source"] for r in fixed["tests"]], [r["source"] for r in data["holdouts"]])
         self.assertEqual([r["versus_value"] for r in fixed["tests"]], [1121.83783, -54.32799])
         self.assertEqual(fixed["net_yen"], -188.04597)
+        value = fixed["robustness"]["value"]
+        self.assertEqual(value["minimum_remaining"], -82.52794)
+        self.assertEqual(value["rates"]["10"]["reversed_without"], [2])
+        self.assertIsNone(fixed["robustness"]["switch"]["minimum_remaining"])
+        self.assertIn("第2期の除外で符号反転", rehearsal.render(data))
         self.assertEqual(fixed["worst_period_drawdown_pct"], 0.483)
         self.assertEqual(fixed["ai"]["rule"]["total"], -200)
         self.assertFalse(fixed["ai"]["rule"]["comparable"])
