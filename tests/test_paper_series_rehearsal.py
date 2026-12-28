@@ -30,6 +30,14 @@ class RehearsalTest(TestCase):
         self.assertEqual(fixed["net_yen"], -817.32967)
         self.assertEqual(fixed["worst_period_drawdown_pct"], 0.272)
         self.assertIn("事前固定した方式の評価", rehearsal.render(data))
+        self.assertEqual(fixed["ai"]["rule"]["total"], -100)
+        self.assertEqual(fixed["ai"]["single"]["total"], -787.32967)
+        selected = data["weekly"]["selected_ai"]["single"]
+        self.assertEqual(selected["weeks"]["2024-W35"]["periods"], 1)
+        self.assertEqual(selected["weeks"]["2024-W35"]["added_loss"], -717.32967)
+        self.assertEqual(selected["replay"]["weeks"]["2024-W35"]["remaining"], -70)
+        self.assertNotIn("2024-W34", selected["weeks"])
+        self.assertIn("第2期に無約定あり", rehearsal.render(data))
         walk = data["walk_forward"]
         self.assertEqual(walk["net_yen"], -817.32967)
         self.assertEqual(walk["versus_value"], 1121.83783)

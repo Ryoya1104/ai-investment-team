@@ -33,13 +33,13 @@ def validate(plans):
 def statistics(entries, complete):
     gaps = [round(r["left"] - r["right"] - r["ai"], 5) for r in entries]
     total = round(sum(gaps), 5)
-    remaining = [round(total - gap, 5) for gap in gaps]
+    remaining = [round(total - gap, 5) for gap in gaps] if len(gaps) > 1 else []
     comparable = complete and all(r["status"] == "compared" for r in entries)
     return dict(deltas=gaps, statuses=[r["status"] for r in entries],
                 ai_difference=round(sum(r["ai"] for r in entries), 5), total=total,
                 positive=sum(v > 0 for v in gaps), negative=sum(v < 0 for v in gaps),
                 tied=gaps.count(0), without_each=remaining, comparable=comparable,
-                minimum_remaining=min(remaining) if comparable else None)
+                minimum_remaining=min(remaining) if comparable and remaining else None)
 
 
 def comparison(group, left, right, difference):
@@ -49,6 +49,18 @@ def comparison(group, left, right, difference):
     same(a["ai_yen"] - b["ai_yen"], difference["ai_gap_yen"])
     return dict(left=a["net_yen"] + a["ai_yen"], right=b["net_yen"] + b["ai_yen"],
                 ai=difference["ai_gap_yen"], status=difference["status"])
+
+
+def selected_ai(choices, results, fee):
+    # 第1期は方式選択にのみ使用。評価期ごとに事前固定した同一方式の3口座を比べる。
+    entries = {"single": [], "rule": []}
+    for choice, saved in zip(choices, results[1:], strict=True):
+        policy = choice["policy"]
+        group = saved["report"]["rates"][str(fee)]["filtered"]
+        same(group["accounts"][policy]["lead"]["net_yen"], choice["net_yen"])
+        for arm, rows in entries.items():
+            rows.append(comparison(group, (policy, "lead"), (policy, arm), group["secondary"][policy][arm]))
+    return {arm: statistics(rows, True) for arm, rows in entries.items()}
 
 
 def sensitivity(rates, *, ai):
@@ -155,6 +167,18 @@ def weekly_contributions(periods, totals, charges):
                 without_best=round(totals["total"] - best, 5) if usable else None)
 
 
+def weekly_ai(selected, comparisons, replay):
+    result = {}
+    for arm, totals in comparisons.items():
+        items = [p["filtered"][arm] for p in selected]
+        rows = weekly_contributions([item["weeks"] for item in items], totals,
+                                    [item["extra_ai_yen"] for item in items])
+        if replay:
+            rows["replay"] = combine([p["replay"][arm] for p in selected], totals, rows["weeks"])
+        result[arm] = rows
+    return result
+
+
 def weekly_report(data, studies, results, checks, now):
     groups = []
     skip = getattr(studies[0], "without_recovery", False)
@@ -176,22 +200,17 @@ def weekly_report(data, studies, results, checks, now):
             runs.setdefault(week, Counter()).update(counts)
         for week, events in monitor.incidents(state).items():
             incidents.setdefault(week, {}).update(events)
-    ai = {}
-    for policy, arms in data["ai"].items():
-        ai[policy] = {}
-        for arm, totals in arms.items():
-            items = [p[policy]["filtered"][arm] for p in groups]
-            ai[policy][arm] = weekly_contributions([item["weeks"] for item in items], totals,
-                                                    [item["extra_ai_yen"] for item in items])
+    ai = {policy: weekly_ai([p[policy] for p in groups], arms, studies[0].replay_weeks)
+          for policy, arms in data["ai"].items()}
     if studies[0].replay_weeks:
         switch["replay"] = combine([p["replay"] for p in switching], data["filtered_switch"], switch["weeks"])
         calendar["replay"] = combine([p["value"]["replay"]["calendar"] for p in groups],
                                      data["calendar"], calendar["weeks"])
-        for policy, arms in ai.items():
-            for arm, item in arms.items():
-                item["replay"] = combine([p[policy]["replay"][arm] for p in groups],
-                                         data["ai"][policy][arm], item["weeks"])
     weekly = dict(calendar=calendar, filtered_switch=switch, ai=ai, runs=runs, incidents=incidents)
+    if "precommitted" in data:
+        fixed = data["precommitted"]
+        selected = [p[t["policy"]] for p, t in zip(groups[1:], fixed["tests"], strict=True)]
+        weekly["selected_ai"] = weekly_ai(selected, fixed["ai"], studies[0].replay_weeks)
     if skip:
         weekly["without_recovery"] = None if data["attention"] else {
             p: {arm: [g[p]["without_recovery"][arm] for g in groups]
@@ -225,7 +244,9 @@ def review(args, now):
         if data["attention"]:
             raise ValueError("夜間記録・確定期限・回答がそろった期間が必要です")
         evaluation.verify_choices(studies, plans, results, seals, now)
-        data["precommitted"] = evaluation.summarize(results, data["periods"])
+        fixed = evaluation.summarize(results, data["periods"])
+        fixed["ai"] = selected_ai(fixed["tests"], results, data["costs"]["fee_bps"])
+        data["precommitted"] = fixed
     if getattr(args, "walk_forward", False):
         held = data["attention"] or len(results[0]["report"]["rates"]) != 2
         data["walk_forward"] = None if held else transfer.walk(results)
