@@ -731,3 +731,9 @@ python -B paper_policy_holdout.py verify --root ROOT --home HOME --start START -
 初回の `cloud_continuity.py start` で得た SHA と専用保存先を使う。次の起動で `check` に代えて `python -B cloud_continuity.py probe --root ROOT --sha SHA` を実行すると、架空資料の外側にある attempts に、試行ごとの開始と再読の成否を別々に記録する。鍵・モデル・外部通信は不要。
 
 時間帯終了後に `python -B cloud_continuity.py audit --root ROOT --sha SHA --since FROM --until TO` で照合する。時差付きISO時刻で初回作成以降を指定。開始以上・終了未満に起動し、終了未満に再読できた試行があれば verified。起動記録なしは missing、時間内の成功なしは unconfirmed で終了1。再試行で成功しても失敗数と終了記録なし・時間切れの件数を残す。手動起動も含むため、定期起動の判断には同じ時間帯の実行元の履歴も必要。初回指紋の相違や履歴破損は照合エラーとする。スケジュールは作成・変更しない。
+
+### 事前固定した方式を複数の評価期で集計する
+
+`paper_policy_series.py` に第2期以降の方式固定時の指紋を順番に `--seal SEAL2 --seal SEAL3` のように追加する。2期だけなら `--seal SEAL2` 。`--summary` でも表示できる。各期の両採点と夜間記録を再現し、隣接する2期の固定計画、直前期の成績と当初の選択・コードを照合する。指紋不足、重複、順序違い、記録要確認時は集計せず終了する。
+
+`precommitted` は第1期を除いた評価期だけの成績。各期初に資金を戻すため、最大下落率は各期のうち最も大きい値を示す。全期間の固定方式別の集計や、事前固定がなくても使える事後検算 `--walk-forward` と区別する。指紋を今回の集計時に作り直さない。

@@ -161,6 +161,7 @@ def run(*, late=False, precommit=False):
                     request = SimpleNamespace(root=args.root, home=args.home, start=args.start,
                                               study=list(args.study), action="lock", seal=None)
                     locked = holdout.run(request, lambda: api.now)
+                    args.seal = [locked["seal"]]
                     request.action, request.seal = "check", locked["seal"]
                     if holdout.run(request, lambda: api.now)["status"] != "waiting":
                         raise AssertionError("次期開始前に待機していません")

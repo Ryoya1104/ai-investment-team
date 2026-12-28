@@ -6,6 +6,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 
+import paper_policy_evaluation as evaluation
 import paper_policy_health as health
 import paper_policy_impacts as impacts
 import paper_policy_monitor as monitor
@@ -219,6 +220,12 @@ def review(args, now):
         item.action = "verify"
         results.append(protocol.run(item, now))
     data = summarize(results, plans, checks)
+    seals = getattr(args, "seal", None)
+    if seals is not None:
+        if data["attention"]:
+            raise ValueError("夜間記録・確定期限・回答がそろった期間が必要です")
+        evaluation.verify_choices(studies, plans, results, seals, now)
+        data["precommitted"] = evaluation.summarize(results, data["periods"])
     if getattr(args, "walk_forward", False):
         held = data["attention"] or len(results[0]["report"]["rates"]) != 2
         data["walk_forward"] = None if held else transfer.walk(results)
@@ -226,6 +233,8 @@ def review(args, now):
         data["weekly"] = weekly_report(data, studies, results, checks, now)
     if checks != [health.inspect(item, now) for item in studies]:
         raise ValueError("照合中に夜間記録が変わりました")
+    if seals is not None:
+        evaluation.verify_choices(studies, plans, results, seals, now)
     return data
 
 
@@ -238,6 +247,7 @@ def main(argv=None):
     parser.add_argument("--weeks", action="store_true", help="判断週の集計と最大寄与週の除外")
     parser.add_argument("--replay-weeks", action="store_true", help="境界を含む1週ずつ対照へ戻す（週別集計も表示）")
     parser.add_argument("--without-recovery", action="store_true", help="復旧日の新規判断を全て見送る事後検算")
+    parser.add_argument("--seal", action="append", help="第2期以降の方式固定の指紋を評価期ごとに指定")
     parser.add_argument("--walk-forward", action="store_true", help="直前期の差だけで次期方式を選ぶ事後検算")
     parser.add_argument("--summary", action="store_true", help="週を戻す検算も実行し、日本語の要約を表示")
     args = parser.parse_args(argv)

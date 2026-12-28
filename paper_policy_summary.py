@@ -1,6 +1,7 @@
 """連続する研究の検算結果から、要確認の期間・判断週と費用込みの差を表示する。"""
 from paper_policy_monitor import incident_lines
 import paper_policy_transfer as transfer
+import paper_policy_evaluation as evaluation
 
 
 def yen(value):
@@ -111,6 +112,8 @@ def render(data):
                      f'　判定待ち{int(row["pending"])}　期限後確定{row["expired"]}　回答不足{row["missing_answers"]}')
     if "without_recovery" in weekly:
         lines.extend(recovery_lines(weekly["without_recovery"]))
+    if "precommitted" in data:
+        lines.extend(evaluation.lines(data["precommitted"]))
     if "walk_forward" in data:
         lines.extend(transfer.lines(data["walk_forward"]))
     lines.extend(sensitivity_lines(data["sensitivity"]))

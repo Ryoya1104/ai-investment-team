@@ -24,6 +24,12 @@ class RehearsalTest(TestCase):
         self.assertIn("未完了1回", rehearsal.render(data))
         self.assertEqual(data["calendar"]["deltas"], [0, 73.99345])
         self.assertEqual(data["ai"]["value"]["single"]["ai_difference"], 140)
+        fixed = data["precommitted"]
+        self.assertEqual(fixed["stage"], "precommitted")
+        self.assertEqual(fixed["tests"][0]["first"], "2024-08-29")
+        self.assertEqual(fixed["net_yen"], -817.32967)
+        self.assertEqual(fixed["worst_period_drawdown_pct"], 0.272)
+        self.assertIn("事前固定した方式の評価", rehearsal.render(data))
         walk = data["walk_forward"]
         self.assertEqual(walk["net_yen"], -817.32967)
         self.assertEqual(walk["versus_value"], 1121.83783)
