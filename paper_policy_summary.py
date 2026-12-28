@@ -8,7 +8,7 @@ def yen(value):
     return f"{value:+,.2f}円"
 
 
-def comparison_lines(name, totals, weekly=None):
+def comparison_lines(name, totals, weekly=None, *, first_period=1):
     counts = f'正{totals["positive"]}・負{totals["negative"]}・同額{totals["tied"]}期間'
     lines = [f'{name}　合計差 {yen(totals["total"])}（AI費差 {yen(totals["ai_difference"])} 控除済み）　{counts}']
     if weekly:
@@ -22,14 +22,15 @@ def comparison_lines(name, totals, weekly=None):
                          f'　未決済差 {yen(row["open_delta"])}')
     if not totals["comparable"]:
         reasons = []
-        for number, status in enumerate(totals["statuses"], 1):
+        for number, status in enumerate(totals["statuses"], first_period):
             if status == "no_fills":
                 reasons.append(f"第{number}期に無約定あり")
             elif status == "identical_fills":
                 reasons.append(f"第{number}期は同一約定")
         lines.append("  比較保留　" + ("、".join(reasons) or "夜間記録・回答を確認"))
         return lines
-    lines.append(f'  1期間ずつ除いた最小差 {yen(totals["minimum_remaining"])}')
+    if totals["minimum_remaining"] is not None:
+        lines.append(f'  1期間ずつ除いた最小差 {yen(totals["minimum_remaining"])}')
     if weekly:
         if weekly["without_best"] is not None:
             weeks = "、".join(weekly["best_weeks"])
@@ -114,6 +115,9 @@ def render(data):
         lines.extend(recovery_lines(weekly["without_recovery"]))
     if "precommitted" in data:
         lines.extend(evaluation.lines(data["precommitted"]))
+        for arm, other in (("single", "分析単独"), ("rule", "AIなし")):
+            lines.extend(comparison_lines(f"評価期の同一方式・3役−{other}", data["precommitted"]["ai"][arm],
+                                          weekly["selected_ai"][arm], first_period=2))
     if "walk_forward" in data:
         lines.extend(transfer.lines(data["walk_forward"]))
     lines.extend(sensitivity_lines(data["sensitivity"]))
