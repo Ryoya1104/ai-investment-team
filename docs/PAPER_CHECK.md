@@ -725,3 +725,9 @@ python -B paper_policy_holdout.py verify --root ROOT --home HOME --start START -
 - 直前期の夜間記録と両採点を再現してから、前節と同じ条件で選んだ方式、両計画と直前期の結果の指紋、比較先とコードを OUT2 の holdout-plan に一度だけ保存する。表示された seal は他の指紋と同様に別途保管する。時刻は実行環境の時計に依存する。
 - check は方式と進行状況のみ。verify は次期の両採点後、全記録の照合を通過した場合だけ、指定費用と期間AI費を含む選択方式の時価損益・下落率、売買代金固定との差（主）、相場切替固定との差（副）を返す。comparable が false の対照は同じ方式・同一約定・無約定のため保留。verified は一致の確認であり優位性の判定ではない。
 - `python -B paper_series_rehearsal.py --precommit` で架空40日の第2期開始前に固定し、両採点後に事後再生と照合する。既存の期間にさかのぼって登録できない。
+
+### 架空2社の再読と起動履歴を照合する
+
+初回の `cloud_continuity.py start` で得た SHA と専用保存先を使う。次の起動で `check` に代えて `python -B cloud_continuity.py probe --root ROOT --sha SHA` を実行すると、架空資料の外側にある attempts に、試行ごとの開始と再読の成否を別々に記録する。鍵・モデル・外部通信は不要。
+
+時間帯終了後に `python -B cloud_continuity.py audit --root ROOT --sha SHA --since FROM --until TO` で照合する。時差付きISO時刻で初回作成以降を指定。開始以上・終了未満に起動し、終了未満に再読できた試行があれば verified。起動記録なしは missing、時間内の成功なしは unconfirmed で終了1。再試行で成功しても失敗数と終了記録なし・時間切れの件数を残す。手動起動も含むため、定期起動の判断には同じ時間帯の実行元の履歴も必要。初回指紋の相違や履歴破損は照合エラーとする。スケジュールは作成・変更しない。

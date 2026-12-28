@@ -63,3 +63,35 @@ class ContinuityTest(TestCase):
         with redirect_stdout(io.StringIO()) as out:
             self.assertEqual(audit.main(["check", "--root", str(self.root), "--sha", "invalid"]), 1)
         self.assertNotIn(str(self.root), out.getvalue())
+
+    def test_closed_window_includes_failure_and_incomplete_then_success(self):
+        from datetime import timedelta
+        sample = audit.start(self.root)
+        sha = sample["sha"]
+        start = audit.local(sample["created"])
+        tick = lambda n: start + timedelta(minutes=n)
+        def probe(left, right):
+            return audit.probe(self.root, sha, iter([tick(left), tick(right)]).__next__)
+        def window(a, b):
+            return audit.audit(self.root, sha, tick(a), tick(b), tick(10))
+
+        with patch.object(audit, "check", side_effect=ValueError):
+            self.assertEqual(probe(1, 2)["status"], "failed")
+        with patch.object(audit, "check", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            probe(2, 3)
+        self.assertEqual(window(0, 1)["status"], "missing")
+        self.assertEqual(window(1, 3)["status"], "unconfirmed")
+        with patch("cloud_preview.prepare", side_effect=AssertionError):
+            probe(3, 4)
+        self.assertEqual(window(1, 4)["incomplete"], 2)
+        self.assertEqual(window(1, 5), dict(status="verified", attempts=3, incomplete=1,
+                                           verified=1, failed=1, first_start=tick(1).isoformat(),
+                                           first_verified=tick(4).isoformat()))
+        with self.assertRaises(ValueError):
+            window(1, 11)
+        end = next((self.root/"attempts").glob("*/end.json"))
+        data = json.loads(end.read_text())
+        data["sha"] = "other"
+        end.write_text(json.dumps(data))
+        with self.assertRaises(ValueError):
+            window(0, 10)

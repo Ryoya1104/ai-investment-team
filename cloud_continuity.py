@@ -74,23 +74,109 @@ def check(root, sha):
     return dict(record, status="verified", sha=sha)
 
 
+def local(value):
+    instant = datetime.fromisoformat(value)
+    if instant.tzinfo is None:
+        raise ValueError("時差を含む時刻が必要です")
+    return instant.astimezone(JST)
+
+
+def history(root, sha):
+    receipt = root/"receipt.json"
+    folder = root/"attempts"
+    if (root.is_symlink() or receipt.is_symlink() or folder.is_symlink()
+            or fingerprint(receipt) != sha):
+        raise ValueError("初回の記録を確認してください")
+    created = local(cloud_preview.parse(receipt.read_text(encoding="utf8"))["created"])
+    return folder, created
+
+
+def probe(root, sha, clock):
+    folder, created = history(root, sha)
+    started = clock()
+    if started < created:
+        raise ValueError("時刻が戻りました")
+    attempt = folder/secrets.token_hex(16)
+    folder.mkdir(mode=0o700, exist_ok=True)
+    attempt.mkdir(mode=0o700)
+    entry = dict(sha=sha, started=started.isoformat())
+    with (attempt/"start.json").open("x", encoding="utf8") as stream:
+        json.dump(entry, stream)
+    try:
+        result = check(root, sha)
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError,
+            OverflowError, cloud_preview.team_session.Pending):
+        result = dict(status="failed")
+    finished = clock()
+    if finished < started:
+        raise ValueError("終了時刻が不正です")
+    record = dict(entry, finished=finished.isoformat(), status=result["status"])
+    with (attempt/"end.json").open("x", encoding="utf8") as stream:
+        json.dump(record, stream)
+    return dict(status=result["status"], started=entry["started"], finished=record["finished"])
+
+
+def audit(root, sha, since, until, now):
+    folder, created = history(root, sha)
+    if not created <= since < until <= now:
+        raise ValueError("初回以後の終了済み時間帯が必要です")
+    starts, verified, failed, incomplete = [], [], 0, 0
+    for attempt in folder.iterdir() if folder.exists() else ():
+        start, end = attempt/"start.json", attempt/"end.json"
+        if attempt.is_symlink() or start.is_symlink() or end.is_symlink():
+            raise ValueError("リンクされた履歴です")
+        entry = cloud_preview.parse(start.read_text(encoding="utf8"))
+        at = local(entry["started"])
+        if entry["sha"] != sha or not created <= at <= now:
+            raise ValueError("別試験の履歴です")
+        if not since <= at < until:
+            continue
+        starts.append(at)
+        if not end.exists():
+            incomplete += 1
+            continue
+        row = cloud_preview.parse(end.read_text(encoding="utf8"))
+        done = local(row["finished"])
+        if (row["sha"] != sha or row["started"] != entry["started"] or not at <= done <= now
+                or row["status"] not in ("verified", "failed")):
+            raise ValueError("起動と終了の対応が不正です")
+        if done >= until:
+            incomplete += 1
+        elif row["status"] == "verified":
+            verified.append(done)
+        else:
+            failed += 1
+    return dict(status="verified" if verified else "unconfirmed" if starts else "missing",
+                attempts=len(starts), verified=len(verified), failed=failed, incomplete=incomplete,
+                first_start=min(starts).isoformat() if starts else None,
+                first_verified=min(verified).isoformat() if verified else None)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
-    for name in ("start", "check"):
+    for name in ("start", "check", "probe", "audit"):
         mode = modes.add_parser(name)
         mode.add_argument("--root", type=Path, required=True)
-        if name == "check":
+        if name != "start":
             mode.add_argument("--sha", required=True)
+        if name == "audit":
+            mode.add_argument("--since", required=True)
+            mode.add_argument("--until", required=True)
     args = parser.parse_args(argv)
     try:
-        report = start(args.root) if args.mode == "start" else check(args.root, args.sha)
+        if args.mode == "probe":
+            report = probe(args.root, args.sha, lambda: datetime.now(JST))
+        elif args.mode == "audit":
+            report = audit(args.root, args.sha, local(args.since), local(args.until), datetime.now(JST))
+        else:
+            report = start(args.root) if args.mode == "start" else check(args.root, args.sha)
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, OverflowError,
             cloud_preview.team_session.Pending):
         print("架空試験を確認できません。保存先・初回の指紋・資料と回答を確認してください。")
         return 1
     print(json.dumps(report, sort_keys=True))
-    return 0
+    return int(report["status"] not in ("created", "verified"))
 
 
 if __name__ == "__main__":
