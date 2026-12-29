@@ -55,3 +55,30 @@ class SelectedAITest(TestCase):
         first["lead_only"] = 0
         with self.assertRaises(ValueError):
             merge_contexts(rows, items)
+
+    def test_ai_fee_ceiling_uses_only_chosen_periods_at_both_rates(self):
+        from paper_policy_series import selected_sensitivity
+
+        other = accounts(999, 0, 0)
+        first = saved(other, accounts(6, 2, 8))
+        second = saved(accounts(3, 5, 8), other)
+        first["report"]["rates"]["5"] = saved(other, accounts(8, 1, 3))["report"]["rates"]["10"]
+        second["report"]["rates"]["5"] = saved(accounts(9, 4, 8), other)["report"]["rates"]["10"]
+        tests = [dict(policy="switch", net_yen=6), dict(policy="value", net_yen=3)]
+        results = [{}, first, second]
+        stress = selected_sensitivity(tests, results, 5, 10)
+        single = stress["single"]
+        self.assertEqual(single["rates"]["5"]["deltas"], [7, 5])
+        self.assertEqual(single["rates"]["10"]["deltas"], [4, -2])
+        self.assertEqual(single["reversed_periods"], [3])
+        self.assertEqual(single["minimum_remaining"], -2)
+        self.assertEqual(single["break_even_extra_ai_per_period"], 3)
+        self.assertTrue(stress["rule"]["reversed_total"])
+        one = selected_sensitivity(tests[:1], results[:2], 5, 10)["rule"]
+        self.assertEqual(one["reversed_periods"], [2])
+        self.assertIsNone(one["minimum_remaining"])
+        self.assertIsNone(one["break_even_extra_ai_per_period"])
+        first["report"]["rates"]["5"]["filtered"]["secondary"]["switch"]["single"]["status"] = "no_fills"
+        held = selected_sensitivity(tests, results, 5, 10)["single"]
+        self.assertIsNone(held["reversed_total"])
+        self.assertIsNone(held["break_even_extra_ai_per_period"])

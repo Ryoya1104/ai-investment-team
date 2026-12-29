@@ -51,32 +51,42 @@ def comparison(group, left, right, difference):
                 ai=difference["ai_gap_yen"], status=difference["status"])
 
 
-def selected_ai(choices, results, fee):
+def selected_ai(choices, results, fee, *, specified=True):
     # 第1期は方式選択にのみ使用。評価期ごとに事前固定した同一方式の3口座を比べる。
     entries = {"single": [], "rule": []}
     for choice, saved in zip(choices, results[1:], strict=True):
         policy = choice["policy"]
         group = saved["report"]["rates"][str(fee)]["filtered"]
-        same(group["accounts"][policy]["lead"]["net_yen"], choice["net_yen"])
+        if specified:
+            same(group["accounts"][policy]["lead"]["net_yen"], choice["net_yen"])
         for arm, rows in entries.items():
             rows.append(comparison(group, (policy, "lead"), (policy, arm), group["secondary"][policy][arm]))
     return {arm: statistics(rows, True) for arm, rows in entries.items()}
 
 
-def sensitivity(rates, *, ai):
+def selected_sensitivity(choices, results, base, fee):
+    # 基準費用の再生でも、指定費用の成績を見て方式を選び直さない。
+    rates = {base: selected_ai(choices, results, base, specified=False),
+             fee: selected_ai(choices, results, fee)}
+    return {arm: sensitivity({k: v[arm] for k, v in rates.items()}, ai=True, first_period=2)
+            for arm in rates[fee]}
+
+
+def sensitivity(rates, *, ai, first_period=1):
     # 各期の費用差は同額。1期間を外すと、残る期数分だけAI費を負担する。
     low, high = rates[min(rates)], rates[max(rates)]
     valid = len(rates) == 2 and low["comparable"] and high["comparable"]
     threshold = None
-    if valid and ai:
+    can_remove = valid and len(low["deltas"]) > 1
+    if can_remove and ai:
         n = len(low["deltas"])
         threshold = min((r["minimum_remaining"] / (n - 1)) + r["ai_difference"] / n
                         for r in rates.values())
     return dict(rates={str(k): v for k, v in rates.items()},
-                reversed_periods=[i for i, (a, b) in enumerate(zip(low["deltas"], high["deltas"], strict=True), 1)
+                reversed_periods=[i for i, (a, b) in enumerate(zip(low["deltas"], high["deltas"], strict=True), first_period)
                                   if a * b < 0] if valid else None,
                 reversed_total=low["total"] * high["total"] < 0 if valid else None,
-                minimum_remaining=min(low["minimum_remaining"], high["minimum_remaining"]) if valid else None,
+                minimum_remaining=min(low["minimum_remaining"], high["minimum_remaining"]) if can_remove else None,
                 break_even_extra_ai_per_period=round(threshold, 5) if threshold and threshold > 0 else None)
 
 
@@ -335,7 +345,9 @@ def review(args, now):
             raise ValueError("夜間記録・確定期限・回答がそろった期間が必要です")
         evaluation.verify_choices(studies, plans, results, seals, now)
         fixed = evaluation.summarize(results, data["periods"])
-        fixed["ai"] = selected_ai(fixed["tests"], results, data["costs"]["fee_bps"])
+        base, fee = fixed["tests"][0]["fees"]
+        fixed["ai_sensitivity"] = selected_sensitivity(fixed["tests"], results, base, fee)
+        fixed["ai"] = {arm: row["rates"][str(fee)] for arm, row in fixed["ai_sensitivity"].items()}
         data["precommitted"] = fixed
     if getattr(args, "walk_forward", False):
         held = data["attention"] or len(results[0]["report"]["rates"]) != 2
