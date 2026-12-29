@@ -177,10 +177,12 @@ class ImpactTest(TestCase):
         result = self.inspect()
         first, second = result["effect"]["lead"]["weeks"].values()
         self.assertEqual(first["fee_delta"], -18.8)
+        self.assertEqual(first["open_fee_delta"], 0)
         self.assertEqual(second["fee_delta"], 0)
         self.samples = self.samples[:2]
         row = next(iter(self.inspect()["original"]["single"]["weeks"].values()))
         self.assertEqual(row["fee_delta"], 10)
+        self.assertEqual(row["open_fee_delta"], 10)
         self.assertEqual(row["net"] + row["fee_delta"], 300)
 
     def test_refuse_inconsistent_fees(self):

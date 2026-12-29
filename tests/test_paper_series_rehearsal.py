@@ -112,6 +112,9 @@ class RehearsalTest(TestCase):
         self.assertFalse(fixed["ai"]["rule"]["comparable"])
         weekly = data["weekly"]["selected_ai"]["single"]
         self.assertEqual(weekly["weeks"]["2024-W35"]["periods"], 1)
+        self.assertAlmostEqual(weekly["at_entry"], -917.23, places=2)
+        self.assertIsNone(weekly["entry_reversal"])
+        self.assertIn("買い費用・AI費維持", rehearsal.render(data))
         free = weekly["by_context"]["free"]
         self.assertEqual(free["added_loss"], -717.32967)
         self.assertEqual(free["open_delta"], 729.2837)
