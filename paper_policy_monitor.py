@@ -68,7 +68,11 @@ def inspect(args, now):
     if any(state[k] != registration[k] for k in ("first", "last", "required", "recorded")):
         raise ValueError("点検中に記録が変わりました")
     stage = registration["status"]
-    data = dict(attention=state["status"] == "attention", health=state, weeks=weekly(state),
+    # 期限前でも終了済みの取得エラーは通知対象。起動待ちや処理中だけでは警告しない。
+    unresolved = [day for day, run in state["runs"].items()
+                  if run["state"] == "unconfirmed" and run["errors"]]
+    data = dict(attention=state["status"] == "attention" or bool(unresolved),
+                unresolved_errors=unresolved, health=state, weeks=weekly(state),
                 incidents=incidents(state))
     if stage == "ready":
         path = args.out/"scenario-score"/(state["last"]+".json")
@@ -92,6 +96,8 @@ def render(data):
              f'　{STAGES[data["stage"]]}　{flag}']
     if state["waiting"]:
         lines.append(f'確定待ち {state["waiting"]["day"]}　期限 {state["waiting"]["deadline"]}')
+    if data["unresolved_errors"]:
+        lines.append("取得エラー未復旧　" + "、".join(data["unresolved_errors"]))
     analysis = data.get("analysis")
     if analysis:
         lines.append(f'研究用の判断週別内訳　片道{analysis["fee_bps"]}bp　期間AI費は通算で控除')
