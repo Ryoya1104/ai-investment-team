@@ -212,6 +212,27 @@ def weekly_ai(selected, comparisons, replay):
     return result
 
 
+def selected_vs_value(switching, tests, totals, replay):
+    periods, trials = [], []
+    for item, test in zip(switching, tests, strict=True):
+        if test["policy"] == "switch":
+            periods.append(item["weeks"])
+            if replay:
+                trials.append(item["replay"])
+        else:
+            # 売買代金を選んだ期は対照そのもの。週境界だけ残し、切替方式の取引を混ぜない。
+            periods.append({name: Counter() for name in item["weeks"]})
+            if replay:
+                trials.append(dict(total=0, weeks={
+                    name: dict(attributed=0, remaining=0, effect=0,
+                               changed_orders=[], later_orders=[], changed_fills=[])
+                    for name in item["weeks"]}))
+    rows = weekly_contributions(periods, dict(totals, ai_difference=0), [0] * len(periods))
+    if replay:
+        rows["replay"] = combine(trials, totals, rows["weeks"])
+    return rows
+
+
 def weekly_report(data, studies, results, checks, now):
     groups = []
     skip = getattr(studies[0], "without_recovery", False)
@@ -243,6 +264,9 @@ def weekly_report(data, studies, results, checks, now):
     if "precommitted" in data:
         fixed = data["precommitted"]
         selected = [p[t["policy"]] for p, t in zip(groups[1:], fixed["tests"], strict=True)]
+        totals = fixed["robustness"]["value"]["rates"][str(data["costs"]["fee_bps"])]
+        weekly["selected_vs_value"] = selected_vs_value(switching[1:], fixed["tests"], totals,
+                                                        studies[0].replay_weeks)
         weekly["selected_ai"] = weekly_ai(selected, fixed["ai"], studies[0].replay_weeks)
     if skip:
         weekly["without_recovery"] = None if data["attention"] else {
