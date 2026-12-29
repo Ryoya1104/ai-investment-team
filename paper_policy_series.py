@@ -167,12 +167,37 @@ def weekly_contributions(periods, totals, charges):
                 without_best=round(totals["total"] - best, 5) if usable else None)
 
 
+def merge_contexts(rows, items):
+    # 控除済みの売買費用は再度引かない。共通注文は理由別の件数に含めない。
+    weeks = {name: {} for name in rows["weeks"]}
+    totals = {}
+    for item in items:
+        for name, row in item["weeks"].items():
+            groups = row["by_context"]
+            if sum(g["count"] for g in groups.values()) != row["lead_only"] + row["control_only"]:
+                raise ValueError("片側注文の件数が一致しません")
+            for reason, group in groups.items():
+                weeks[name].setdefault(reason, Counter()).update(group)
+                totals.setdefault(reason, Counter()).update(group)
+    for name, groups in weeks.items():
+        row = rows["weeks"][name]
+        for key in ("added_profit", "added_loss", "missed_profit", "avoided_loss", "open_delta", "net"):
+            same(sum(g[key] for g in groups.values()), row[key])
+        row["by_context"] = rounded(groups)
+    rows["by_context"] = rounded(totals)
+
+
+def rounded(groups):
+    return {name: {k: round(v, 5) for k, v in counts.items()} for name, counts in groups.items()}
+
+
 def weekly_ai(selected, comparisons, replay):
     result = {}
     for arm, totals in comparisons.items():
         items = [p["filtered"][arm] for p in selected]
         rows = weekly_contributions([item["weeks"] for item in items], totals,
                                     [item["extra_ai_yen"] for item in items])
+        merge_contexts(rows, items)
         if replay:
             rows["replay"] = combine([p["replay"][arm] for p in selected], totals, rows["weeks"])
         result[arm] = rows
