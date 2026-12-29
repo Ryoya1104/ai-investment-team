@@ -37,3 +37,21 @@ class SelectedAITest(TestCase):
         self.assertTrue(single["comparable"])
         self.assertIsNone(single["minimum_remaining"])
         self.assertEqual(single["without_each"], [])
+
+    def test_contexts_merge_across_period_boundary_and_check_both_sides(self):
+        from paper_policy_ai import summarize
+        from paper_policy_series import merge_contexts
+
+        first = summarize([("lead_only", "closed", -5, "other_order")])
+        second = summarize([("control_only", "closed", 6, "other_order"),
+                            ("lead_only", "open", 3, "free")])
+        items = [{"weeks": {"week": r}} for r in (first, second)]
+        rows = {"weeks": {"week": dict(net=-8, added_loss=-5, missed_profit=-6,
+                                       added_profit=0, avoided_loss=0, open_delta=3)}}
+        merge_contexts(rows, items)
+        self.assertEqual(rows["by_context"], rows["weeks"]["week"]["by_context"])
+        self.assertEqual(rows["by_context"]["other_order"]["count"], 2)
+        self.assertEqual(rows["by_context"]["other_order"]["net"], -11)
+        first["lead_only"] = 0
+        with self.assertRaises(ValueError):
+            merge_contexts(rows, items)

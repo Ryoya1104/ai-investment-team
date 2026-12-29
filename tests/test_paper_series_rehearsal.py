@@ -112,6 +112,11 @@ class RehearsalTest(TestCase):
         self.assertFalse(fixed["ai"]["rule"]["comparable"])
         weekly = data["weekly"]["selected_ai"]["single"]
         self.assertEqual(weekly["weeks"]["2024-W35"]["periods"], 1)
+        free = weekly["by_context"]["free"]
+        self.assertEqual(free["added_loss"], -717.32967)
+        self.assertEqual(free["open_delta"], 729.2837)
+        self.assertEqual(free["net"], 11.95403)
+        self.assertIn("相手側の状況", rehearsal.render(data))
         self.assertEqual(weekly["weeks"]["2024-W39"]["periods"], 2)
         self.assertEqual(fixed["ai"]["single"]["ai_difference"], 140)
         self.assertEqual(fixed["ai"]["single"]["total"], -128.04597)

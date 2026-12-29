@@ -90,3 +90,17 @@ class WeeklyAITest(TestCase):
         bad["net"] += 1
         with self.assertRaises(ValueError):
             ai.analyze(source)
+
+    def test_offsetting_orders_and_pending_do_not_disappear_from_context(self):
+        row = ai.summarize([("lead_only", "closed", -30, "other_order"),
+                            ("control_only", "closed", -30, "other_order"),
+                            ("common", "unfilled", None, None),
+                            ("lead_only", "pending", None, "free")])
+        group = row["by_context"]["other_order"]
+        self.assertEqual(group["net"], 0)
+        self.assertEqual(group["added_loss"], -30)
+        self.assertEqual(group["avoided_loss"], 30)
+        self.assertEqual(group["lead_only"], 1)
+        self.assertEqual(group["control_only"], 1)
+        self.assertEqual(row["by_context"]["free"]["pending"], 1)
+        self.assertNotIn(None, row["by_context"])

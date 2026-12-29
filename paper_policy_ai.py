@@ -37,7 +37,11 @@ def summarize(events):
         if side == "common":
             continue
         sign = 1 if side == "lead_only" else -1
-        group = groups.setdefault(reason, dict(count=0, net=0))
+        group = groups.setdefault(reason, dict.fromkeys((*totals, "count", "net", "lead_only", "control_only",
+                                                         "pending", "unfilled", "gap_cancelled"), 0))
+        group[side] += 1
+        if state in ("pending", "unfilled", "gap_cancelled"):
+            group[state] += 1
         group["count"] += 1
         if value is None:
             continue
@@ -48,9 +52,12 @@ def summarize(events):
                 key = "added_loss" if value < 0 else "added_profit"
             else:
                 key = "avoided_loss" if value < 0 else "missed_profit"
-            totals[key] += delta
         elif state == "open":
-            totals["open_delta"] += delta
+            key = "open_delta"
+        else:
+            continue
+        totals[key] += delta
+        group[key] = round(group[key] + delta, 5)
     net = round(sum(totals.values()), 5)
     same(sum(g["net"] for g in groups.values()), net)
     return dict(counts, **{k:round(v, 5) for k,v in totals.items()}, net=net, by_context=groups)

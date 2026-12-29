@@ -8,12 +8,21 @@ def yen(value):
     return f"{value:+,.2f}円"
 
 
+def context_lines(groups):
+    labels = dict(missing_answers="回答不足", holding="先行保有", other_order="別会社を注文",
+                  funding="資金・損失枠", free="上記の制約なし")
+    return [f'  相手側の状況　{label}　3役のみ{row["lead_only"]}件・対照のみ{row["control_only"]}件'
+            f'　差 {yen(row["net"])}　追加損失 {yen(row["added_loss"])}　見送り利益 {yen(row["missed_profit"])}'
+            for key, label in labels.items() if (row := groups.get(key))]
+
+
 def comparison_lines(name, totals, weekly=None, *, first_period=1):
     counts = f'正{totals["positive"]}・負{totals["negative"]}・同額{totals["tied"]}期間'
     lines = [f'{name}　合計差 {yen(totals["total"])}（AI費差 {yen(totals["ai_difference"])} 控除済み）　{counts}']
     if weekly:
         lines.append(f'  売買費用控除前の差 {yen(weekly["gross"])}　売買費用差 {yen(weekly["fee_delta"])}'
                      '（正は費用増）')
+        lines.extend(context_lines(weekly.get("by_context", {})))
         week, row = min(weekly["weeks"].items(), key=lambda item: item[1]["net"])
         if row["net"] < 0:
             lines.append(f'  差額が最も小さい判断週 {week}　{yen(row["net"])}'
