@@ -137,7 +137,32 @@ def no_promotion(samples, before, after, removed, expected, limited):
     return results
 
 
-def _weekly(samples, retained, removed, rate, expected, no_replacement, replay_weeks, recovered=None):
+def agreement_trial(samples, after, policy, price):
+    """分析と統括の両方が候補にした会社だけを元の順で再審査する。"""
+    original = after["accounts"][policy]["lead"]
+    if cost.adjust(original, 0, price["ai_yen"]) != price:
+        raise ValueError("一致条件を加える前の採点が異なります")
+    passed = ai.reviews(samples, after["days"], policy)
+    trace = []
+    for sample, day in zip(samples, after["days"], strict=True):
+        date_key, _, _, firms, _, _ = sample
+        labels = [label for label in day[policy]
+                  if {"single", "lead"} <= passed[date_key, firms[label]["code"]]]
+        trace.append(dict(day, **{policy: labels}))
+    trial = simulate(samples, trace, policy, "lead", trace[0]["day"], trace[-1]["day"])
+    marked = cost.adjust(trial, 0, price["ai_yen"])
+    gap = ai.pair(trial, original, after["missing_answers"])
+    include_fees(gap["weeks"], trial, original)
+    same(marked["net_yen"] - price["net_yen"], gap["total"]["net"])
+    return dict(net_yen=marked["net_yen"], drawdown_pct=marked["drawdown_pct"],
+                selected_yen=price["net_yen"], selected_drawdown_pct=price["drawdown_pct"],
+                status=gap["status"], weeks=gap["weeks"], trades=trial["trades"],
+                active=trial["active"], pending=trial["pending"], unfilled=trial["unfilled"],
+                changed_orders=changed(original, trial, "signal"), changed_fills=changed(original, trial, "fill"))
+
+
+def _weekly(samples, retained, removed, rate, expected, no_replacement, replay_weeks, recovered=None,
+            agreement=False):
     with assumptions(fee_bps=rate):
         before = replay.compare(samples)
         after = replay.compare(retained)
@@ -155,6 +180,9 @@ def _weekly(samples, retained, removed, rate, expected, no_replacement, replay_w
                                           expected[name]["secondary"][policy], limited, accepted)
             if replay_weeks:
                 result["replay"] = reversion.analyze(samples, policy, before, after, expected, result)
+            if agreement:
+                price = expected["filtered"]["accounts"][policy]["lead"]
+                result["agreement"] = agreement_trial(retained, after, policy, price)
             policies[policy] = result
         switch = ai.pair(after["accounts"]["switch"]["lead"], after["accounts"]["value"]["lead"],
                          before["missing_answers"])
@@ -179,7 +207,8 @@ def _weekly(samples, retained, removed, rate, expected, no_replacement, replay_w
         return policies
 
 
-def analyze(report, samples, days, expected, *, no_replacement=False, replay_weeks=False, recovered=None):
+def analyze(report, samples, days, expected, *, no_replacement=False, replay_weeks=False, recovered=None,
+            agreement=False):
     if digest(report) != expected["source"]:
         raise ValueError("元の採点結果が異なります")
     retained, excluded, labels = calendar.selection(report, samples, days)
@@ -190,7 +219,7 @@ def analyze(report, samples, days, expected, *, no_replacement=False, replay_wee
     rate = max(map(int, expected["rates"]))
     with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
         return pool.submit(_weekly, samples, retained, removed, rate,
-                           expected["rates"][str(rate)], no_replacement, replay_weeks, recovered).result()
+                           expected["rates"][str(rate)], no_replacement, replay_weeks, recovered, agreement).result()
 
 
 def review(args, now):
@@ -208,7 +237,8 @@ def details(args, now, saved, *, recovered=None):
     days = calendar.schedule_days(check, report, samples)
     expected = saved["report"]
     policies = analyze(report, samples, days, expected, no_replacement=getattr(args, "no_replacement", False),
-                       replay_weeks=getattr(args, "replay_weeks", False), recovered=recovered)
+                       replay_weeks=getattr(args, "replay_weeks", False), recovered=recovered,
+                       agreement=getattr(args, "agreement", False))
     return dict(stage="post_scenario", source=digest(saved), model_calls=0,
                 fee_bps=max(map(int, expected["rates"])), incomplete_coverage=expected["incomplete_coverage"],
                 policies=policies)

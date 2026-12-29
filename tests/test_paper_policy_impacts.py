@@ -223,3 +223,31 @@ class ImpactTest(TestCase):
         first = next(iter(self.inspect()["original"]["rule"]["weeks"].values()))
         self.assertEqual(set(first["by_review"]), {"missing_answers"})
         self.assertEqual(first["by_review"]["missing_answers"]["control_only"], 1)
+
+    def test_agreement_replays_next_candidate_and_keeps_the_period_charge(self):
+        self.second_company()
+        self.samples[0][4]["S02"]["分析"]["評価"] = "候補"
+        saved = deepcopy(self.samples)
+        after = replay.compare(self.samples)
+        price = impacts.cost.adjust(after["accounts"]["value"]["lead"], 0, 100)
+        trial = impacts.agreement_trial(self.samples, after, "value", price)
+        self.assertEqual(self.samples, saved)
+        self.assertEqual(trial["changed_fills"], [self.days[1]])
+        self.assertEqual(trial["status"], "compared")
+        self.assertEqual(trial["net_yen"], -1309.4)
+        first = next(iter(trial["weeks"].values()))
+        self.assertEqual(first["added_loss"], -1209.4)
+        self.assertEqual(first["avoided_loss"], 1209.4)
+        with self.assertRaises(ValueError):
+            impacts.agreement_trial(self.samples, after, "value", dict(price, net_yen=0))
+
+    def test_agreement_is_not_an_override_of_lead_veto(self):
+        for sample in self.samples:
+            sample[4]["S01"]["分析"]["評価"] = "候補"
+            sample[4]["S01"]["統括"]["評価"] = "見送り"
+        after = replay.compare(self.samples)
+        price = impacts.cost.adjust(after["accounts"]["value"]["lead"], 0, 100)
+        trial = impacts.agreement_trial(self.samples, after, "value", price)
+        self.assertEqual(trial["net_yen"], -100)
+        self.assertEqual(trial["status"], "no_fills")
+        self.assertFalse(trial["changed_orders"])
