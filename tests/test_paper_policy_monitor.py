@@ -88,3 +88,46 @@ class MonitorTest(TestCase):
         self.assertIn("起動なし", lines[2])
         state["runs"]["2026-01-02"].update(errors=1, state="unconfirmed")
         self.assertEqual(monitor.incidents(state)["2026-W01"]["2026-01-02"]["state"], "waiting")
+
+    def test_unresolved_fetch_error_exits_one_before_deadline_and_clears_on_retry(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import Mock
+        import light_schedule
+
+        day = self.days[1]
+        early, retry = book.moment(day, 20, 30), book.moment(day, 21)
+        args = self.args
+        cli = [arg for k in ("root", "home", "out", "start", "sha", "receipt")
+               for arg in ("--"+k, str(getattr(args, k)))]
+
+        def launch(factory, at):
+            return light_schedule.job(args.root, factory=factory, clock=lambda: at,
+                                      first=at.date(), min_stocks=3)["status"]
+
+        def check(at, expected):
+            with patch.object(monitor, "datetime") as clock, redirect_stdout(io.StringIO()) as buf:
+                clock.now.return_value = at
+                self.assertEqual(monitor.main(cli), expected)
+            self.assertNotIn("円", buf.getvalue())
+            return buf.getvalue()
+
+        self.assertEqual(launch(Mock(side_effect=OSError), early), "error")
+        self.assertIn("取得エラー未復旧", check(early, 1))
+        self.assertEqual(monitor.inspect(args, early)["unresolved_errors"], [day])
+        self.api.now = retry
+        self.assertEqual(launch(lambda: self.api, retry), "ok")
+        text = check(retry, 0)
+        self.assertNotIn("取得エラー未復旧", text)
+        self.assertIn("夜間復旧", text)
+        self.assertIn("取得エラー1回", text)
+        self.assertIn("確定待ち", text)
+
+    def test_running_fetch_without_error_does_not_raise_early_alert(self):
+        at = book.moment(self.days[1], 20, 30)
+        logs = [dict(started=at, state="unfinished")]
+        with patch("light_health.records", return_value=([], logs)):
+            data = monitor.inspect(self.args, at)
+        self.assertFalse(data["attention"])
+        self.assertEqual(data["unresolved_errors"], [])
+        self.assertIn("未完了1回", monitor.render(data))
