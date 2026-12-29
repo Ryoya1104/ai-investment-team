@@ -271,6 +271,23 @@ def no_replacement(selected, fixed):
                 marked_weeks={week: round(value, 5) for week, value in sorted(weeks.items())})
 
 
+def agreement_report(selected, fixed):
+    periods, weeks, entries = [], [], []
+    for number, (group, choice) in enumerate(zip(selected, fixed["tests"], strict=True), 2):
+        row = group["agreement"]
+        same(row["selected_yen"], choice["net_yen"])
+        same(row["selected_drawdown_pct"], choice["drawdown_pct"])
+        periods.append(dict(period=number, policy=choice["policy"],
+                            **{k: v for k, v in row.items() if k != "weeks"}))
+        weeks.append(row["weeks"])
+        entries.append(dict(left=row["net_yen"], right=row["selected_yen"], ai=0, status=row["status"]))
+    totals = statistics(entries, True)
+    net = round(sum(row["net_yen"] for row in periods), 5)
+    same(net - fixed["net_yen"], totals["total"])
+    return dict(periods=periods, selected_yen=fixed["net_yen"], net_yen=net, comparison=totals,
+                **weekly_contributions(weeks, totals, [0] * len(weeks)))
+
+
 def weekly_report(data, studies, results, checks, now):
     groups = []
     skip = getattr(studies[0], "without_recovery", False)
@@ -302,6 +319,8 @@ def weekly_report(data, studies, results, checks, now):
     if "precommitted" in data:
         fixed = data["precommitted"]
         selected = [p[t["policy"]] for p, t in zip(groups[1:], fixed["tests"], strict=True)]
+        if getattr(studies[0], "agreement", False):
+            weekly["agreement"] = agreement_report(selected, fixed)
         if getattr(studies[0], "no_replacement", False):
             weekly["no_replacement"] = no_replacement(selected, fixed)
         totals = fixed["robustness"]["value"]["rates"][str(data["costs"]["fee_bps"])]
@@ -316,9 +335,9 @@ def weekly_report(data, studies, results, checks, now):
 
 
 def review(args, now):
-    alternative = getattr(args, "no_replacement", False)
+    alternative = getattr(args, "no_replacement", False) or getattr(args, "agreement", False)
     if alternative and not getattr(args, "seal", None):
-        raise ValueError("次点見送りの連続検算には各評価期の事前固定が必要です")
+        raise ValueError("評価期の仮説検算には各評価期の事前固定が必要です")
     studies, plans = [], []
     # いずれかが途中なら、先の期間の結果も再生しない。
     for folder, sha, receipt in args.study:
@@ -369,6 +388,7 @@ def main(argv=None):
     parser.add_argument("--study", action="append", nargs=3, metavar=("OUT", "SHA", "RECEIPT"), required=True)
     parser.add_argument("--weeks", action="store_true", help="判断週の集計と最大寄与週の除外")
     parser.add_argument("--replay-weeks", action="store_true", help="境界を含む1週ずつ対照へ戻す（週別集計も表示）")
+    parser.add_argument("--agreement", action="store_true", help="分析と統括がともに候補とした会社だけで事後再生（--seal 必須）")
     parser.add_argument("--no-replacement", action="store_true", help="評価期の決算見送りで次点を繰り上げない事後検算（--seal 必須）")
     parser.add_argument("--without-recovery", action="store_true", help="復旧日の新規判断を全て見送る事後検算")
     parser.add_argument("--seal", action="append", help="第2期以降の方式固定の指紋を評価期ごとに指定")

@@ -123,6 +123,22 @@ def recovery_lines(trials):
     return lines
 
 
+def agreement_lines(trial):
+    totals = trial["comparison"]
+    lines = ["事後仮説　分析と統括の両方が候補とした会社だけに限定（期間AI費は維持）",
+             f'  評価期合計 {yen(trial["selected_yen"])} → {yen(trial["net_yen"])}　差 {yen(totals["total"])}',
+             f'  売買費用控除前の差 {yen(trial["gross"])}　売買費用差 {yen(trial["fee_delta"])}（正は費用増）']
+    for row in trial["periods"]:
+        lines.append(f'  第{row["period"]}期　最大下落率 {row["selected_drawdown_pct"]:.3f}% → '
+                     f'{row["drawdown_pct"]:.3f}%　注文変更{len(row["changed_orders"])}日'
+                     f'　約定変更{len(row["changed_fills"])}日　決済{row["trades"]}件　期末保有{int(row["active"])}件')
+    if not totals["comparable"]:
+        lines.append("  無約定または同一約定を含むため優劣は保留")
+    elif trial["without_best"] is not None:
+        lines.append(f'  最大寄与の1週分を単純控除 {yen(trial["without_best"])}')
+    return lines
+
+
 def no_replacement_lines(trial):
     lines = ["事後検算　評価期の決算見送りで次点も見送る場合（3役・指定費用）",
              f'  合計 {yen(trial["selected_yen"])} → {yen(trial["net_yen"])}　差 {yen(trial["delta"])}',
@@ -177,6 +193,8 @@ def render(data):
         lines.append("評価期の事前選択を維持した売買費用別の差（期間AI費込み、事後検算）")
         lines.extend(fee_lines([(f"3役−{name}", fixed["ai_sensitivity"][arm])
                                 for arm, name in (("single", "分析単独"), ("rule", "AIなし"))]))
+    if "agreement" in weekly:
+        lines.extend(agreement_lines(weekly["agreement"]))
     if "no_replacement" in weekly:
         lines.extend(no_replacement_lines(weekly["no_replacement"]))
     if "walk_forward" in data:
