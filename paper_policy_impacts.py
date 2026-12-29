@@ -126,6 +126,7 @@ def no_promotion(samples, before, after, removed, expected, limited):
             same(adjusted["net_yen"] - total["old_net"], skip["delta"])
             same(total["new_net"] - adjusted["net_yen"], promotion["delta"])
             rows[arm] = dict(net_yen=adjusted["net_yen"], drawdown_pct=adjusted["drawdown_pct"],
+                             fee_delta=round(wallet["fees"] - filtered["fees"], 5),
                              skip_minus_original=skip, filtered_minus_skip=promotion,
                              comparable=not limited and promotion["status"] == "compared",
                              changed_orders=changed(wallet, filtered, "signal"),
