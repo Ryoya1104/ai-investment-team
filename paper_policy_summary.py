@@ -105,6 +105,20 @@ def recovery_lines(trials):
     return lines
 
 
+def no_replacement_lines(trial):
+    lines = ["事後検算　評価期の決算見送りで次点も見送る場合（3役・指定費用）",
+             f'  合計 {yen(trial["selected_yen"])} → {yen(trial["net_yen"])}　差 {yen(trial["delta"])}',
+             f'  売買費用控除前の差 {yen(trial["gross_delta"])}　売買費用差 {yen(trial["fee_delta"])}（正は費用増）']
+    for row in trial["periods"]:
+        note = {"no_fills": "　無約定あり", "identical_fills": "　同一約定"}.get(row["status"], "")
+        lines.append(f'  第{row["period"]}期　差 {yen(row["delta"])}　最大下落率 {row["selected_drawdown_pct"]:.3f}%'
+                     f' → {row["drawdown_pct"]:.3f}%　注文変更{len(row["changed_orders"])}日'
+                     f'　約定変更{len(row["changed_fills"])}日{note}')
+    if not trial["comparable"]:
+        lines.append("  約定の比較ができない期を含むため優劣は保留")
+    return lines
+
+
 def render(data):
     costs = data["costs"]
     periods = data["periods"]
@@ -142,6 +156,8 @@ def render(data):
         for arm, other in (("single", "分析単独"), ("rule", "AIなし")):
             lines.extend(comparison_lines(f"評価期の同一方式・3役−{other}", data["precommitted"]["ai"][arm],
                                           weekly["selected_ai"][arm], first_period=2))
+    if "no_replacement" in weekly:
+        lines.extend(no_replacement_lines(weekly["no_replacement"]))
     if "walk_forward" in data:
         lines.extend(transfer.lines(data["walk_forward"]))
     lines.extend(sensitivity_lines(data["sensitivity"]))

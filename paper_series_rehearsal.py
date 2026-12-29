@@ -119,7 +119,7 @@ def run(*, late=False, precommit=False, chain=False):
         days = list(api.dates)[149:]
         args = SimpleNamespace(home=base/"paper", root=base/"light", start=days[0], study=[],
                                fee_bps=10, single_yen=30, lead_yen=100, replay_weeks=True, runs=True,
-                               without_recovery=True, walk_forward=True)
+                               without_recovery=True, walk_forward=True, no_replacement=chain)
         runner = Mock(side_effect=respond)
         login = Mock(return_value=("fixture", runner))
 

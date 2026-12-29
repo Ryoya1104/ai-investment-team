@@ -233,6 +233,33 @@ def selected_vs_value(switching, tests, totals, replay):
     return rows
 
 
+def no_replacement(selected, fixed):
+    """評価期の選択は固定し、決算で次点も見送る場合の差を時価評価週で検算する。"""
+    periods, weeks = [], Counter()
+    for number, (group, test) in enumerate(zip(selected, fixed["tests"], strict=True), 2):
+        trial = group["no_replacement"]["accounts"]["lead"]
+        # 単期では繰り上げあり−なし。ここでは変更案−事前選択で統一する。
+        gap = trial["filtered_minus_skip"]
+        delta = round(trial["net_yen"] - test["net_yen"], 5)
+        same(delta, -gap["delta"])
+        same(delta, -sum(gap["weeks"].values()))
+        weeks.subtract(gap["weeks"])
+        periods.append(dict(period=number, policy=test["policy"], selected_yen=test["net_yen"],
+                            selected_drawdown_pct=test["drawdown_pct"], delta=delta, status=gap["status"],
+                            **{key: trial[key] for key in ("net_yen", "fee_delta", "drawdown_pct", "changed_orders",
+                                                          "changed_fills", "active", "pending")}))
+    net = round(sum(row["net_yen"] for row in periods), 5)
+    delta = round(net - fixed["net_yen"], 5)
+    same(delta, sum(weeks.values()))
+    same(delta, sum(row["delta"] for row in periods))
+    fees = round(sum(row["fee_delta"] for row in periods), 5)
+    return dict(periods=periods, net_yen=net, delta=delta, selected_yen=fixed["net_yen"],
+                fee_delta=fees, gross_delta=round(delta + fees, 5),
+                worst_period_drawdown_pct=max(row["drawdown_pct"] for row in periods),
+                comparable=all(row["status"] == "compared" for row in periods),
+                marked_weeks={week: round(value, 5) for week, value in sorted(weeks.items())})
+
+
 def weekly_report(data, studies, results, checks, now):
     groups = []
     skip = getattr(studies[0], "without_recovery", False)
@@ -264,6 +291,8 @@ def weekly_report(data, studies, results, checks, now):
     if "precommitted" in data:
         fixed = data["precommitted"]
         selected = [p[t["policy"]] for p, t in zip(groups[1:], fixed["tests"], strict=True)]
+        if getattr(studies[0], "no_replacement", False):
+            weekly["no_replacement"] = no_replacement(selected, fixed)
         totals = fixed["robustness"]["value"]["rates"][str(data["costs"]["fee_bps"])]
         weekly["selected_vs_value"] = selected_vs_value(switching[1:], fixed["tests"], totals,
                                                         studies[0].replay_weeks)
@@ -276,6 +305,9 @@ def weekly_report(data, studies, results, checks, now):
 
 
 def review(args, now):
+    alternative = getattr(args, "no_replacement", False)
+    if alternative and not getattr(args, "seal", None):
+        raise ValueError("次点見送りの連続検算には各評価期の事前固定が必要です")
     studies, plans = [], []
     # いずれかが途中なら、先の期間の結果も再生しない。
     for folder, sha, receipt in args.study:
@@ -307,7 +339,7 @@ def review(args, now):
     if getattr(args, "walk_forward", False):
         held = data["attention"] or len(results[0]["report"]["rates"]) != 2
         data["walk_forward"] = None if held else transfer.walk(results)
-    if getattr(args, "weeks", False) or studies[0].replay_weeks or getattr(args, "without_recovery", False):
+    if alternative or getattr(args, "weeks", False) or studies[0].replay_weeks or getattr(args, "without_recovery", False):
         data["weekly"] = weekly_report(data, studies, results, checks, now)
     if checks != [health.inspect(item, now) for item in studies]:
         raise ValueError("照合中に夜間記録が変わりました")
@@ -324,6 +356,7 @@ def main(argv=None):
     parser.add_argument("--study", action="append", nargs=3, metavar=("OUT", "SHA", "RECEIPT"), required=True)
     parser.add_argument("--weeks", action="store_true", help="判断週の集計と最大寄与週の除外")
     parser.add_argument("--replay-weeks", action="store_true", help="境界を含む1週ずつ対照へ戻す（週別集計も表示）")
+    parser.add_argument("--no-replacement", action="store_true", help="評価期の決算見送りで次点を繰り上げない事後検算（--seal 必須）")
     parser.add_argument("--without-recovery", action="store_true", help="復旧日の新規判断を全て見送る事後検算")
     parser.add_argument("--seal", action="append", help="第2期以降の方式固定の指紋を評価期ごとに指定")
     parser.add_argument("--walk-forward", action="store_true", help="直前期の差だけで次期方式を選ぶ事後検算")

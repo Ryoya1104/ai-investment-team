@@ -5,6 +5,7 @@ from unittest import TestCase
 import paper_policy_impacts as impacts
 import paper_policy_replay as replay
 import paper_policy_scenarios as scenarios
+import paper_policy_series as series
 from swing.synthetic import business_dates
 
 
@@ -97,6 +98,22 @@ class ImpactTest(TestCase):
         self.assertEqual(row["filtered_minus_skip"]["status"], "no_fills")
         self.assertFalse(row["comparable"])
         self.assertEqual(result["secondary"]["single"]["net_gap_yen"], -70)
+
+    def test_selected_no_replacement_keeps_ai_fee_and_reconciles_marked_weeks(self):
+        self.second_company()
+        selected = [dict(no_replacement=self.alternative())]
+        test = dict(net_yen=-1318.8, drawdown_pct=0.44, policy="value")
+        fixed = dict(tests=[test], net_yen=test["net_yen"])
+        trial = series.no_replacement(selected, fixed)
+        self.assertEqual(trial["net_yen"], -100)
+        self.assertEqual(trial["gross_delta"], 1200)
+        self.assertEqual(trial["fee_delta"], -18.8)
+        self.assertEqual(trial["delta"], 1218.8)
+        self.assertEqual(sum(trial["marked_weeks"].values()), 1218.8)
+        self.assertFalse(trial["comparable"])
+        test["net_yen"] += 1
+        with self.assertRaises(ValueError):
+            series.no_replacement(selected, fixed)
 
     def test_first_ineligible_candidate_does_not_veto_next_one(self):
         self.second_company()
