@@ -87,10 +87,10 @@ def effect(before, after, removed, expected):
     return dict(delta=delta, comparable=expected["comparable"], weeks=weeks)
 
 
-def additional(group, missing, costs, limited):
+def additional(group, missing, costs, limited, accepted):
     comparisons = {}
     for arm in ("single", "rule"):
-        data = ai.pair(group["lead"], group[arm], missing)
+        data = ai.pair(group["lead"], group[arm], missing, accepted=accepted, arm=arm)
         include_fees(data["weeks"], group["lead"], group[arm])
         check = costs[arm]
         trading = data["total"]["net"]
@@ -148,9 +148,11 @@ def _weekly(samples, retained, removed, rate, expected, no_replacement, replay_w
             by_arm = {arm: effect(wallet, changed[arm], removed, expected["effect"][policy][arm])
                       for arm, wallet in group.items()}
             result = dict(effect=by_arm)
-            for name, accounts in (("original", group), ("filtered", changed)):
+            for name, accounts, inputs, trace in (("original", group, samples, before["days"]),
+                                                   ("filtered", changed, retained, after["days"])):
+                accepted = ai.reviews(inputs, trace, policy)
                 result[name] = additional(accounts, before["missing_answers"],
-                                          expected[name]["secondary"][policy], limited)
+                                          expected[name]["secondary"][policy], limited, accepted)
             if replay_weeks:
                 result["replay"] = reversion.analyze(samples, policy, before, after, expected, result)
             policies[policy] = result

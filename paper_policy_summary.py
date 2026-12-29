@@ -16,6 +16,15 @@ def context_lines(groups):
             for key, label in labels.items() if (row := groups.get(key))]
 
 
+def review_lines(groups):
+    labels = dict(different="片側だけ候補", both_holding="両側候補・先行保有",
+                  both_other_order="両側候補・別会社を注文", both_funding="両側候補・資金等",
+                  missing_answers="回答不足")
+    return [f'  採否別（状況別と重複）　{label}　{row["count"]}件　差 {yen(row["net"])}'
+            f'　追加損失 {yen(row["added_loss"])}　見送り利益 {yen(row["missed_profit"])}'
+            for key, label in labels.items() if (row := groups.get(key))]
+
+
 def comparison_lines(name, totals, weekly=None, *, first_period=1):
     counts = f'正{totals["positive"]}・負{totals["negative"]}・同額{totals["tied"]}期間'
     lines = [f'{name}　合計差 {yen(totals["total"])}（AI費差 {yen(totals["ai_difference"])} 控除済み）　{counts}']
@@ -27,6 +36,7 @@ def comparison_lines(name, totals, weekly=None, *, first_period=1):
             lines.append(f'  未決済の値動きの差 {yen(weekly["open_price_delta"])}'
                          f'　各期末を買値で評価した差 {yen(weekly["at_entry"])}（買い費用・AI費維持）{note}')
         lines.extend(context_lines(weekly.get("by_context", {})))
+        lines.extend(review_lines(weekly.get("by_review", {})))
         week, row = min(weekly["weeks"].items(), key=lambda item: item[1]["net"])
         if row["net"] < 0:
             lines.append(f'  差額が最も小さい判断週 {week}　{yen(row["net"])}'

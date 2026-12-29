@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import paper_book as book
+import paper_trio as trio
 from paper_policy_attribution import outcomes, verified
 import paper_policy_replay as replay
 from paper_weekly import same
@@ -63,12 +64,33 @@ def summarize(events):
     return dict(counts, **{k:round(v, 5) for k,v in totals.items()}, net=net, by_context=groups)
 
 
-def pair(lead, control, missing):
+def reviews(samples, trace, policy):
+    """資金・保有枠を確認する前の候補判定を日付と会社で引く。"""
+    accepted = {}
+    for sample, day in zip(samples, trace, strict=True):
+        d, _, _, firms, answers, expired = sample
+        if d != day["day"] or (expired and day[policy]):
+            raise ValueError("候補の判断日が一致しません")
+        for label in day[policy]:
+            key = d, firms[label]["code"]
+            if key in accepted:
+                raise ValueError("同じ会社の候補が重複しています")
+            accepted[key] = {arm for arm in trio.ARMS if (answers is not None or arm == "rule")
+                             and trio.pick(answers, [label], arm) == label}
+    return accepted
+
+
+def pair(lead, control, missing, *, accepted=None, arm=None):
     left, right = outcomes(lead), outcomes(control)
     daily = [{r["day"]: r for r in a["days"]} for a in (lead, control)]
     orders = {(o["signal"], o["code"]): o for a in (lead, control) for o in a["orders"]}
     weeks = {k: [] for k in lead["weeks"]}
+    decisions = {k: [] for k in weeks}
     for key, order in orders.items():
+        if accepted is not None:
+            passed = accepted[key]
+            if (key in left and "lead" not in passed) or (key in right and arm not in passed):
+                raise ValueError("採否と仮注文が一致しません")
         if any(key[0] not in dates for dates in daily):
             raise ValueError("約定の判断日が期間外です")
         year, number, _ = date.fromisoformat(key[0]).isocalendar()
@@ -82,9 +104,25 @@ def pair(lead, control, missing):
             other = daily[1 if chosen else 0][key[0]]
             event = ("lead_only" if chosen else "control_only", result["status"],
                      result["net"], context(order, other, missing))
-        weeks[f"{year}-W{number:02d}"].append(event)
+        week = f"{year}-W{number:02d}"
+        weeks[week].append(event)
+        if accepted is not None and event[0] != "common":
+            if key[0] in missing:
+                reason = "missing_answers"
+            elif "lead" in passed and arm in passed:
+                if event[3] == "free":
+                    raise ValueError("両側が通過した候補の注文差を説明できません")
+                reason = "both_" + event[3]
+            else:
+                reason = "different"
+            decisions[week].append((*event[:3], reason))
     totals = summarize([e for events in weeks.values() for e in events])
     weekly = {w: summarize(events) for w, events in weeks.items()}
+    if accepted is not None:
+        for week, row in weekly.items():
+            review = summarize(decisions[week])
+            same(review["net"], row["net"])
+            row["by_review"] = review["by_context"]
     diff = contrast(lead, control)
     same(sum(row["net"] for row in weekly.values()), totals["net"])
     same(totals["net"], diff["delta"])
