@@ -107,6 +107,13 @@ class RehearsalTest(TestCase):
         self.assertEqual(value["rates"]["10"]["reversed_without"], [2])
         self.assertIsNone(fixed["robustness"]["switch"]["minimum_remaining"])
         self.assertIn("第2期の除外で符号反転", rehearsal.render(data))
+        selected = data["weekly"]["selected_vs_value"]
+        self.assertNotIn("2024-W34", selected["weeks"])
+        self.assertEqual(selected["weeks"]["2024-W35"]["periods"], 1)
+        self.assertEqual(selected["weeks"]["2024-W39"]["periods"], 2)
+        self.assertEqual(selected["without_best"], -54.32799)
+        self.assertEqual(selected["replay"]["reversed"], ["2024-W36"])
+        self.assertIn("符号反転 2024-W36　再生後 -54.33円", rehearsal.render(data))
         self.assertEqual(fixed["worst_period_drawdown_pct"], 0.483)
         self.assertEqual(fixed["ai"]["rule"]["total"], -200)
         self.assertFalse(fixed["ai"]["rule"]["comparable"])

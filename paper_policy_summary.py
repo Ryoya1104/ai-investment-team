@@ -38,6 +38,8 @@ def comparison_lines(name, totals, weekly=None, *, first_period=1):
         for number, status in enumerate(totals["statuses"], first_period):
             if status == "no_fills":
                 reasons.append(f"第{number}期に無約定あり")
+            elif status == "same_policy":
+                reasons.append(f"第{number}期は同じ方式")
             elif status == "identical_fills":
                 reasons.append(f"第{number}期は同一約定")
         lines.append("  比較保留　" + ("、".join(reasons) or "夜間記録・回答を確認"))
@@ -127,7 +129,16 @@ def render(data):
     if "without_recovery" in weekly:
         lines.extend(recovery_lines(weekly["without_recovery"]))
     if "precommitted" in data:
-        lines.extend(evaluation.lines(data["precommitted"]))
+        fixed = data["precommitted"]
+        lines.extend(evaluation.lines(fixed))
+        totals = fixed["robustness"]["value"]["rates"][str(data["costs"]["fee_bps"])]
+        gaps = totals["deltas"]
+        statuses = [status if test["policy"] == "switch" else "same_policy"
+                    for status, test in zip(data["filtered_switch"]["statuses"][1:], fixed["tests"], strict=True)]
+        detail = dict(totals, ai_difference=0, statuses=statuses, positive=sum(d > 0 for d in gaps),
+                      negative=sum(d < 0 for d in gaps), tied=gaps.count(0))
+        lines.extend(comparison_lines("評価期の事前選択−売買代金固定", detail,
+                                      weekly["selected_vs_value"], first_period=2))
         for arm, other in (("single", "分析単独"), ("rule", "AIなし")):
             lines.extend(comparison_lines(f"評価期の同一方式・3役−{other}", data["precommitted"]["ai"][arm],
                                           weekly["selected_ai"][arm], first_period=2))

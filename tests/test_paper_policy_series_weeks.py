@@ -62,3 +62,23 @@ class WeekTest(TestCase):
         self.assertTrue(result["entry_reversal"])
         held = series.weekly_contributions(periods, dict(totals, comparable=False), [3, 3])
         self.assertIsNone(held["entry_reversal"])
+
+    def test_same_choice_keeps_shared_week_without_importing_switch_orders(self):
+        first = dict(weeks={"W1": trade(90, added_profit=90), "W2": trade(7, added_profit=7)})
+        second = dict(weeks={"W2": trade(-3, added_loss=-3), "W3": trade(4, added_profit=4)})
+        second["replay"] = dict(total=1, weeks={
+            name: dict(attributed=row["net"], remaining=1-row["net"], effect=row["net"],
+                       changed_orders=[name], later_orders=[], changed_fills=[])
+            for name, row in second["weeks"].items()})
+        tests = [dict(policy="value"), dict(policy="switch")]
+        totals = dict(total=1, comparable=True, deltas=[0, 1])
+        result = series.selected_vs_value([first, second], tests, totals, True)
+        self.assertEqual(result["weeks"]["W2"]["periods"], 2)
+        self.assertEqual(result["weeks"]["W2"]["net"], -3)
+        self.assertEqual(result["replay"]["weeks"]["W2"]["changed_orders"], ["W2"])
+        self.assertEqual(result["replay"]["reversed"], ["W3"])
+        self.assertEqual(result["without_best"], -3)
+        self.assertNotIn("replay", series.selected_vs_value([first, second], tests, totals, False))
+        held = series.selected_vs_value([first], tests[:1], dict(total=0, comparable=False, deltas=[0]), True)
+        self.assertIsNone(held["replay"]["reversed"])
+        self.assertIsNone(held["without_best"])
