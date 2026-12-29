@@ -152,20 +152,45 @@ def audit(root, sha, since, until, now):
                 first_verified=min(verified).isoformat() if verified else None)
 
 
+def match(root, sha, windows, now):
+    """別の時間帯の成功で、未起動や時間切れを埋めない。"""
+    _, created = history(root, sha)
+    previous = None
+    rows = []
+    days = set()
+    for since, until in windows:
+        if previous is not None and since < previous:
+            raise ValueError("照合時間帯の重複または逆転があります")
+        previous = until
+        row = audit(root, sha, max(created, since), until, now)
+        if row["first_verified"]:
+            days.add(local(row["first_verified"]).date())
+        rows.append(dict(row, since=since.isoformat(), until=until.isoformat()))
+    if not rows:
+        raise ValueError("実行元の時間帯が必要です")
+    complete = all(row["status"] == "verified" for row in rows)
+    return dict(status="verified" if complete else "unconfirmed", windows=rows, verified_days=len(days))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
-    for name in ("start", "check", "probe", "audit"):
+    for name in ("start", "check", "probe", "audit", "match"):
         mode = modes.add_parser(name)
         mode.add_argument("--root", type=Path, required=True)
         if name != "start":
             mode.add_argument("--sha", required=True)
+        if name == "match":
+            mode.add_argument("--window", action="append", nargs=2, required=True, metavar=("FROM", "TO"))
         if name == "audit":
             mode.add_argument("--since", required=True)
             mode.add_argument("--until", required=True)
     args = parser.parse_args(argv)
     try:
-        if args.mode == "probe":
+        if args.mode == "match":
+            windows = [(local(a), local(b)) for a, b in args.window]
+            report = match(args.root, args.sha, windows, datetime.now(JST))
+        elif args.mode == "probe":
             report = probe(args.root, args.sha, lambda: datetime.now(JST))
         elif args.mode == "audit":
             report = audit(args.root, args.sha, local(args.since), local(args.until), datetime.now(JST))
