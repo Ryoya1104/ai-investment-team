@@ -1,6 +1,6 @@
 """架空2社だけを使い、別の起動でも保存資料と3役の審査結果を再読できるか確認する。"""
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 import hashlib
 import json
 from pathlib import Path
@@ -116,11 +116,7 @@ def probe(root, sha, clock):
     return dict(status=result["status"], started=entry["started"], finished=record["finished"])
 
 
-def audit(root, sha, since, until, now):
-    folder, created = history(root, sha)
-    if not created <= since < until <= now:
-        raise ValueError("初回以後の終了済み時間帯が必要です")
-    starts, verified, failed, incomplete = [], [], 0, 0
+def attempts(folder, sha, created, now):
     for attempt in folder.iterdir() if folder.exists() else ():
         start, end = attempt/"start.json", attempt/"end.json"
         if attempt.is_symlink() or start.is_symlink() or end.is_symlink():
@@ -129,8 +125,12 @@ def audit(root, sha, since, until, now):
         at = local(entry["started"])
         if entry["sha"] != sha or not created <= at <= now:
             raise ValueError("別試験の履歴です")
-        if not since <= at < until:
-            continue
+        yield at, entry, end
+
+
+def summarize(entries, sha, until, now):
+    starts, verified, failed, incomplete = [], [], 0, 0
+    for at, entry, end in entries:
         starts.append(at)
         if not end.exists():
             incomplete += 1
@@ -150,6 +150,47 @@ def audit(root, sha, since, until, now):
                 attempts=len(starts), verified=len(verified), failed=failed, incomplete=incomplete,
                 first_start=min(starts).isoformat() if starts else None,
                 first_verified=min(verified).isoformat() if verified else None)
+
+
+def audit(root, sha, since, until, now):
+    folder, created = history(root, sha)
+    if not created <= since < until <= now:
+        raise ValueError("初回以後の終了済み時間帯が必要です")
+    entries = (row for row in attempts(folder, sha, created, now) if since <= row[0] < until)
+    return summarize(entries, sha, until, now)
+
+
+def daily(root, sha, since, until, now):
+    """両端の日本時間から全暦日の時間帯を作る。指定漏れで未起動日を落とさない。"""
+    folder, created = history(root, sha)
+    since, until = since.astimezone(JST), until.astimezone(JST)
+    if (since.time() >= until.time() or not since < until <= now
+            or datetime.combine(since.date(), until.time(), JST) <= created):
+        raise ValueError("初回以後の同日内で完結する終了済みの時間帯が必要です")
+    grouped = {}
+    outside = 0
+    for row in attempts(folder, sha, created, now):
+        at = row[0]
+        if since.date() <= at.date() <= until.date():
+            if since.time() <= at.time() < until.time():
+                grouped.setdefault(at.date(), []).append(row)
+            else:
+                outside += 1
+    rows, missing, unconfirmed = [], [], []
+    for offset in range((until.date() - since.date()).days + 1):
+        day = since.date() + timedelta(days=offset)
+        start = max(created, datetime.combine(day, since.time(), JST))
+        stop = datetime.combine(day, until.time(), JST)
+        result = summarize(grouped.get(day, ()), sha, stop, now)
+        rows.append(dict(result, since=start.isoformat(), until=stop.isoformat()))
+        if result["status"] == "missing":
+            missing.append(day.isoformat())
+        elif result["status"] == "unconfirmed":
+            unconfirmed.append(day.isoformat())
+    return dict(status="unconfirmed" if missing or unconfirmed else "verified", windows=rows,
+                expected_days=len(rows), verified_days=sum(r["status"] == "verified" for r in rows),
+                repeated_days=sum(r["attempts"] > 1 for r in rows), outside_attempts=outside,
+                missing_days=missing, unconfirmed_days=unconfirmed)
 
 
 def match(root, sha, windows, now):
@@ -175,14 +216,14 @@ def match(root, sha, windows, now):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
-    for name in ("start", "check", "probe", "audit", "match"):
+    for name in ("start", "check", "probe", "audit", "match", "daily"):
         mode = modes.add_parser(name)
         mode.add_argument("--root", type=Path, required=True)
         if name != "start":
             mode.add_argument("--sha", required=True)
         if name == "match":
             mode.add_argument("--window", action="append", nargs=2, required=True, metavar=("FROM", "TO"))
-        if name == "audit":
+        if name in ("audit", "daily"):
             mode.add_argument("--since", required=True)
             mode.add_argument("--until", required=True)
     args = parser.parse_args(argv)
@@ -192,8 +233,9 @@ def main(argv=None):
             report = match(args.root, args.sha, windows, datetime.now(JST))
         elif args.mode == "probe":
             report = probe(args.root, args.sha, lambda: datetime.now(JST))
-        elif args.mode == "audit":
-            report = audit(args.root, args.sha, local(args.since), local(args.until), datetime.now(JST))
+        elif args.mode in ("audit", "daily"):
+            inspect = audit if args.mode == "audit" else daily
+            report = inspect(args.root, args.sha, local(args.since), local(args.until), datetime.now(JST))
         else:
             report = start(args.root) if args.mode == "start" else check(args.root, args.sha)
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, OverflowError,

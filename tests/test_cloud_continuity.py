@@ -123,3 +123,40 @@ class ContinuityTest(TestCase):
                         (yesterday, (tick(4), tick(8))), ((tick(2), tick(1501)),)):
             with self.assertRaises(ValueError):
                 match(*invalid)
+
+    def test_daily_includes_unlisted_day_and_same_day_retries(self):
+        from datetime import timedelta
+        sample = audit.start(self.root)
+        sha = sample["sha"]
+        start = (audit.local(sample["created"]) + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+
+        def at(day, minute):
+            return start + timedelta(days=day, minutes=minute)
+
+        def probe(day, minute):
+            audit.probe(self.root, sha, iter([at(day, minute), at(day, minute+1)]).__next__)
+
+        probe(0, 1)
+        probe(0, 2)
+        probe(1, -1)
+        probe(1, 9)
+        with patch.object(audit, "check", side_effect=ValueError):
+            probe(2, 1)
+        probe(2, 3)
+        with patch.object(audit, "history", wraps=audit.history) as history:
+            result = audit.daily(self.root, sha, start, at(2, 10), at(3, 0))
+        history.assert_called_once()
+        self.assertEqual(result["status"], "unconfirmed")
+        self.assertEqual(result["verified_days"], 2)
+        self.assertEqual(result["expected_days"], 3)
+        self.assertEqual(result["windows"][1]["incomplete"], 1)
+        self.assertEqual(result["windows"][2]["failed"], 1)
+        self.assertEqual(result["repeated_days"], 2)
+        self.assertEqual(result["outside_attempts"], 1)
+        self.assertEqual(result["missing_days"], [])
+        self.assertEqual(result["unconfirmed_days"], [at(1, 0).date().isoformat()])
+        missed = audit.daily(self.root, sha, start, at(3, 10), at(4, 0))
+        self.assertEqual(missed["missing_days"], [at(3, 0).date().isoformat()])
+        for until in (start, at(2, 0), at(3, 1)):
+            with self.assertRaises(ValueError):
+                audit.daily(self.root, sha, start, until, at(3, 0))
