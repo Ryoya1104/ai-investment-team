@@ -80,13 +80,21 @@ def sensitivity_lines(stress):
     for policy, name in (("value", "売買代金"), ("switch", "相場切替")):
         for arm, other in (("single", "分析単独"), ("rule", "AIなし")):
             rows.append((f"{name}・見送り後の3役−{other}", stress["ai"][policy][arm]))
+    return lines + fee_lines(rows)
+
+
+def fee_lines(rows):
+    lines = []
     for name, row in rows:
         amounts = " → ".join(f'{k}bp {yen(v["total"])}' for k, v in row["rates"].items())
         lines.append(f"  {name}　{amounts}")
-        if row["minimum_remaining"] is None:
+        if row["reversed_total"] is None:
             lines.append("    比較保留（約定差・網羅性・夜間記録を確認）")
             continue
-        lines.append(f'    両費用で1期間ずつ除いた最小差 {yen(row["minimum_remaining"])}')
+        if row["minimum_remaining"] is None:
+            lines.append("    評価が1期のため1期除外は保留")
+        else:
+            lines.append(f'    両費用で1期間ずつ除いた最小差 {yen(row["minimum_remaining"])}')
         if row["reversed_total"]:
             lines.append("    費用増で通算差が符号反転")
         if row["reversed_periods"]:
@@ -166,6 +174,9 @@ def render(data):
         for arm, other in (("single", "分析単独"), ("rule", "AIなし")):
             lines.extend(comparison_lines(f"評価期の同一方式・3役−{other}", data["precommitted"]["ai"][arm],
                                           weekly["selected_ai"][arm], first_period=2))
+        lines.append("評価期の事前選択を維持した売買費用別の差（期間AI費込み、事後検算）")
+        lines.extend(fee_lines([(f"3役−{name}", fixed["ai_sensitivity"][arm])
+                                for arm, name in (("single", "分析単独"), ("rule", "AIなし"))]))
     if "no_replacement" in weekly:
         lines.extend(no_replacement_lines(weekly["no_replacement"]))
     if "walk_forward" in data:

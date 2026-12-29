@@ -122,6 +122,11 @@ class RehearsalTest(TestCase):
         self.assertEqual(selected["replay"]["reversed"], ["2024-W36"])
         self.assertIn("符号反転 2024-W36　再生後 -54.33円", rehearsal.render(data))
         self.assertEqual(fixed["worst_period_drawdown_pct"], 0.483)
+        stress = fixed["ai_sensitivity"]["rule"]
+        self.assertEqual(stress["rates"]["10"], fixed["ai"]["rule"])
+        self.assertEqual(stress["rates"]["5"]["total"], -200)
+        self.assertIsNone(stress["break_even_extra_ai_per_period"])
+        self.assertIn("評価期の事前選択を維持した売買費用別の差", rehearsal.render(data))
         self.assertEqual(fixed["ai"]["rule"]["total"], -200)
         self.assertFalse(fixed["ai"]["rule"]["comparable"])
         weekly = data["weekly"]["selected_ai"]["single"]
