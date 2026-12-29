@@ -95,3 +95,31 @@ class ContinuityTest(TestCase):
         end.write_text(json.dumps(data))
         with self.assertRaises(ValueError):
             window(0, 10)
+
+    def test_each_expected_window_needs_its_own_completed_read(self):
+        from datetime import timedelta
+        sample = audit.start(self.root)
+        sha = sample["sha"]
+        origin = audit.local(sample["created"])
+        def tick(minutes):
+            return origin + timedelta(minutes=minutes)
+        def match(*windows):
+            return audit.match(self.root, sha, windows, tick(1500))
+
+        audit.probe(self.root, sha, iter([tick(1), tick(2)]).__next__)
+        audit.probe(self.root, sha, iter([tick(3), tick(4)]).__next__)
+        yesterday, today = (tick(-1), tick(5)), (tick(1440), tick(1450))
+        data = match(yesterday, today)
+        self.assertEqual(data["status"], "unconfirmed")
+        self.assertEqual([r["status"] for r in data["windows"]], ["verified", "missing"])
+        audit.probe(self.root, sha, iter([tick(1441), tick(1450)]).__next__)
+        self.assertEqual(match(yesterday, today)["windows"][1]["incomplete"], 1)
+        audit.probe(self.root, sha, iter([tick(1443), tick(1444)]).__next__)
+        data = match(yesterday, today)
+        self.assertEqual(data["status"], "verified")
+        self.assertEqual(data["verified_days"], 2)
+        self.assertEqual(match((tick(1), tick(3)), (tick(3), tick(5)))["verified_days"], 1)
+        for invalid in ((), (today, yesterday), (yesterday, yesterday),
+                        (yesterday, (tick(4), tick(8))), ((tick(2), tick(1501)),)):
+            with self.assertRaises(ValueError):
+                match(*invalid)
