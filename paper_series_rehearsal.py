@@ -12,6 +12,7 @@ import cloud_preview
 import light_schedule
 import paper_book as book
 import paper_daily
+import paper_policy_agreement as agreement
 import paper_policy_forward as forward
 import paper_policy_health as health
 import paper_policy_holdout as holdout
@@ -106,7 +107,8 @@ def check_deadline(args, day, following):
             raise AssertionError("取得の復旧と日次確定の期限を区別できません")
 
 
-def run(*, late=False, precommit=False, chain=False):
+def run(*, late=False, precommit=False, chain=False, register=False):
+    chain = chain or register
     precommit = precommit or chain
     if late and precommit:
         raise ValueError("期限超過試験は単独で指定してください")
@@ -182,7 +184,10 @@ def run(*, late=False, precommit=False, chain=False):
                     requests.append(request)
                     args.seal = [*getattr(args, "seal", []), locked["seal"]]
                     request.action, request.seal = "check", locked["seal"]
-                    if holdout.run(request, lambda: api.now)["status"] != "waiting":
+                    if register:
+                        saved = agreement.lock(request, lambda: api.now)
+                        args.agreement_seal = [*getattr(args, "agreement_seal", []), saved["agreement_seal"]]
+                    elif holdout.run(request, lambda: api.now)["status"] != "waiting":
                         raise AssertionError("次期開始前に待機していません")
 
         result = series.review(args, api.now)
@@ -211,12 +216,13 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--precommit", action="store_true", help="第2期の方式を第1期の両採点直後に固定")
     mode.add_argument("--chain", action="store_true", help="第2期・第3期の方式を順次固定し両期を評価")
+    mode.add_argument("--agreement-chain", action="store_true", help="各評価期の開始前に方式と一致条件を順次固定")
     mode.add_argument("--late", action="store_true", help="取得復旧後の日次処理を翌営業日9時に遅らせる")
     args = parser.parse_args()
     print("架空の障害試験・定型回答のみ。実測ではありません。")
-    result = run(late=args.late, precommit=args.precommit, chain=args.chain)
+    result = run(late=args.late, precommit=args.precommit, chain=args.chain, register=args.agreement_chain)
     print(render(result))
     if args.precommit:
         print("第2期の事前固定と両採点後の検算が一致")
-    if args.chain:
+    if args.chain or args.agreement_chain:
         print("第2期と第3期の事前固定と両採点後の検算が一致")
