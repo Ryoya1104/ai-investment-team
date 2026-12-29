@@ -6,6 +6,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 
+import paper_policy_agreement as agreement
 import paper_policy_evaluation as evaluation
 import paper_policy_health as health
 import paper_policy_impacts as impacts
@@ -335,7 +336,9 @@ def weekly_report(data, studies, results, checks, now):
 
 
 def review(args, now):
-    alternative = getattr(args, "no_replacement", False) or getattr(args, "agreement", False)
+    fingerprints = getattr(args, "agreement_seal", None)
+    compare_agreement = fingerprints is not None or getattr(args, "agreement", False)
+    alternative = getattr(args, "no_replacement", False) or compare_agreement
     if alternative and not getattr(args, "seal", None):
         raise ValueError("評価期の仮説検算には各評価期の事前固定が必要です")
     studies, plans = [], []
@@ -344,6 +347,7 @@ def review(args, now):
         item = copy(args)
         item.out, item.sha, item.receipt = Path(folder), sha, receipt
         item.action, item.runs = "check", True
+        item.agreement = compare_agreement
         item.replay_weeks = getattr(args, "replay_weeks", False)
         state = protocol.run(item, now)
         if state["status"] != "ready" or not (item.out/"scenario-score"/(state["last"]+".json")).is_file():
@@ -363,6 +367,8 @@ def review(args, now):
         if data["attention"]:
             raise ValueError("夜間記録・確定期限・回答がそろった期間が必要です")
         evaluation.verify_choices(studies, plans, results, seals, now)
+        if fingerprints is not None:
+            agreement.verify(studies, plans, seals, fingerprints, now)
         fixed = evaluation.summarize(results, data["periods"])
         base, fee = fixed["tests"][0]["fees"]
         fixed["ai_sensitivity"] = selected_sensitivity(fixed["tests"], results, base, fee)
@@ -373,10 +379,14 @@ def review(args, now):
         data["walk_forward"] = None if held else transfer.walk(results)
     if alternative or getattr(args, "weeks", False) or studies[0].replay_weeks or getattr(args, "without_recovery", False):
         data["weekly"] = weekly_report(data, studies, results, checks, now)
+        if compare_agreement:
+            data["weekly"]["agreement"]["stage"] = "precommitted" if fingerprints is not None else "retrospective"
     if checks != [health.inspect(item, now) for item in studies]:
         raise ValueError("照合中に夜間記録が変わりました")
     if seals is not None:
         evaluation.verify_choices(studies, plans, results, seals, now)
+        if fingerprints is not None:
+            agreement.verify(studies, plans, seals, fingerprints, now)
     return data
 
 
@@ -388,6 +398,7 @@ def main(argv=None):
     parser.add_argument("--study", action="append", nargs=3, metavar=("OUT", "SHA", "RECEIPT"), required=True)
     parser.add_argument("--weeks", action="store_true", help="判断週の集計と最大寄与週の除外")
     parser.add_argument("--replay-weeks", action="store_true", help="境界を含む1週ずつ対照へ戻す（週別集計も表示）")
+    parser.add_argument("--agreement-seal", action="append", help="一致条件を事前登録した全評価期の指紋を順に指定")
     parser.add_argument("--agreement", action="store_true", help="分析と統括がともに候補とした会社だけで事後再生（--seal 必須）")
     parser.add_argument("--no-replacement", action="store_true", help="評価期の決算見送りで次点を繰り上げない事後検算（--seal 必須）")
     parser.add_argument("--without-recovery", action="store_true", help="復旧日の新規判断を全て見送る事後検算")

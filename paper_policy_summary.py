@@ -125,7 +125,8 @@ def recovery_lines(trials):
 
 def agreement_lines(trial):
     totals = trial["comparison"]
-    lines = ["事後仮説　分析と統括の両方が候補とした会社だけに限定（期間AI費は維持）",
+    stage = "事前登録" if trial["stage"] == "precommitted" else "事後仮説"
+    lines = [f"{stage}　分析と統括の両方が候補とした会社だけに限定（期間AI費は維持）",
              f'  評価期合計 {yen(trial["selected_yen"])} → {yen(trial["net_yen"])}　差 {yen(totals["total"])}',
              f'  売買費用控除前の差 {yen(trial["gross"])}　売買費用差 {yen(trial["fee_delta"])}（正は費用増）']
     for row in trial["periods"]:

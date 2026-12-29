@@ -815,3 +815,17 @@ python -B paper_policy_holdout.py verify --root ROOT --home HOME --start START -
 当日の保存回答で分析・統括の両方が候補とした会社だけを順序を維持して残す。反証役は元の統括判断に含まれる。指定費用と3役の期間AI費を維持し、毎期の初期資金から余力・保有・翌日約定・後続注文を再生する。次点を含めて審査し、決算の次点見送り試算とは独立に扱う。
 
 `weekly.agreement` は一致条件を加えた場合から元の3役を引いた差。判断週の損益内訳、売買費用差、変更した仮注文日と約定日、期別の最大下落率を確認する。無約定または同一約定があれば優劣は保留。`--summary` で要約を確認できる。`python paper_series_rehearsal.py --chain` の架空例は第2期の決済損を回避するが、第3期の期末保有益も失い、期間AI費だけが残る。
+
+### 新しい評価期で一致条件を先に固定する
+
+新規の研究だけが対象。方式の固定後、対象期の記録がまだなく、初日の日本時間9時前に限り、直前期と次期の2組で実行できる。既存の計画や採点は変更しない。
+
+```sh
+python -B paper_policy_agreement.py --root LIGHT --home PAPER --start YYYY-MM-DD --study PRIOR SHA1 RECEIPT1 --study NEXT SHA2 RECEIPT2 --seal CHOICE
+```
+
+方式の指紋 CHOICE は `paper_policy_holdout.py` の出力。対象期内の別フォルダ `agreement-plan` に、方式の指紋・判定条件・実装の版・主比較を一度だけ記録する。主比較は決算見送り後の事前選択方式で、分析・統括が両方候補とした場合と元の3役の、指定売買費用と同額の期間AI費控除後の期末時価損益差。出力の `agreement_seal` は期間ごとに保存先と別に保管し、検証時は登録時の版を使う。端末の時刻と外で保管した指紋を前提とし、第三者による時刻証明ではない。
+
+両採点後、連続試験の `paper_policy_series.py` に全評価期の `--seal` と同じ順で各期に1つずつ `--agreement-seal` を渡す。1件でも欠落・相違があれば停止する。照合前後で条件が一致した場合は `weekly.agreement.stage` が `precommitted` になる。指紋なしで `--agreement` だけを使うと `retrospective` になる。既存期間に後から登録しない。
+
+`python -B paper_series_rehearsal.py --agreement-chain` で架空3期の登録と再生を試す。定型回答と既知の架空資料による手順確認なので、未知の実測期間での成績評価には使わない。

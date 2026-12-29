@@ -96,7 +96,7 @@ class RehearsalTest(TestCase):
     @patch("socket.socket.connect", side_effect=AssertionError)
     @patch("subprocess.run", side_effect=AssertionError)
     def test_two_prospective_periods_and_shared_decision_week(self, launch, connect):
-        data = rehearsal.run(chain=True)
+        data = rehearsal.run(register=True)
         self.assertEqual([p["recovered"] for p in data["periods"]], [1, 1, 1])
         fixed = data["precommitted"]
         self.assertEqual([r["source"] for r in fixed["tests"]], [r["source"] for r in data["holdouts"]])
@@ -108,6 +108,8 @@ class RehearsalTest(TestCase):
         self.assertIsNone(fixed["robustness"]["switch"]["minimum_remaining"])
         self.assertIn("第2期の除外で符号反転", rehearsal.render(data))
         agreed = data["weekly"]["agreement"]
+        self.assertEqual(agreed["stage"], "precommitted")
+        self.assertIn("事前登録　分析と統括", rehearsal.render(data))
         self.assertNotIn("2024-W34", agreed["weeks"])
         self.assertEqual(agreed["weeks"]["2024-W39"]["periods"], 2)
         self.assertEqual(agreed["weeks"]["2024-W35"]["avoided_loss"], 717.32967)
