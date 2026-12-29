@@ -207,3 +207,19 @@ class ImpactTest(TestCase):
         account["fees"] += 1
         with self.assertRaises(ValueError):
             impacts.weekly_fees(account)
+
+    def test_review_difference_and_later_holding_are_separate(self):
+        self.samples[0][4]["S01"]["統括"]["評価"] = "見送り"
+        self.samples[1][3]["S01"]["screen"].update(limit=98, stop=86, width=10)
+        group = self.inspect()
+        first, second = group["original"]["rule"]["weeks"].values()
+        self.assertEqual(first["by_review"]["different"]["avoided_loss"], 1218.8)
+        self.assertEqual(second["by_review"]["both_holding"]["added_loss"], -217.4)
+        filtered = group["filtered"]["rule"]["weeks"]
+        self.assertFalse(any(row["by_review"] for row in filtered.values()))
+
+    def test_unanswered_is_not_a_review_rejection(self):
+        self.samples[0] = (*self.samples[0][:4], None, False)
+        first = next(iter(self.inspect()["original"]["rule"]["weeks"].values()))
+        self.assertEqual(set(first["by_review"]), {"missing_answers"})
+        self.assertEqual(first["by_review"]["missing_answers"]["control_only"], 1)
