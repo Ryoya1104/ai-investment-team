@@ -7,7 +7,7 @@ def trade(amount, **extra):
     item = dict(added_profit=0, avoided_loss=0, added_loss=0, missed_profit=0, open_delta=0,
                 pending=0, unfilled=0, gap_cancelled=0)
     item.update(extra)
-    return dict(item, net=amount, fee_delta=0, gross=amount)
+    return dict(item, net=amount, open_fee_delta=0, fee_delta=0, gross=amount)
 
 
 class WeekTest(TestCase):
@@ -35,7 +35,7 @@ class WeekTest(TestCase):
         self.assertIsNone(result["without_best"])
 
     def test_calendar_buckets_and_invalid_totals(self):
-        row = dict(net=4, gross=4, fee_delta=0, direct=trade(6, avoided_loss=6), replacement=trade(-3, added_loss=-3),
+        row = dict(net=4, gross=4, open_fee_delta=0, fee_delta=0, direct=trade(6, avoided_loss=6), replacement=trade(-3, added_loss=-3),
                    later=trade(1, open_delta=1, unfilled=1))
         periods = [{"2024-W35": row}]
         total = dict(total=4, ai_difference=0, comparable=True, deltas=[4])
@@ -49,3 +49,16 @@ class WeekTest(TestCase):
         row["later"]["open_delta"] = 2
         with self.assertRaises(ValueError):
             series.weekly_contributions(periods, total, [0])
+
+    def test_open_price_neutral_retains_buy_fee_and_fixed_ai_cost(self):
+        first = dict(trade(14, open_delta=14), open_fee_delta=1)
+        second = dict(trade(-4, added_loss=-4), open_fee_delta=0)
+        periods = [{"2024-W35": first}, {"2024-W35": second}]
+        totals = dict(total=4, ai_difference=6, comparable=True, deltas=[11, -7])
+        result = series.weekly_contributions(periods, totals, [3, 3])
+        self.assertEqual(result["weeks"]["2024-W35"]["open_fee_delta"], 1)
+        self.assertEqual(result["open_price_delta"], 15)
+        self.assertEqual(result["at_entry"], -11)
+        self.assertTrue(result["entry_reversal"])
+        held = series.weekly_contributions(periods, dict(totals, comparable=False), [3, 3])
+        self.assertIsNone(held["entry_reversal"])

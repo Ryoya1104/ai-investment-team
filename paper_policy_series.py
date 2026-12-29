@@ -144,6 +144,7 @@ def weekly_contributions(periods, totals, charges):
             same(row["gross"] - row["fee_delta"], row["net"])
             result["gross"] += row["gross"]
             result["fee_delta"] += row["fee_delta"]
+            result["open_fee_delta"] += row["open_fee_delta"]
             parts = [row]
             if "direct" in row:
                 parts = [row[k] for k in buckets]
@@ -159,11 +160,18 @@ def weekly_contributions(periods, totals, charges):
     gross = round(sum(r["gross"] for r in rows.values()), 5)
     fees = round(sum(r["fee_delta"] for r in rows.values()), 5)
     same(gross - fees - totals["ai_difference"], totals["total"])
+    # 各期末の未決済だけを買値で評価する。支払済みの買い費用と期間AI費は維持。
+    open_price_delta = round(sum(r["open_delta"] + r["open_fee_delta"] for r in rows.values()), 5)
+    at_entry = round(totals["total"] - open_price_delta, 5)
+    closed_gap = sum(r[k] for r in rows.values() for k in amounts if k != "open_delta")
+    same(at_entry, closed_gap - sum(r["open_fee_delta"] for r in rows.values()) - totals["ai_difference"])
     best = max(row["net"] for row in rows.values())
     winners = [w for w, row in rows.items() if row["net"] == best and best > 0]
     # 固定の期間AI費は取り戻せない。判断の寄与だけを1週分引く。
     usable = winners and len(rows) > 1 and totals["comparable"]
     return dict(weeks=rows, best_weeks=winners, gross=gross, fee_delta=fees,
+                open_price_delta=open_price_delta, at_entry=at_entry,
+                entry_reversal=at_entry * totals["total"] < 0 if totals["comparable"] else None,
                 without_best=round(totals["total"] - best, 5) if usable else None)
 
 

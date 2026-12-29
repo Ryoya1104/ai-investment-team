@@ -38,20 +38,24 @@ def summary(events):
 def weekly_fees(account):
     # 決済が翌週でも費用は新規判断に帰属。未決済は買いの費用だけ。
     fees = dict.fromkeys(account["weeks"], 0)
+    outstanding = dict.fromkeys(account["weeks"], 0)
     for order in account["orders"]:
         year, number, _ = date.fromisoformat(order["signal"]).isocalendar()
+        if "fill" in order and "sold" not in order:
+            outstanding[f"{year}-W{number:02d}"] += book.cost(order["buy"])[1]
         for event, price in (("fill", "buy"), ("sold", "sell")):
             if event in order:
                 fees[f"{year}-W{number:02d}"] += book.cost(order[price])[1]
     same(sum(fees.values()), account["fees"])
-    return fees
+    return fees, outstanding
 
 
 def include_fees(weeks, left, right):
-    a, b = weekly_fees(left), weekly_fees(right)
+    (a, open_a), (b, open_b) = weekly_fees(left), weekly_fees(right)
     if weeks.keys() != a.keys() or a.keys() != b.keys():
         raise ValueError("売買費用と判断週が一致しません")
     for week, row in weeks.items():
+        row["open_fee_delta"] = round(open_a[week] - open_b[week], 5)
         row["fee_delta"] = round(a[week] - b[week], 5)
         row["gross"] = round(row["net"] + row["fee_delta"], 5)
 

@@ -22,6 +22,10 @@ def comparison_lines(name, totals, weekly=None, *, first_period=1):
     if weekly:
         lines.append(f'  売買費用控除前の差 {yen(weekly["gross"])}　売買費用差 {yen(weekly["fee_delta"])}'
                      '（正は費用増）')
+        if weekly.get("open_price_delta"):
+            note = "　符号反転" if weekly["entry_reversal"] else ""
+            lines.append(f'  未決済の値動きの差 {yen(weekly["open_price_delta"])}'
+                         f'　各期末を買値で評価した差 {yen(weekly["at_entry"])}（買い費用・AI費維持）{note}')
         lines.extend(context_lines(weekly.get("by_context", {})))
         week, row = min(weekly["weeks"].items(), key=lambda item: item[1]["net"])
         if row["net"] < 0:
