@@ -165,3 +165,44 @@ class RehearsalTest(TestCase):
         original = {code: list(bars) for code, bars in fixture.market.items()}
         fixture.extend()
         self.assertEqual({code: bars[:-20] for code, bars in fixture.market.items()}, original)
+
+    def test_future_requires_both_locks_and_preserves_the_choice_period(self):
+        with self.assertRaises(ValueError):
+            rehearsal.initial_market(-1)
+        market = rehearsal.initial_market(0)
+        original = {code: list(bars) for code, bars in market.market.items()}
+        days = list(market.dates)[149:]
+        self.assertEqual(len(days), 21)
+        days.extend(rehearsal.business_dates(days[-1], 41)[1:])
+        lock = dict(status="locked", first=days[21], last=days[40])
+        for broken in (dict(lock, status="waiting"), dict(lock, first=days[20]), dict(lock, last=days[41])):
+            for pair in ((lock, broken), (broken, lock)):
+                with self.assertRaises(ValueError):
+                    rehearsal.add_period(market, days, 20, 0, *pair)
+        self.assertEqual(market.market, original)
+        rehearsal.add_period(market, days, 20, 0, lock, lock)
+        self.assertEqual({c: bars[:-20] for c, bars in market.market.items()}, original)
+        with self.assertRaises(ValueError):
+            rehearsal.add_period(market, days, 20, 0, lock, lock)
+        repeat = rehearsal.initial_market(0)
+        rehearsal.add_period(repeat, days, 20, 0, lock, lock)
+        self.assertEqual(market.market, repeat.market)
+        third = dict(status="locked", first=days[41], last=days[60])
+        rehearsal.add_period(market, days, 40, 1, third, third)
+        rehearsal.add_period(repeat, days, 40, 3, third, third)
+        for code, bars in market.market.items():
+            self.assertEqual(bars[:-20], repeat.market[code][:-20])
+            self.assertNotEqual(bars[-20:], repeat.market[code][-20:])
+
+    @patch("socket.socket.connect", side_effect=AssertionError)
+    @patch("subprocess.run", side_effect=AssertionError)
+    def test_generated_evaluation_periods_follow_each_registration(self, launch, connect):
+        result = rehearsal.run(future_seed=20261230)
+        self.assertEqual(result["future_seeds"], [40522460, 40522461])
+        self.assertEqual([row["policy"] for row in result["precommitted"]["tests"]], ["switch", "value"])
+        self.assertEqual(result["weekly"]["agreement"]["stage"], "precommitted")
+        self.assertEqual(result["weekly"]["agreement"]["net_yen"], -200)
+        self.assertFalse(result["weekly"]["agreement"]["comparison"]["comparable"])
+        self.assertAlmostEqual(result["precommitted"]["net_yen"], -1597.09, places=2)
+        launch.assert_not_called()
+        connect.assert_not_called()

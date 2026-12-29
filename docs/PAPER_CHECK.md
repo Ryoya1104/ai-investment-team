@@ -831,3 +831,9 @@ python -B paper_policy_agreement.py --root LIGHT --home PAPER --start YYYY-MM-DD
 両採点後、連続試験の `paper_policy_series.py` に全評価期の `--seal` と同じ順で各期に1つずつ `--agreement-seal` を渡す。1件でも欠落・相違があれば停止する。照合前後で条件が一致した場合は `weekly.agreement.stage` が `precommitted` になる。指紋なしで `--agreement` だけを使うと `retrospective` になる。既存期間に後から登録しない。
 
 `python -B paper_series_rehearsal.py --agreement-chain` で架空3期の登録と再生を試す。定型回答と既知の架空資料による手順確認なので、未知の実測期間での成績評価には使わない。
+
+### 方式と一致条件を固定してから架空の評価期間を生成する
+
+`python -B paper_series_rehearsal.py --future-seed 20261230` は既知の第1期で選択を済ませ、各評価期の方式と一致条件の両方の登録に成功してから、その期の20営業日分の架空日足を生成する。全社と比較ETFの最終日は直前期の末日であること、生成日が登録済みの日程に一致することを検査する。通常の `--agreement-chain` の既知の第2期・第3期は使わない。
+
+乱数種を非負整数 N として第2期は 2N、第3期は 2N+1。選択に使った日足や以前の結果は再生成しない。例では第2期に相場切替、第3期に売買代金を選ぶ。分析単独が保留する定型応答なので一致条件では無約定となり、損失を避けてもAIの優位性は判断できない。日程だけ先に分かる環境で情報の混入を検査するための架空例。実測の将来成績ではない。
