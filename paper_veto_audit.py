@@ -10,6 +10,7 @@ import paper_policy_cost as cost
 import paper_policy_protocol as protocol
 import paper_policy_replay as replay
 from paper_policy_stress import material
+from paper_weekly import same
 from session_accounts import assumptions
 from swing.forward import digest
 
@@ -31,30 +32,57 @@ def classify(label, code, day, selected, removed, rule, lead, state):
     return "no_order"
 
 
+def earnings_comparison(rate, policy):
+    """同じ方式の3役−AIなしを、決算見送り前後と両者の変化から照合する。"""
+    rows = {}
+    for stage in ("original", "filtered"):
+        group = rate[stage]
+        prices = group["accounts"][policy]
+        gap = group["secondary"][policy]["rule"]
+        same(prices["lead"]["net_yen"] - prices["rule"]["net_yen"], gap["net_gap_yen"])
+        same(gap["trading_gap_yen"] - gap["ai_gap_yen"], gap["net_gap_yen"])
+        rows[stage] = dict(net=gap["net_gap_yen"], before_ai=gap["trading_gap_yen"],
+                           ai_difference=gap["ai_gap_yen"], status=gap["status"])
+    before, after = rows["original"], rows["filtered"]
+    same(before["ai_difference"], after["ai_difference"])
+    effects = rate["effect"][policy]
+    change = round(after["net"] - before["net"], 5)
+    same(effects["lead"]["delta"] - effects["rule"]["delta"], change)
+    return dict(rows, change=change, comparable=before["status"] == after["status"] == "compared")
+
+
+def trace_events(samples, candidates, policy, saved, excluded, costs):
+    trial = replay.compare(candidates)
+    check = cost.analyze(trial, 0, costs["single_yen"], costs["lead_yen"])
+    if any(check[k] != saved[k] for k in ("accounts", "primary", "secondary")):
+        raise ValueError("反証の検査前に採点を再現できません")
+    group = trial["accounts"][policy]
+    rule, lead = outcomes(group["rule"]), outcomes(group["lead"])
+    events = {}
+    for sample, trace, state in zip(samples, trial["days"], group["rule"]["days"], strict=True):
+        day, _, _, firms, answers, _ = sample
+        if day != trace["day"] or day != state["day"] or (firms and not answers):
+            raise ValueError("反証と選考の日付または回答が一致しません")
+        for label, firm in firms.items():
+            if answers[label]["反証"]["評価"] != "重大":
+                continue
+            code = firm["code"]
+            reason = classify(label, code, day, trace[policy], excluded.get(day, []),
+                              rule, lead, state)
+            net = rule[day, code]["net"] if (day, code) in rule else None
+            events[day, label] = dict(reason=reason, rule_net=net)
+    return events
+
+
 def at_rate(samples, retained, policy, expected, costs, rate):
     # 片道費用の変更は独立した子プロセスに閉じる。元の方式選択は変えない。
     with assumptions(fee_bps=rate):
-        trial = replay.compare(retained)
-        check = cost.analyze(trial, 0, costs["single_yen"], costs["lead_yen"])
-        saved = expected["rates"][str(rate)]["filtered"]
-        if any(check[k] != saved[k] for k in ("accounts", "primary", "secondary")):
-            raise ValueError("反証の検査前に採点を再現できません")
-        group = trial["accounts"][policy]
-        rule, lead = outcomes(group["rule"]), outcomes(group["lead"])
-        events = {}
-        for sample, trace, state in zip(samples, trial["days"], group["rule"]["days"], strict=True):
-            day, _, _, firms, answers, _ = sample
-            if day != trace["day"] or day != state["day"] or (firms and not answers):
-                raise ValueError("反証と選考の日付または回答が一致しません")
-            for label, firm in firms.items():
-                if answers[label]["反証"]["評価"] != "重大":
-                    continue
-                code = firm["code"]
-                reason = classify(label, code, day, trace[policy], expected["excluded"].get(day, []),
-                                  rule, lead, state)
-                net = rule[day, code]["net"] if (day, code) in rule else None
-                events[day, label] = dict(reason=reason, rule_net=net)
-        return events
+        saved = expected["rates"][str(rate)]
+        before = trace_events(samples, samples, policy, saved["original"], {}, costs)
+        after = trace_events(samples, retained, policy, saved["filtered"], expected["excluded"], costs)
+        if before.keys() != after.keys():
+            raise ValueError("決算見送りの前後で反証の対象が異なります")
+        return {key: dict(row, before=before[key]) for key, row in after.items()}
 
 
 def audit(args, now, result):
