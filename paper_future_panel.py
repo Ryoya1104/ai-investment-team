@@ -15,6 +15,11 @@ REASONS = dict(both_empty="双方無約定", lead_empty="3役のみ無約定", c
                identical_fills="同一約定", compared="異なる約定")
 
 
+VETO_LABELS = dict(earnings="決算予定で除外", policy="選択方式で対象外", holding="保有中",
+                   other_order="別会社の仮注文", no_order="仮注文なし", pending="判定待ち",
+                   unfilled="未成立", gap_cancelled="寄り付き取消", open="期末保有", closed="決済")
+
+
 def distribution(values):
     return dict(minimum=min(values), median=median(values), maximum=max(values),
                 positive=sum(v > 0 for v in values), negative=sum(v < 0 for v in values),
@@ -79,6 +84,9 @@ def run(seeds, *, veto_t4=False):
                 raise ValueError("期別の反証回数が不正です")
             shared += (counts[0],)
             row["t4_vetoes"] = counts[1:]
+            row["veto_events"] = result["veto_events"]
+            if len(row["veto_events"]) != sum(counts[1:]):
+                raise ValueError("反証と評価期の件数が一致しません")
         if baseline is not None and shared != baseline:
             raise ValueError("選択用期間・初回選択・費用が一致しません")
         baseline = shared
@@ -112,6 +120,12 @@ def render(data):
                 note = "　マイナス差は期間AI費のみ" if gap["loss_only_from_ai"] else ""
                 lines.append(f'    {LABELS[arm]}　{REASONS[gap["reason"]]}　AI費控除前の差 {gap["before_ai"]:+,.2f}円'
                              f' → 控除後の差 {gap["net"]:+,.2f}円{note}')
+        for event in row.get("veto_events", []):
+            lines.append(f'  反証 {event["week"]} {event["day"]} {event["label"]}　AIなしでの扱い')
+            for rate, entry in event["rates"].items():
+                net = entry["rule_net"]
+                amount = "" if net is None else f'　売買費用込み {net:+,.2f}円'
+                lines.append(f'    {rate}bp　{VETO_LABELS[entry["reason"]]}{amount}')
         for key, label in LABELS.items():
             gap = row["comparisons"][key]
             note = "" if gap["comparable"] else "　比較保留"

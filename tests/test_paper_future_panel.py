@@ -100,14 +100,17 @@ class PanelTest(TestCase):
             panel.rehearsal.run(veto_t4=True)
 
     def test_veto_counts_keep_training_out_of_evaluation(self):
-        rows = [dict(sample(i, i), t4_vetoes=[2, 1, i]) for i in [1, 2]]
+        event = dict(week="2024-W36", day="2024-09-04", label="S01",
+                     rates={"10": dict(reason="pending", rule_net=None)})
+        rows = [dict(sample(i, i), t4_vetoes=[2, 1, i], veto_events=[event]*(1+i)) for i in [1, 2]]
         with patch.object(panel.rehearsal, "run", side_effect=rows) as run:
             data = panel.run([1, 2], veto_t4=True)
             run.assert_called_with(future_seed=2, veto_t4=True)
         self.assertEqual(data["training_vetoes"], 2)
         self.assertEqual(data["scenarios"][1]["t4_vetoes"], [1, 2])
         self.assertIn("選択期は延べ2社", panel.render(data))
-        for bad in ([1, 1, 1], [2, 2], [2, -1, 0]):
+        self.assertIn("10bp　判定待ち", panel.render(data))
+        for bad in ([1, 1, 1], [2, 2], [2, -1, 0], [2, 1, 1]):
             rows[1]["t4_vetoes"] = bad
             with patch.object(panel.rehearsal, "run", side_effect=rows), self.assertRaises(ValueError):
                 panel.run([1, 2], veto_t4=True)
