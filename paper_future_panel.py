@@ -11,6 +11,10 @@ LABELS = dict(value="3役−売買代金固定", single="3役−分析単独", r
               agreement="一致条件−3役")
 
 
+REASONS = dict(both_empty="双方無約定", lead_empty="3役のみ無約定", control_empty="対照のみ無約定",
+               identical_fills="同一約定", compared="異なる約定")
+
+
 def distribution(values):
     return dict(minimum=min(values), median=median(values), maximum=max(values),
                 positive=sum(v > 0 for v in values), negative=sum(v < 0 for v in values),
@@ -44,7 +48,7 @@ def scenario(seed, result):
         comparisons[arm] = paired(fixed["ai"][arm], weekly["selected_ai"][arm])
     same(sum(t["net_yen"] for t in tests), fixed["net_yen"])
     same(trial["net_yen"] - fixed["net_yen"], comparisons["agreement"]["net"])
-    return dict(seed=seed, policies=[t["policy"] for t in tests], net=fixed["net_yen"],
+    return dict(seed=seed, periods=result["evaluation_details"], policies=[t["policy"] for t in tests], net=fixed["net_yen"],
                 worst_period_drawdown_pct=fixed["worst_period_drawdown_pct"], comparisons=comparisons)
 
 
@@ -86,6 +90,14 @@ def render(data):
     for row in data["scenarios"]:
         lines.append(f'乱数種 {row["seed"]}　選択 {" → ".join(policies[p] for p in row["policies"])}　費用後 {row["net"]:+,.2f}円'
                      f'　最大下落率（期別最大） {row["worst_period_drawdown_pct"]:.3f}%')
+        for number, period in enumerate(row["periods"], 2):
+            fills = period["fills"]
+            lines.append(f'  第{number}期　買付約定 3役{fills["lead"]}・分析単独{fills["single"]}・AIなし{fills["rule"]}件'
+                         f'　3役の売買費用控除後 {period["before_ai"]:+,.2f}円 → AI費控除後 {period["net"]:+,.2f}円')
+            for arm, gap in period["ai"].items():
+                note = "　マイナス差は期間AI費のみ" if gap["loss_only_from_ai"] else ""
+                lines.append(f'    {LABELS[arm]}　{REASONS[gap["reason"]]}　AI費控除前の差 {gap["before_ai"]:+,.2f}円'
+                             f' → 控除後の差 {gap["net"]:+,.2f}円{note}')
         for key, label in LABELS.items():
             gap = row["comparisons"][key]
             note = "" if gap["comparable"] else "　比較保留"
