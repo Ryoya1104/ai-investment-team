@@ -206,3 +206,39 @@ class RehearsalTest(TestCase):
         self.assertAlmostEqual(result["precommitted"]["net_yen"], -1597.09, places=2)
         launch.assert_not_called()
         connect.assert_not_called()
+
+    def test_split_fixture_accepts_disagreement_and_respects_major_objection(self):
+        import paper_trio
+
+        def case(**signals):
+            return dict(signs=signals, missing={}, gate="passed")
+
+        rows = paper_trio.classify({
+            "S01": case(T1=1, T2=-1),
+            "S02": case(T1=1, T2=1, T3=-1),
+            "S03": case(T1=1, T2=1),
+            "S04": case(T1=-1, T2=-1),
+        }, lambda job: rehearsal.split_response("fixture", job)["text"])
+        self.assertEqual(rows["S02"]["反証"]["評価"], "重大")
+        decisions = [(row["分析"]["評価"], row["統括"]["評価"]) for row in rows.values()]
+        self.assertEqual(decisions, [("保留", "候補"), ("候補", "保留"), ("候補", "候補"), ("保留", "保留")])
+        with self.assertRaises(ValueError):
+            rehearsal.run(split_roles=True, register=True)
+        with self.assertRaises(ValueError):
+            rehearsal.split_response("fixture", dict(name="lead", schema={"properties": {"S01": {"enum": []}}}))
+
+    @patch("socket.socket.connect", side_effect=AssertionError)
+    @patch("subprocess.run", side_effect=AssertionError)
+    def test_both_occupied_prevents_complete_policy_comparison(self, launch, connect):
+        data = rehearsal.run(split_roles=True)
+        self.assertEqual(list(data["answer_context"]),
+                         ["2024-08-22", "2024-08-27", "2024-08-29", "2024-09-23"])
+        self.assertEqual([p["missing_answers"] for p in data["periods"]], [2, 2])
+        self.assertTrue(all(r == dict(reason="both_occupied", calls=0)
+                            for r in data["answer_context"].values()))
+        self.assertIsNone(data["walk_forward"])
+        self.assertNotIn("precommitted", data)
+        self.assertFalse(data["ai"]["value"]["single"]["comparable"])
+        self.assertFalse(data["ai"]["switch"]["rule"]["comparable"])
+        launch.assert_not_called()
+        connect.assert_not_called()
