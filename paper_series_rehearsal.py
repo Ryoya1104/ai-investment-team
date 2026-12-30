@@ -46,6 +46,22 @@ def respond(model, job):
                 input_tokens=10, output_tokens=1, cached_input_tokens=0)
 
 
+def split_response(model, job):
+    """当日の選択肢だけを使い、採否が異なる例を作る。実モデルの代用評価には使わない。"""
+    preferred = {"analysis": "候補 T2", "challenge": "重大 T3", "lead": "候補 T1"}
+    fallback = {"analysis": "保留", "challenge": "該当なし", "lead": "保留"}
+    role = job["name"]
+    reply = {}
+    for label, options in job["schema"]["properties"].items():
+        values = options["enum"]
+        answer = preferred[role] if preferred[role] in values else fallback[role]
+        if answer not in values:
+            raise ValueError("定型回答が選択肢にありません")
+        reply[label] = answer
+    return dict(text=json.dumps(reply), ms=1, reported_model=None,
+                input_tokens=10, output_tokens=1, cached_input_tokens=0)
+
+
 class TwoPeriods(Market):
     def __init__(self):
         super().__init__(length=190, codes=("10630", "11960", "11400", "11610", "12030"))
@@ -130,7 +146,9 @@ def check_deadline(args, day, following):
             raise AssertionError("取得の復旧と日次確定の期限を区別できません")
 
 
-def run(*, late=False, precommit=False, chain=False, register=False, future_seed=None):
+def run(*, late=False, precommit=False, chain=False, register=False, future_seed=None, split_roles=False):
+    if split_roles and (late or precommit or chain or register or future_seed is not None):
+        raise ValueError("役別の定型回答は回答不足を検査する独立試験です")
     register = register or future_seed is not None
     chain = chain or register
     precommit = precommit or chain
@@ -140,6 +158,7 @@ def run(*, late=False, precommit=False, chain=False, register=False, future_seed
         base = Path(folder)
         api = initial_market(future_seed)
         requests = []
+        gaps = {}
         days = list(api.dates)[149:]
         if future_seed is not None:
             days.extend(business_dates(days[-1], 41)[1:])
@@ -149,7 +168,7 @@ def run(*, late=False, precommit=False, chain=False, register=False, future_seed
         args = SimpleNamespace(home=base/"paper", root=base/"light", start=days[0], study=[],
                                fee_bps=10, single_yen=30, lead_yen=100, replay_weeks=True, runs=True,
                                without_recovery=True, walk_forward=True, no_replacement=chain, agreement=chain)
-        runner = Mock(side_effect=respond)
+        runner = Mock(side_effect=split_response if split_roles else respond)
         login = Mock(return_value=("fixture", runner))
 
         def process():
@@ -191,6 +210,8 @@ def run(*, late=False, precommit=False, chain=False, register=False, future_seed
                 raise AssertionError("確定日数か定型回答数が一致しません")
             if i and i % 20 == 0:
                 state = health.inspect(args, api.now)
+                if split_roles:
+                    gaps.update(monitor.answer_context(args, state))
                 failed = 3 if i == 20 else i-19
                 if state["runs"][days[failed]] != dict(attempts=2, incomplete=int(i == 20),
                                                        errors=int(i > 20), state="recovered"):
@@ -221,7 +242,15 @@ def run(*, late=False, precommit=False, chain=False, register=False, future_seed
 
         result = series.review(args, api.now)
         expected = [1, 1, 1] if chain else [1, 1]
-        if result["attention"] != ([days[21]] if late else []) or [p["recovered"] for p in result["periods"]] != expected:
+        attention = [days[21]] if late else []
+        if split_roles:
+            if not gaps or any(row["reason"] != "both_occupied" for row in gaps.values()):
+                raise AssertionError("両仮口座の保有時に起きる回答不足を再現できません")
+            attention = [p["first"] for p in result["periods"] if p["missing_answers"]]
+            if not attention or result["walk_forward"] is not None or result["filtered_switch"]["comparable"]:
+                raise AssertionError("回答不足時に方式比較を保留できません")
+            result["answer_context"] = gaps
+        if result["attention"] != attention or [p["recovered"] for p in result["periods"]] != expected:
             raise AssertionError("各期間1日の復旧を確認できません")
         if late and (result["periods"][1]["expired"] != 1 or result["filtered_switch"]["comparable"]
                      or result["weekly"]["without_recovery"] is not None):
@@ -250,12 +279,17 @@ if __name__ == "__main__":
     mode.add_argument("--agreement-chain", action="store_true", help="各評価期の開始前に方式と一致条件を順次固定")
     mode.add_argument("--future-seed", type=int, help="方式と一致条件の固定後に評価2期の架空日足を順次生成")
     mode.add_argument("--late", action="store_true", help="取得復旧後の日次処理を翌営業日9時に遅らせる")
+    mode.add_argument("--split-roles", action="store_true", help="役別の定型応答で両仮口座の保有と回答不足を検査")
     args = parser.parse_args()
     if args.future_seed is not None and args.future_seed < 0:
         parser.error("乱数種は0以上の整数です")
     print("架空の障害試験・定型回答のみ。実測ではありません。")
     result = run(late=args.late, precommit=args.precommit, chain=args.chain, register=args.agreement_chain,
-                 future_seed=args.future_seed)
+                 future_seed=args.future_seed, split_roles=args.split_roles)
+    if args.split_roles:
+        print("役別の定型回答　分析は候補 T2、反証は重大 T3、統括は候補 T1 が選択可能な場合のみ")
+        print("両仮口座の保有中に回答不足　" + "、".join(result["answer_context"]))
+        print("方式選択は保留。追加の依頼なし。")
     if "future_seeds" in result:
         print("方式と一致条件の固定後に生成　第2期・第3期の乱数種", *result["future_seeds"])
     print(render(result))
