@@ -160,3 +160,33 @@ class ContinuityTest(TestCase):
         for until in (start, at(2, 0), at(3, 1)):
             with self.assertRaises(ValueError):
                 audit.daily(self.root, sha, start, until, at(3, 0))
+
+    def test_daily_distinguishes_success_then_failure_from_retry_and_late_finish(self):
+        from datetime import timedelta
+        sample = audit.start(self.root)
+        sha = sample["sha"]
+        start = (audit.local(sample["created"]) + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+
+        def at(minutes):
+            return start + timedelta(minutes=minutes)
+
+        def probe(left, right):
+            audit.probe(self.root, sha, iter([at(left), at(right)]).__next__)
+
+        probe(10, 11)
+        probe(9, 10)
+        with patch.object(audit, "check", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            probe(8, 9)
+        with patch.object(audit, "check", side_effect=ValueError):
+            probe(4, 5)
+        probe(0, 2)
+        probe(-1, 1)
+        report = audit.daily(self.root, sha, start, at(10), at(12))
+        row, = report["windows"]
+        self.assertEqual((row["status"], row["incomplete"]), ("verified", 2))
+        self.assertEqual(row["outside_starts"], [at(-1).isoformat(), at(10).isoformat()])
+        self.assertEqual([item["status"] for item in row["timeline"]],
+                         ["verified", "failed", "unfinished", "late"])
+        self.assertIsNone(row["timeline"][2]["finished"])
+        self.assertEqual(row["timeline"][3]["finished"], at(10).isoformat())
+        self.assertEqual(report["mixed_days"], [start.date().isoformat()])

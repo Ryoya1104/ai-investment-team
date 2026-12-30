@@ -128,18 +128,23 @@ def attempts(folder, sha, created, now):
         yield at, entry, end
 
 
-def summarize(entries, sha, until, now):
+def summarize(entries, sha, until, now, *, timeline=None):
     starts, verified, failed, incomplete = [], [], 0, 0
     for at, entry, end in entries:
         starts.append(at)
         if not end.exists():
             incomplete += 1
+            if timeline is not None:
+                timeline.append(dict(started=at.isoformat(), finished=None, status="unfinished"))
             continue
         row = cloud_preview.parse(end.read_text(encoding="utf8"))
         done = local(row["finished"])
         if (row["sha"] != sha or row["started"] != entry["started"] or not at <= done <= now
                 or row["status"] not in ("verified", "failed")):
             raise ValueError("起動と終了の対応が不正です")
+        if timeline is not None:
+            timeline.append(dict(started=at.isoformat(), finished=done.isoformat(),
+                                 status="late" if done >= until else row["status"]))
         if done >= until:
             incomplete += 1
         elif row["status"] == "verified":
@@ -168,28 +173,33 @@ def daily(root, sha, since, until, now):
             or datetime.combine(since.date(), until.time(), JST) <= created):
         raise ValueError("初回以後の同日内で完結する終了済みの時間帯が必要です")
     grouped = {}
-    outside = 0
+    outside = {}
     for row in attempts(folder, sha, created, now):
         at = row[0]
         if since.date() <= at.date() <= until.date():
             if since.time() <= at.time() < until.time():
                 grouped.setdefault(at.date(), []).append(row)
             else:
-                outside += 1
+                outside.setdefault(at.date(), []).append(at.isoformat())
     rows, missing, unconfirmed = [], [], []
     for offset in range((until.date() - since.date()).days + 1):
         day = since.date() + timedelta(days=offset)
         start = max(created, datetime.combine(day, since.time(), JST))
         stop = datetime.combine(day, until.time(), JST)
-        result = summarize(grouped.get(day, ()), sha, stop, now)
-        rows.append(dict(result, since=start.isoformat(), until=stop.isoformat()))
+        timeline = []
+        result = summarize(grouped.get(day, ()), sha, stop, now, timeline=timeline)
+        timeline.sort(key=lambda r: (r["started"], r["finished"] or "", r["status"]))
+        rows.append(dict(result, since=start.isoformat(), until=stop.isoformat(),
+                         timeline=timeline, outside_starts=sorted(outside.get(day, ()))))
         if result["status"] == "missing":
             missing.append(day.isoformat())
         elif result["status"] == "unconfirmed":
             unconfirmed.append(day.isoformat())
     return dict(status="unconfirmed" if missing or unconfirmed else "verified", windows=rows,
                 expected_days=len(rows), verified_days=sum(r["status"] == "verified" for r in rows),
-                repeated_days=sum(r["attempts"] > 1 for r in rows), outside_attempts=outside,
+                repeated_days=sum(r["attempts"] > 1 for r in rows),
+                outside_attempts=sum(len(r["outside_starts"]) for r in rows),
+                mixed_days=[r["since"][:10] for r in rows if r["verified"] and (r["failed"] or r["incomplete"])],
                 missing_days=missing, unconfirmed_days=unconfirmed)
 
 

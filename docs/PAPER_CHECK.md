@@ -812,6 +812,8 @@ python -B paper_policy_holdout.py verify --root ROOT --home HOME --start START -
 
 時間内に起動なしは `missing_days`、起動しても時間内に成功なしは `unconfirmed_days`。どちらかがあれば終了1。同日内に複数回開始した日数は `repeated_days`、対象暦日内の時間外開始件数は `outside_attempts` で区別する。同日の成功が何回あっても成功日数は1日分。手動と自動の区別には起動元の別記録が必要。日によって時間帯を変える場合は従来どおり `match` を使う。
 
+実行元と照合するときは各日の `timeline` を開始順に読み、期間内の成功（verified）、失敗（failed）、終了記録なし（unfinished）、期限以降の終了（late）を区別する。後者2つは従来の incomplete に含む。成功とそれ以外が混在した `mixed_days` は成功日にも数える。再試行で復旧したか、成功後に別の失敗があったかは時刻で確認する。時間外の開始時刻は各日の `outside_starts` に分け、時間内の成功に含めない。
+
 ### 分析と統括が一致した候補に絞ると損失は減るか
 
 各評価期の方式を事前固定した連続試験で、全期の両採点後に `paper_policy_series.py` に全評価期の `--seal` と `--agreement` を指定する。初回を除き、決算見送り後の3役を対照にする。事前に固定したのは各期の方式。一致条件は採点後の探索で、未知期間に対する事前登録の成績には含めない。
