@@ -5,6 +5,7 @@ from datetime import date, datetime
 import json
 from pathlib import Path
 
+import paper_book as book
 import paper_policy_health as health
 import paper_policy_impacts as impacts
 import paper_policy_protocol as protocol
@@ -60,6 +61,36 @@ def incident_lines(events):
     return lines
 
 
+ANSWER_LABELS = {"both_occupied": "分析単独・3役とも保有枠使用中",
+                 "not_started": "依頼開始記録なし", "started": "依頼開始後に回答未確定"}
+
+
+def answer_context(args, state):
+    """回答不足を解消扱いにせず、記録時の仮口座と開始回数だけを確認する。"""
+    missing = set(state["missing_answers"])
+    if not missing:
+        return {}
+    rows = book.history(args.home, args.start)
+    details = {}
+    for row in rows:
+        day = row["date"]
+        if day not in missing:
+            continue
+        if row["trial"] or not row["firms"]:
+            raise ValueError("回答の記録が変わりました")
+        single = row["alternatives"]["single"]["account"]
+        if row["calls"]:
+            reason = "started"
+        elif row["account"]["active"] and single["active"]:
+            reason = "both_occupied"
+        else:
+            reason = "not_started"
+        details[day] = dict(reason=reason, calls=row["calls"])
+    if set(details) != missing:
+        raise ValueError("回答不足の日付が一致しません")
+    return details
+
+
 def inspect(args, now):
     check = copy(args)
     check.action, check.runs = "check", True
@@ -72,7 +103,8 @@ def inspect(args, now):
     unresolved = [day for day, run in state["runs"].items()
                   if run["state"] == "unconfirmed" and run["errors"]]
     data = dict(attention=state["status"] == "attention" or bool(unresolved),
-                unresolved_errors=unresolved, health=state, weeks=weekly(state),
+                unresolved_errors=unresolved, answer_context=answer_context(args, state),
+                health=state, weeks=weekly(state),
                 incidents=incidents(state))
     if stage == "ready":
         path = args.out/"scenario-score"/(state["last"]+".json")
@@ -98,6 +130,8 @@ def render(data):
         lines.append(f'確定待ち {state["waiting"]["day"]}　期限 {state["waiting"]["deadline"]}')
     if data["unresolved_errors"]:
         lines.append("取得エラー未復旧　" + "、".join(data["unresolved_errors"]))
+    for day, row in data["answer_context"].items():
+        lines.append(f'{day}　回答不足の内訳　{ANSWER_LABELS[row["reason"]]}　開始{row["calls"]}回')
     analysis = data.get("analysis")
     if analysis:
         lines.append(f'研究用の判断週別内訳　片道{analysis["fee_bps"]}bp　期間AI費は通算で控除')

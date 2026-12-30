@@ -131,3 +131,22 @@ class MonitorTest(TestCase):
         self.assertFalse(data["attention"])
         self.assertEqual(data["unresolved_errors"], [])
         self.assertIn("未完了1回", monitor.render(data))
+
+    def test_answer_gap_context_keeps_calls_and_both_occupied_distinct(self):
+        def row(day, lead, single, calls):
+            return dict(date=day, account=dict(active=lead), calls=calls, firms={"S01": {}},
+                        alternatives={"single": dict(account=dict(active=single))}, trial=None)
+
+        rows = [row("a", True, True, 0), row("b", True, False, 0), row("c", True, True, 2)]
+        state = dict(missing_answers=["a", "b", "c"])
+        with patch.object(book, "history", return_value=rows):
+            details = monitor.answer_context(self.args, state)
+            self.assertEqual(details, {"a": dict(reason="both_occupied", calls=0),
+                                       "b": dict(reason="not_started", calls=0),
+                                       "c": dict(reason="started", calls=2)})
+            rows[1]["trial"] = "changed"
+            with self.assertRaises(ValueError):
+                monitor.answer_context(self.args, state)
+            rows.pop(1)
+            with self.assertRaises(ValueError):
+                monitor.answer_context(self.args, state)
