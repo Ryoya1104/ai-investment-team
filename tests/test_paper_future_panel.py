@@ -22,11 +22,27 @@ def sample(seed, net):
                  ai=dict(single=totals(-2), rule=totals(0)))
     weekly = dict(selected_vs_value=weeks(3), selected_ai=dict(single=weeks(-2), rule=weeks(0)),
                   agreement=dict(weeks(1), comparison=totals(1), net_yen=net+1, stage="precommitted"))
-    return dict(attention=[], model_calls=0, training_market="same", future_seeds=[2*seed, 2*seed+1], costs=dict(fee_bps=10),
+    return dict(evaluation_details=[], attention=[], model_calls=0, training_market="same", future_seeds=[2*seed, 2*seed+1], costs=dict(fee_bps=10),
                 periods=[dict(source=k) for k in "abc"], precommitted=fixed, weekly=weekly)
 
 
 class PanelTest(TestCase):
+    def test_fee_only_loss_needs_identical_or_empty_fills(self):
+        gap = panel.rehearsal.explain_gap
+        for status, count in (("no_fills", 0), ("identical_fills", 1)):
+            row = gap(status, count, count, -100, 100)
+            self.assertTrue(row["loss_only_from_ai"])
+            self.assertEqual(row["before_ai"], 0)
+            with self.assertRaises(ValueError):
+                gap(status, count, count, -99, 100)
+        for a, b, reason in ((0, 1, "lead_empty"), (1, 0, "control_empty"), (1, 1, "compared")):
+            row = gap("compared" if a and b else "no_fills", a, b, -70, 70)
+            self.assertEqual(row["reason"], reason)
+            self.assertFalse(row["loss_only_from_ai"])
+        for status, a, b in (("no_fills", 1, 1), ("identical_fills", 2, 1), ("compared", 0, 1)):
+            with self.assertRaises(ValueError):
+                gap(status, a, b, 0, 0)
+
     def test_duplicate_and_missing_seeds_do_not_start_trials(self):
         with patch.object(panel.rehearsal, "run") as run:
             for seeds in ([1], [1, 1], [-1, 0], [False, 2]):

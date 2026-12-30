@@ -199,6 +199,13 @@ class RehearsalTest(TestCase):
     def test_generated_evaluation_periods_follow_each_registration(self, launch, connect):
         result = rehearsal.run(future_seed=20261230)
         self.assertEqual(result["future_seeds"], [40522460, 40522461])
+        first, last = result["evaluation_details"]
+        self.assertEqual(first["fills"], dict(lead=0, single=0, rule=0))
+        self.assertEqual((first["before_ai"], first["net"]), (0, -100))
+        self.assertEqual(first["ai"]["rule"]["reason"], "both_empty")
+        self.assertEqual(last["ai"]["rule"]["reason"], "identical_fills")
+        self.assertTrue(last["ai"]["rule"]["loss_only_from_ai"])
+        self.assertFalse(last["ai"]["single"]["loss_only_from_ai"])
         self.assertEqual([row["policy"] for row in result["precommitted"]["tests"]], ["switch", "value"])
         self.assertEqual(result["weekly"]["agreement"]["stage"], "precommitted")
         self.assertEqual(result["weekly"]["agreement"]["net_yen"], -200)

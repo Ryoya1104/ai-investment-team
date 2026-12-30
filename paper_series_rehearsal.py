@@ -21,6 +21,7 @@ import paper_policy_monitor as monitor
 import paper_policy_protocol as protocol
 import paper_policy_series as series
 from paper_policy_summary import render
+from paper_weekly import same
 from swing.forward import digest
 from swing.synthetic import business_dates, make_market, make_series
 
@@ -148,6 +149,56 @@ def check_deadline(args, day, following):
             raise AssertionError("取得の復旧と日次確定の期限を区別できません")
 
 
+def evaluation_details(studies, result):
+    """検証済みの評価期だけを読み、無約定と同一約定を費用差から区別する。"""
+    fixed = result["precommitted"]
+    rate = str(result["costs"]["fee_bps"])
+    periods = []
+    for index, ((folder, _, _), test) in enumerate(zip(studies[1:], fixed["tests"], strict=True)):
+        saved = protocol.read(folder/"scenario-score"/(test["last"]+".json"))
+        if digest(saved) != test["source"]:
+            raise ValueError("評価期の採点記録が異なります")
+        group = saved["report"]["rates"][rate]
+        policy = test["policy"]
+        accounts = group["filtered"]["accounts"][policy]
+        lead = accounts["lead"]
+        same(lead["net_yen"], test["net_yen"])
+        fills = {arm: row["trades"] + int(row["active"]) for arm, row in group["effect"][policy].items()}
+        for arm, count in fills.items():
+            if not count:
+                same(accounts[arm]["net_yen"], -accounts[arm]["ai_yen"])
+        gaps = {}
+        for arm in ("single", "rule"):
+            comparison = fixed["ai"][arm]
+            delta = comparison["deltas"][index]
+            status = comparison["statuses"][index]
+            same(lead["net_yen"] - accounts[arm]["net_yen"], delta)
+            charge = lead["ai_yen"] - accounts[arm]["ai_yen"]
+            gaps[arm] = explain_gap(status, fills["lead"], fills[arm], delta, charge)
+        periods.append(dict(first=test["first"], last=test["last"], fills=fills, ai=gaps,
+                            net=lead["net_yen"], before_ai=round(lead["net_yen"] + lead["ai_yen"], 5)))
+    return periods
+
+
+def explain_gap(status, lead, other, delta, charge):
+    # 両側無約定か同じ約定の場合だけ、差を期間AI費だけに帰属できる。
+    if status == "no_fills" and not (lead and other):
+        reason = "both_empty"
+        if lead or other:
+            reason = "control_empty" if lead else "lead_empty"
+    elif status == "identical_fills" and lead == other and lead:
+        reason = status
+    elif status == "compared" and lead and other:
+        reason = status
+    else:
+        raise ValueError("約定件数と比較結果が一致しません")
+    unchanged = reason in ("both_empty", "identical_fills")
+    if unchanged:
+        same(delta, -charge)
+    return dict(reason=reason, net=delta, ai_difference=charge, before_ai=round(delta + charge, 5),
+                loss_only_from_ai=unchanged and delta < 0)
+
+
 def run(*, late=False, precommit=False, chain=False, register=False, future_seed=None, split_roles=False):
     if split_roles and (late or precommit or chain or register or future_seed is not None):
         raise ValueError("役別の定型回答は回答不足を検査する独立試験です")
@@ -270,6 +321,7 @@ def run(*, late=False, precommit=False, chain=False, register=False, future_seed
             if chain:
                 result["holdouts"] = verified
         if future_seed is not None:
+            result["evaluation_details"] = evaluation_details(args.study, result)
             result["training_market"] = training_market
             result["future_seeds"] = [2*future_seed, 2*future_seed+1]
         return result
