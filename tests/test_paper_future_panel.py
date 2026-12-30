@@ -82,3 +82,44 @@ class PanelTest(TestCase):
         broken["weekly"]["selected_ai"]["single"]["fee_delta"] += 1
         with self.assertRaises(ValueError):
             panel.scenario(1, broken)
+
+    def test_only_declining_long_average_triggers_fixture_objection(self):
+        import paper_trio
+        cases = {label: dict(signs=dict(T1=1, T3=-1, **extra), missing={}, gate="passed")
+                 for label, extra in (("S01", {"T4": -1}), ("S02", {"T4": 0}),
+                                      ("S03", {"T4": 1}), ("S04", {}))}
+        for enabled in (False, True):
+            rows = paper_trio.classify(cases, lambda job: panel.rehearsal.respond(
+                "fixture", job, veto_t4=enabled)["text"])
+            self.assertTrue(all(row["分析"]["評価"] == "保留" for row in rows.values()))
+            self.assertEqual(paper_trio.pick(rows, cases, "lead"), "S02" if enabled else "S01")
+            self.assertEqual(paper_trio.pick(rows, cases, "rule"), "S01")
+            self.assertEqual([k for k, v in rows.items() if v["反証"]["評価"] == "重大"],
+                             ["S01"] if enabled else [])
+        with self.assertRaises(ValueError):
+            panel.rehearsal.run(veto_t4=True)
+
+    def test_veto_counts_keep_training_out_of_evaluation(self):
+        rows = [dict(sample(i, i), t4_vetoes=[2, 1, i]) for i in [1, 2]]
+        with patch.object(panel.rehearsal, "run", side_effect=rows) as run:
+            data = panel.run([1, 2], veto_t4=True)
+            run.assert_called_with(future_seed=2, veto_t4=True)
+        self.assertEqual(data["training_vetoes"], 2)
+        self.assertEqual(data["scenarios"][1]["t4_vetoes"], [1, 2])
+        self.assertIn("選択期は延べ2社", panel.render(data))
+        for bad in ([1, 1, 1], [2, 2], [2, -1, 0]):
+            rows[1]["t4_vetoes"] = bad
+            with patch.object(panel.rehearsal, "run", side_effect=rows), self.assertRaises(ValueError):
+                panel.run([1, 2], veto_t4=True)
+
+    def test_daily_veto_count_excludes_anchor_and_rejects_inconsistent_saved_answer(self):
+        ledger = [dict(date=str(i)) for i in range(100, 121)]
+        periods = [dict(first="101", last="120")]
+        decision = {"反証": {"根拠": "T4", "評価": "重大"}, "統括": {"評価": "保留"}}
+        proof = dict(rows={"S01": decision})
+        with patch.object(panel.rehearsal.paper_dashboard, "discussion", return_value=proof) as review:
+            self.assertEqual(panel.rehearsal.veto_counts(None, ledger, periods), [20])
+            self.assertEqual(review.call_args_list[0].args[1], ledger[1])
+            decision["統括"]["評価"] = "候補"
+            with self.assertRaises(ValueError):
+                panel.rehearsal.veto_counts(None, ledger, periods)
