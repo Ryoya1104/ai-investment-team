@@ -62,22 +62,31 @@ def summarize(rows):
     return dict(net=distribution([r["net"] for r in rows]), comparisons=comparisons)
 
 
-def run(seeds):
+def run(seeds, *, veto_t4=False):
     if len(seeds) < 2 or len(set(seeds)) != len(seeds) or any(type(s) is not int or s < 0 for s in seeds):
         raise ValueError("異なる非負整数の乱数種を2つ以上指定してください")
     rows = []
     baseline = None
     for seed in seeds:
-        result = rehearsal.run(future_seed=seed)
+        result = rehearsal.run(future_seed=seed, veto_t4=veto_t4)
         row = scenario(seed, result)
         # 保存記録の指紋には処理秒数が入る。各実行で照合済みの成績と生成前の日足を比較する。
         training = {k: v for k, v in result["periods"][0].items() if k != "source"}
         shared = (result["costs"], result["training_market"], training, row["policies"][0])
+        if veto_t4:
+            counts = result["t4_vetoes"]
+            if len(counts) != 3 or any(type(n) is not int or n < 0 for n in counts):
+                raise ValueError("期別の反証回数が不正です")
+            shared += (counts[0],)
+            row["t4_vetoes"] = counts[1:]
         if baseline is not None and shared != baseline:
             raise ValueError("選択用期間・初回選択・費用が一致しません")
         baseline = shared
         rows.append(row)
-    return dict(stage="synthetic", model_calls=0, costs=baseline[0], scenarios=rows, **summarize(rows))
+    data = dict(stage="synthetic", model_calls=0, costs=baseline[0], scenarios=rows, **summarize(rows))
+    if veto_t4:
+        data.update(condition="veto_t4", training_vetoes=baseline[-1])
+    return data
 
 
 def render(data):
@@ -87,10 +96,15 @@ def render(data):
              f'片道{data["costs"]["fee_bps"]}bp　選択した3役の費用後損益　中央値 {net["median"]:+,.2f}円'
              f'　黒字{net["positive"]}・赤字{net["negative"]}・同額{net["tied"]}経路',
              "差は左側から右側を引いた額。売買費用差は正なら費用増。期間AI費は週に配賦しない。"]
+    if data.get("condition") == "veto_t4":
+        lines.append(f'75日線が20日前より低いとき重大な反証。選択期は延べ{data["training_vetoes"]}社。'
+                     '反証数は条件で絞る前の日次審査分。')
     for row in data["scenarios"]:
         lines.append(f'乱数種 {row["seed"]}　選択 {" → ".join(policies[p] for p in row["policies"])}　費用後 {row["net"]:+,.2f}円'
                      f'　最大下落率（期別最大） {row["worst_period_drawdown_pct"]:.3f}%')
         for number, period in enumerate(row["periods"], 2):
+            if "t4_vetoes" in row:
+                lines.append(f'  第{number}期　重大 T4 延べ{row["t4_vetoes"][number-2]}社')
             fills = period["fills"]
             lines.append(f'  第{number}期　買付約定 3役{fills["lead"]}・分析単独{fills["single"]}・AIなし{fills["rule"]}件'
                          f'　3役の売買費用控除後 {period["before_ai"]:+,.2f}円 → AI費控除後 {period["net"]:+,.2f}円')
@@ -117,10 +131,11 @@ def render(data):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", action="append", type=int, required=True)
+    parser.add_argument("--veto-t4", action="store_true", help="75日線が20日前より低いときに重大とする定型反証")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
-        data = run(args.seed)
+        data = run(args.seed, veto_t4=args.veto_t4)
         print(json.dumps(data, allow_nan=False, ensure_ascii=False) if args.json else render(data))
     except (ValueError, KeyError, OSError, TypeError, RuntimeError) as exc:
         parser.error(str(exc))

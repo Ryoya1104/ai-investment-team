@@ -13,6 +13,7 @@ import cloud_preview
 import light_schedule
 import paper_book as book
 import paper_daily
+import paper_dashboard
 import paper_policy_agreement as agreement
 import paper_policy_forward as forward
 import paper_policy_health as health
@@ -40,10 +41,13 @@ class Market(cloud_preview.Fixture):
                 for code in self.market if code != "13060" for row in (current, prior)]
 
 
-def respond(model, job):
+def respond(model, job, *, veto_t4=False):
     reply = {}
     for label, options in job["schema"]["properties"].items():
         values = options["enum"]
+        if veto_t4 and job["name"] == "challenge" and "重大 T4" in values:
+            reply[label] = "重大 T4"
+            continue
         reply[label] = next((v for v in values if job["name"] == "lead" and v.startswith("候補 ")), values[0])
     return dict(text=json.dumps(reply), ms=1, reported_model=None,
                 input_tokens=10, output_tokens=1, cached_input_tokens=0)
@@ -199,7 +203,31 @@ def explain_gap(status, lead, other, delta, charge):
                 loss_only_from_ai=unchanged and delta < 0)
 
 
-def run(*, late=False, precommit=False, chain=False, register=False, future_seed=None, split_roles=False):
+def veto_counts(home, ledger, periods):
+    """日次の審査記録を再読する。期初直前の基準日は含めない。"""
+    counts = []
+    for period in periods:
+        rows = [r for r in ledger if period["first"] <= r["date"] <= period["last"]]
+        if len(rows) != forward.LENGTH:
+            raise ValueError("反証を検査する日数が異なります")
+        count = 0
+        for row in rows:
+            review = paper_dashboard.discussion(home, row)
+            if review is None:
+                continue
+            for decision in review["rows"].values():
+                if decision["反証"]["評価"] == "重大":
+                    if decision["反証"]["根拠"] != "T4" or decision["統括"]["評価"] == "候補":
+                        raise ValueError("定型の反証と統括の判断が一致しません")
+                    count += 1
+        counts.append(count)
+    return counts
+
+
+def run(*, late=False, precommit=False, chain=False, register=False, future_seed=None, split_roles=False,
+        veto_t4=False):
+    if veto_t4 and future_seed is None:
+        raise ValueError("T4反証試験には架空の乱数種が必要です")
     if split_roles and (late or precommit or chain or register or future_seed is not None):
         raise ValueError("役別の定型回答は回答不足を検査する独立試験です")
     register = register or future_seed is not None
@@ -222,7 +250,11 @@ def run(*, late=False, precommit=False, chain=False, register=False, future_seed
         args = SimpleNamespace(home=base/"paper", root=base/"light", start=days[0], study=[],
                                fee_bps=10, single_yen=30, lead_yen=100, replay_weeks=True, runs=True,
                                without_recovery=True, walk_forward=True, no_replacement=chain, agreement=chain)
-        runner = Mock(side_effect=split_response if split_roles else respond)
+
+        def answer(model, job):
+            return split_response(model, job) if split_roles else respond(model, job, veto_t4=veto_t4)
+
+        runner = Mock(side_effect=answer)
         login = Mock(return_value=("fixture", runner))
 
         def process():
@@ -322,6 +354,8 @@ def run(*, late=False, precommit=False, chain=False, register=False, future_seed
                 result["holdouts"] = verified
         if future_seed is not None:
             result["evaluation_details"] = evaluation_details(args.study, result)
+            if veto_t4:
+                result["t4_vetoes"] = veto_counts(args.home, ledger, result["periods"])
             result["training_market"] = training_market
             result["future_seeds"] = [2*future_seed, 2*future_seed+1]
         return result
