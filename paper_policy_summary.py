@@ -25,6 +25,26 @@ def review_lines(groups):
             for key, label in labels.items() if (row := groups.get(key))]
 
 
+def failure_lines(totals, weekly):
+    """差が正の週も損失や取り逃しを残す。各週の再生は互いに独立。"""
+    lines = []
+    worst = min(row["net"] for row in weekly["weeks"].values())
+    for week, row in sorted(weekly["weeks"].items()):
+        if row["net"] >= 0 and not (row.get("added_loss") or row.get("missed_profit")):
+            continue
+        label = "差額が最も小さい判断週" if row["net"] == worst < 0 else "損失・見送り等の判断週"
+        lines.append(f'  {label} {week}　{yen(row["net"])}'
+                     f'　売買費用差 {yen(row["fee_delta"])}　追加損失 {yen(row["added_loss"])}　見送り利益 {yen(row["missed_profit"])}'
+                     f'　追加利益 {yen(row["added_profit"])}　回避損失 {yen(row["avoided_loss"])}'
+                     f'　未決済差 {yen(row["open_delta"])}')
+        if totals["comparable"] and "replay" in weekly:
+            trial = weekly["replay"]["weeks"][week]
+            later = "、".join(trial["later_orders"]) or "なし"
+            lines.append(f'    この週の寄与を単純控除 {yen(totals["total"] - row["net"])}'
+                         f'　再生後 {yen(trial["remaining"])}　後続注文変更 {later}')
+    return lines
+
+
 def comparison_lines(name, totals, weekly=None, *, first_period=1):
     counts = f'正{totals["positive"]}・負{totals["negative"]}・同額{totals["tied"]}期間'
     lines = [f'{name}　合計差 {yen(totals["total"])}（AI費差 {yen(totals["ai_difference"])} 控除済み）　{counts}']
@@ -37,12 +57,7 @@ def comparison_lines(name, totals, weekly=None, *, first_period=1):
                          f'　各期末を買値で評価した差 {yen(weekly["at_entry"])}（買い費用・AI費維持）{note}')
         lines.extend(context_lines(weekly.get("by_context", {})))
         lines.extend(review_lines(weekly.get("by_review", {})))
-        week, row = min(weekly["weeks"].items(), key=lambda item: item[1]["net"])
-        if row["net"] < 0:
-            lines.append(f'  差額が最も小さい判断週 {week}　{yen(row["net"])}'
-                         f'　売買費用差 {yen(row["fee_delta"])}　追加損失 {yen(row["added_loss"])}　見送り利益 {yen(row["missed_profit"])}'
-                         f'　追加利益 {yen(row["added_profit"])}　回避損失 {yen(row["avoided_loss"])}'
-                         f'　未決済差 {yen(row["open_delta"])}')
+        lines.extend(failure_lines(totals, weekly))
     if not totals["comparable"]:
         reasons = []
         for number, status in enumerate(totals["statuses"], first_period):
@@ -133,6 +148,7 @@ def agreement_lines(trial):
         lines.append(f'  第{row["period"]}期　最大下落率 {row["selected_drawdown_pct"]:.3f}% → '
                      f'{row["drawdown_pct"]:.3f}%　注文変更{len(row["changed_orders"])}日'
                      f'　約定変更{len(row["changed_fills"])}日　決済{row["trades"]}件　期末保有{int(row["active"])}件')
+    lines.extend(failure_lines(totals, trial))
     if not totals["comparable"]:
         lines.append("  無約定または同一約定を含むため優劣は保留")
     elif trial["without_best"] is not None:
