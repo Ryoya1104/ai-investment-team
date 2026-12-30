@@ -21,6 +21,7 @@ import paper_policy_holdout as holdout
 import paper_policy_monitor as monitor
 import paper_policy_protocol as protocol
 import paper_policy_series as series
+import paper_veto_audit
 from paper_policy_summary import render
 from paper_weekly import same
 from swing.forward import digest
@@ -356,6 +357,7 @@ def run(*, late=False, precommit=False, chain=False, register=False, future_seed
             result["evaluation_details"] = evaluation_details(args.study, result)
             if veto_t4:
                 result["t4_vetoes"] = veto_counts(args.home, ledger, result["periods"])
+                result["veto_events"] = paper_veto_audit.audit(args, api.now, result)
             result["training_market"] = training_market
             result["future_seeds"] = [2*future_seed, 2*future_seed+1]
         return result
