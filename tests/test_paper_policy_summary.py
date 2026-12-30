@@ -67,3 +67,22 @@ class SummaryTest(TestCase):
         self.assertIn("見送り利益 -3.00円", held)
         self.assertIn("比較保留", held)
         self.assertNotIn("再生後", held)
+
+    def test_selected_period_fee_can_erase_trading_improvement_and_hold_no_fills(self):
+        from paper_policy_summary import ai_cost_lines
+        tests = [dict(policy=p) for p in ("switch", "value")]
+        rates = {"5": dict(deltas=[20, -70], statuses=["compared", "identical_fills"], total=-50, ai_difference=140),
+                 "10": dict(deltas=[-10, -60], statuses=["compared", "no_fills"], total=-70, ai_difference=140)}
+        text = "\n".join(ai_cost_lines("分析単独", tests, rates, 70))
+        self.assertIn("第2期 相場切替 10bp", text)
+        self.assertIn("控除前 +60.00円 → 控除後 -10.00円", text)
+        self.assertIn("期間AI費差でマイナスに転換", text)
+        self.assertIn("同一約定", text)
+        self.assertIn("無約定あり", text)
+        self.assertNotIn("第1期", text)
+        self.assertEqual(text.count("マイナスに転換"), 1)
+        with self.assertRaises(ValueError):
+            ai_cost_lines("分析単独", tests, rates, 100)
+        rates["5"]["deltas"] = [20]
+        with self.assertRaises(ValueError):
+            ai_cost_lines("分析単独", tests, rates, 70)
