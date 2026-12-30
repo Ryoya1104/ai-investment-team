@@ -1,0 +1,68 @@
+from unittest import TestCase
+from unittest.mock import patch
+
+import paper_future_panel as panel
+
+
+def week(value):
+    return dict(net=value, added_loss=0, missed_profit=0, open_delta=value)
+
+
+def sample(seed, net):
+    def totals(delta):
+        return dict(total=delta, comparable=seed != 1)
+
+    def weeks(delta):
+        return dict(gross=delta+2, fee_delta=2, weeks={"W1": week(delta), "W2": week(0)})
+
+    tests = [dict(policy=name, net_yen=amount, source=source) for name, amount, source in
+             (("switch", net, "b"), ("value", 0, "c"))]
+    fixed = dict(stage="precommitted", tests=tests, net_yen=net, worst_period_drawdown_pct=1,
+                 robustness=dict(value=dict(rates={"10": totals(3)})),
+                 ai=dict(single=totals(-2), rule=totals(0)))
+    weekly = dict(selected_vs_value=weeks(3), selected_ai=dict(single=weeks(-2), rule=weeks(0)),
+                  agreement=dict(weeks(1), comparison=totals(1), net_yen=net+1, stage="precommitted"))
+    return dict(attention=[], model_calls=0, training_market="same", future_seeds=[2*seed, 2*seed+1], costs=dict(fee_bps=10),
+                periods=[dict(source=k) for k in "abc"], precommitted=fixed, weekly=weekly)
+
+
+class PanelTest(TestCase):
+    def test_duplicate_and_missing_seeds_do_not_start_trials(self):
+        with patch.object(panel.rehearsal, "run") as run:
+            for seeds in ([1], [1, 1], [-1, 0], [False, 2]):
+                with self.assertRaises(ValueError):
+                    panel.run(seeds)
+            run.assert_not_called()
+
+    def test_paired_differences_include_held_paths_and_tied_loss_weeks(self):
+        # 中央値同士の差は1。経路ごとの差の中央値は0。
+        rows = [sample(i, n) for i, n in enumerate([0, 100, 101])]
+        for index, row in enumerate(rows):
+            row["periods"][0]["source"] = f"run-{index}"
+        for row, control in zip(rows, [0, 200, 99]):
+            delta = row["precommitted"]["net_yen"] - control
+            row["precommitted"]["ai"]["single"].update(total=delta, ai_difference=4)
+            row["weekly"]["selected_ai"]["single"] = dict(
+                gross=delta+6, fee_delta=2, weeks={w: week((delta+4)/2) for w in ("W1", "W2")})
+        with patch.object(panel.rehearsal, "run", side_effect=rows):
+            result = panel.run([0, 1, 2])
+        item = result["comparisons"]["single"]
+        self.assertEqual(item["median"], 0)
+        self.assertEqual(item["held_seeds"], [1])
+        self.assertEqual(item["minimum"], -100)
+        worst = result["scenarios"][1]["comparisons"]["single"]["worst_weeks"]
+        self.assertEqual(list(worst), ["W1", "W2"])
+        self.assertIn("比較保留 1/3", panel.render(result))
+        self.assertIn("最小寄与 W2　-48.00円", panel.render(result))
+
+    def test_inconsistent_periods_or_fees_never_produce_a_partial_panel(self):
+        for key, value in (("training_market", "different"), ("costs", {"fee_bps": 10, "lead_yen": 90}), ("model_calls", 1),
+                           ("future_seeds", [0, 1]), ("attention", ["b"])):
+            other = sample(1, 1)
+            other[key] = value
+            with patch.object(panel.rehearsal, "run", side_effect=[sample(0, 0), other]), self.assertRaises(ValueError):
+                panel.run([0, 1])
+        broken = sample(1, 1)
+        broken["weekly"]["selected_ai"]["single"]["fee_delta"] += 1
+        with self.assertRaises(ValueError):
+            panel.scenario(1, broken)

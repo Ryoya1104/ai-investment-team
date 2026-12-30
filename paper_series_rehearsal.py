@@ -1,5 +1,6 @@
 """架空5社＋ETFと定型回答だけで20営業日を2〜3期間、夜間の障害から週別検算まで試す。"""
 import argparse
+from dataclasses import asdict
 from datetime import timedelta
 import json
 import random
@@ -20,6 +21,7 @@ import paper_policy_monitor as monitor
 import paper_policy_protocol as protocol
 import paper_policy_series as series
 from paper_policy_summary import render
+from swing.forward import digest
 from swing.synthetic import business_dates, make_market, make_series
 
 
@@ -161,6 +163,7 @@ def run(*, late=False, precommit=False, chain=False, register=False, future_seed
         gaps = {}
         days = list(api.dates)[149:]
         if future_seed is not None:
+            training_market = digest({code: [asdict(bar) for bar in bars] for code, bars in api.market.items()})
             days.extend(business_dates(days[-1], 41)[1:])
         elif chain:
             api.extend()
@@ -267,6 +270,7 @@ def run(*, late=False, precommit=False, chain=False, register=False, future_seed
             if chain:
                 result["holdouts"] = verified
         if future_seed is not None:
+            result["training_market"] = training_market
             result["future_seeds"] = [2*future_seed, 2*future_seed+1]
         return result
 
