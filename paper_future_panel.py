@@ -97,6 +97,12 @@ def run(seeds, *, veto_t4=False):
     return data
 
 
+def order_text(entry):
+    net = entry["rule_net"]
+    amount = "" if net is None else f'（売買費用込み {net:+,.2f}円）'
+    return VETO_LABELS[entry["reason"]] + amount
+
+
 def render(data):
     policies = {"switch": "相場切替", "value": "売買代金"}
     net = data["net"]
@@ -120,12 +126,14 @@ def render(data):
                 note = "　マイナス差は期間AI費のみ" if gap["loss_only_from_ai"] else ""
                 lines.append(f'    {LABELS[arm]}　{REASONS[gap["reason"]]}　AI費控除前の差 {gap["before_ai"]:+,.2f}円'
                              f' → 控除後の差 {gap["net"]:+,.2f}円{note}')
+            for rate, item in period.get("earnings_comparison", {}).items():
+                note = "" if item["comparable"] else "　比較保留"
+                lines.append(f'    事後検算 {rate}bp　3役−AIなし（AI費込み）　決算見送り前 {item["original"]["net"]:+,.2f}円'
+                             f' → 見送り後 {item["filtered"]["net"]:+,.2f}円　差の変化 {item["change"]:+,.2f}円{note}')
         for event in row.get("veto_events", []):
             lines.append(f'  反証 {event["week"]} {event["day"]} {event["label"]}　AIなしでの扱い')
             for rate, entry in event["rates"].items():
-                net = entry["rule_net"]
-                amount = "" if net is None else f'　売買費用込み {net:+,.2f}円'
-                lines.append(f'    {rate}bp　{VETO_LABELS[entry["reason"]]}{amount}')
+                lines.append(f'    {rate}bp　決算見送り前 {order_text(entry["before"])} → 見送り後 {order_text(entry)}')
         for key, label in LABELS.items():
             gap = row["comparisons"][key]
             note = "" if gap["comparable"] else "　比較保留"

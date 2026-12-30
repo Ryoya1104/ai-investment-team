@@ -180,8 +180,12 @@ def evaluation_details(studies, result):
             same(lead["net_yen"] - accounts[arm]["net_yen"], delta)
             charge = lead["ai_yen"] - accounts[arm]["ai_yen"]
             gaps[arm] = explain_gap(status, fills["lead"], fills[arm], delta, charge)
+        overlap = {k: paper_veto_audit.earnings_comparison(v, policy)
+                   for k, v in saved["report"]["rates"].items()} if "t4_vetoes" in result else {}
         periods.append(dict(first=test["first"], last=test["last"], fills=fills, ai=gaps,
                             net=lead["net_yen"], before_ai=round(lead["net_yen"] + lead["ai_yen"], 5)))
+        if overlap:
+            periods[-1]["earnings_comparison"] = overlap
     return periods
 
 
@@ -354,10 +358,10 @@ def run(*, late=False, precommit=False, chain=False, register=False, future_seed
             if chain:
                 result["holdouts"] = verified
         if future_seed is not None:
-            result["evaluation_details"] = evaluation_details(args.study, result)
             if veto_t4:
                 result["t4_vetoes"] = veto_counts(args.home, ledger, result["periods"])
                 result["veto_events"] = paper_veto_audit.audit(args, api.now, result)
+            result["evaluation_details"] = evaluation_details(args.study, result)
             result["training_market"] = training_market
             result["future_seeds"] = [2*future_seed, 2*future_seed+1]
         return result
