@@ -50,9 +50,9 @@ class TwoPeriods(Market):
     def __init__(self):
         super().__init__(length=190, codes=("10630", "11960", "11400", "11610", "12030"))
 
-    def extend(self):
-        # 前2期は一切作り直さず、最終終値から架空の20営業日を追加する。
-        rng = random.Random(6)
+    def extend(self, seed=6):
+        # 既存の期間は作り直さず、最終終値から架空の20営業日を追加する。
+        rng = random.Random(seed)
         future = business_dates(self.market["13060"][-1].date, 21)[1:]
         for code, bars in self.market.items():
             benchmark = code == "13060"
@@ -66,6 +66,29 @@ class TwoPeriods(Market):
         if path == "/fins/earnings-date" and int(params["code"]) % 3 == 0:
             rows[0]["SchDate"] = (self.now.date() + timedelta(days=5)).isoformat()
         return rows
+
+
+def initial_market(seed):
+    api = TwoPeriods()
+    if seed is not None:
+        if type(seed) is not int or seed < 0:
+            raise ValueError("架空試験の乱数種は0以上の整数で指定してください")
+        # 通常試験と同じ選択用の20日だけを残し、既知の第2期は使用しない。
+        api.market = {code: bars[:-20] for code, bars in api.market.items()}
+        api.dates = {b.date: i for i, b in enumerate(api.market["13060"])}
+    return api
+
+
+def add_period(api, days, i, seed, choice, registration):
+    # 評価開始前の2種類の登録が完了するまで次期の値動きを作らない。
+    if any(r["status"] != "locked" or (r["first"], r["last"]) != (days[i+1], days[i+20])
+           for r in (choice, registration)):
+        raise ValueError("次期の方式または一致条件の固定が未完了です")
+    if any(bars[-1].date != days[i] for bars in api.market.values()):
+        raise ValueError("架空資料の末日が方式選択の基準日と一致しません")
+    api.extend(seed)
+    if any([bar.date for bar in bars[-20:]] != days[i+1:i+21] for bars in api.market.values()):
+        raise ValueError("生成した架空資料の営業日が異なります")
 
 
 def night(args, api, i):
@@ -107,18 +130,22 @@ def check_deadline(args, day, following):
             raise AssertionError("取得の復旧と日次確定の期限を区別できません")
 
 
-def run(*, late=False, precommit=False, chain=False, register=False):
+def run(*, late=False, precommit=False, chain=False, register=False, future_seed=None):
+    register = register or future_seed is not None
     chain = chain or register
     precommit = precommit or chain
     if late and precommit:
         raise ValueError("期限超過試験は単独で指定してください")
     with TemporaryDirectory() as folder:
         base = Path(folder)
-        api = TwoPeriods()
-        if chain:
-            api.extend()
+        api = initial_market(future_seed)
         requests = []
         days = list(api.dates)[149:]
+        if future_seed is not None:
+            days.extend(business_dates(days[-1], 41)[1:])
+        elif chain:
+            api.extend()
+            days = list(api.dates)[149:]
         args = SimpleNamespace(home=base/"paper", root=base/"light", start=days[0], study=[],
                                fee_bps=10, single_yen=30, lead_yen=100, replay_weeks=True, runs=True,
                                without_recovery=True, walk_forward=True, no_replacement=chain, agreement=chain)
@@ -187,6 +214,8 @@ def run(*, late=False, precommit=False, chain=False, register=False):
                     if register:
                         saved = agreement.lock(request, lambda: api.now)
                         args.agreement_seal = [*getattr(args, "agreement_seal", []), saved["agreement_seal"]]
+                        if future_seed is not None:
+                            add_period(api, days, i, 2*future_seed + len(requests)-1, locked, saved)
                     elif holdout.run(request, lambda: api.now)["status"] != "waiting":
                         raise AssertionError("次期開始前に待機していません")
 
@@ -208,6 +237,8 @@ def run(*, late=False, precommit=False, chain=False, register=False):
             result["holdout"] = verified[0]
             if chain:
                 result["holdouts"] = verified
+        if future_seed is not None:
+            result["future_seeds"] = [2*future_seed, 2*future_seed+1]
         return result
 
 
@@ -217,12 +248,18 @@ if __name__ == "__main__":
     mode.add_argument("--precommit", action="store_true", help="第2期の方式を第1期の両採点直後に固定")
     mode.add_argument("--chain", action="store_true", help="第2期・第3期の方式を順次固定し両期を評価")
     mode.add_argument("--agreement-chain", action="store_true", help="各評価期の開始前に方式と一致条件を順次固定")
+    mode.add_argument("--future-seed", type=int, help="方式と一致条件の固定後に評価2期の架空日足を順次生成")
     mode.add_argument("--late", action="store_true", help="取得復旧後の日次処理を翌営業日9時に遅らせる")
     args = parser.parse_args()
+    if args.future_seed is not None and args.future_seed < 0:
+        parser.error("乱数種は0以上の整数です")
     print("架空の障害試験・定型回答のみ。実測ではありません。")
-    result = run(late=args.late, precommit=args.precommit, chain=args.chain, register=args.agreement_chain)
+    result = run(late=args.late, precommit=args.precommit, chain=args.chain, register=args.agreement_chain,
+                 future_seed=args.future_seed)
+    if "future_seeds" in result:
+        print("方式と一致条件の固定後に生成　第2期・第3期の乱数種", *result["future_seeds"])
     print(render(result))
     if args.precommit:
         print("第2期の事前固定と両採点後の検算が一致")
-    if args.chain or args.agreement_chain:
+    if args.chain or args.agreement_chain or args.future_seed is not None:
         print("第2期と第3期の事前固定と両採点後の検算が一致")
