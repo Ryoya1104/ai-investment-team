@@ -51,6 +51,16 @@ class MonitorTest(TestCase):
         self.assertIn("要確認", text)
         self.assertIn("比較保留", text)
         self.assertIn("-70.00円", text)
+        for label, _ in monitor.ai_pairs(data["analysis"]):
+            self.assertEqual(text.count(label + " "), len(data["weeks"]))
+        pair = data["analysis"]["policies"]["switch"]["filtered"]["rule"]
+        pair["net_yen"] += 1
+        with self.assertRaises(ValueError):
+            monitor.check_ai_weeks(data["analysis"], data["weeks"])
+        pair["net_yen"] -= 1
+        pair["weeks"].popitem()
+        with self.assertRaises(ValueError):
+            monitor.check_ai_weeks(data["analysis"], data["weeks"])
         self.assertNotIn(self.args.receipt, text)
         self.assertNotIn(self.args.sha, text)
         self.assertNotIn(str(self.args.home), text)
@@ -150,3 +160,18 @@ class MonitorTest(TestCase):
             rows.pop(1)
             with self.assertRaises(ValueError):
                 monitor.answer_context(self.args, state)
+
+    def test_zero_gap_does_not_hide_offsetting_trades_or_common_unfilled_order(self):
+        from paper_policy_ai import summarize
+        empty = summarize([])
+        self.assertIn("仮注文なし", monitor.ai_week_line("対照", empty))
+        common = summarize([("common", "unfilled", None, None)])
+        line = monitor.ai_week_line("対照", common)
+        self.assertIn("共通仮注文のみ1件", line)
+        self.assertIn("未成立 1", line)
+        pair = summarize([("lead_only", "closed", 100, "free"),
+                          ("control_only", "closed", 100, "free")])
+        line = monitor.ai_week_line("対照", pair)
+        self.assertIn("+0.00円", line)
+        self.assertIn("見送り利益 -100.00", line)
+        self.assertIn("追加利益 +100.00", line)
