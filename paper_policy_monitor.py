@@ -9,6 +9,7 @@ import paper_book as book
 import paper_policy_health as health
 import paper_policy_impacts as impacts
 import paper_policy_protocol as protocol
+from paper_weekly import same
 from swing.forward import JST
 from team_session import Pending
 
@@ -91,6 +92,35 @@ def answer_context(args, state):
     return details
 
 
+def ai_pairs(analysis):
+    for policy, name in (("value", "売買代金"), ("switch", "相場切替")):
+        for arm, other in (("single", "分析単独"), ("rule", "AIなし")):
+            yield f"{name}・見送り後の3役−{other}", analysis["policies"][policy]["filtered"][arm]
+
+
+def check_ai_weeks(analysis, weeks):
+    for _, pair in ai_pairs(analysis):
+        if pair["weeks"].keys() != weeks.keys():
+            raise ValueError("AI比較と夜間記録の判断週が異なります")
+        same(sum(row["net"] for row in pair["weeks"].values()), pair["trading_yen"])
+        same(pair["trading_yen"] - pair["extra_ai_yen"], pair["net_yen"])
+
+
+def ai_week_line(label, row):
+    line = f'  {label} {row["net"]:+,.2f}円'
+    if not row["lead_only"] and not row["control_only"]:
+        line += f'　共通仮注文のみ{row["common"]}件' if row["common"] else "　仮注文なし"
+    else:
+        line += (f'　3役のみ{row["lead_only"]}件・対照のみ{row["control_only"]}件・共通{row["common"]}件'
+                 f'（追加損失 {row["added_loss"]:+,.2f}、回避損失 {row["avoided_loss"]:+,.2f}、'
+                 f'見送り利益 {row["missed_profit"]:+,.2f}、追加利益 {row["added_profit"]:+,.2f}、'
+                 f'未決済差 {row["open_delta"]:+,.2f}）')
+    if row["unfilled"] or row["gap_cancelled"] or row["pending"]:
+        line += (f'　未成立 {row["unfilled"]}　寄り付き取消 {row["gap_cancelled"]}　'
+                 f'判定待ち {row["pending"]}（共通注文は重複除外）')
+    return line
+
+
 def inspect(args, now):
     check = copy(args)
     check.action, check.runs = "check", True
@@ -117,6 +147,7 @@ def inspect(args, now):
             if (health.inspect(check, now) != state or
                     set(data["weeks"]) != set(data["analysis"]["policies"]["value"]["effect"]["lead"]["weeks"])):
                 raise ValueError("検算中に夜間記録が変わりました")
+            check_ai_weeks(data["analysis"], data["weeks"])
             stage = "scored"
     return dict(data, stage=stage, model_calls=0)
 
@@ -142,17 +173,10 @@ def render(data):
         if analysis:
             group = analysis["policies"]["value"]
             row = group["effect"]["lead"]["weeks"][week]
-            ai = group["filtered"]["single"]["weeks"][week]
             lines.append(f'  売買代金・3役の見送り差 {row["net"]:+,.2f}円'
                          f'（直接 {row["direct"]["net"]:+,.2f}、代替 {row["replacement"]["net"]:+,.2f}、'
                          f'後続 {row["later"]["net"]:+,.2f}）')
-            lines.append(f'  見送り後の3役−分析単独 {ai["net"]:+,.2f}円'
-                         f'（追加損失 {ai["added_loss"]:+,.2f}、回避損失 {ai["avoided_loss"]:+,.2f}、'
-                         f'見送り利益 {ai["missed_profit"]:+,.2f}、追加利益 {ai["added_profit"]:+,.2f}、'
-                         f'未決済差 {ai["open_delta"]:+,.2f}）')
-            if ai["unfilled"] or ai["gap_cancelled"] or ai["pending"]:
-                lines.append(f'  未成立 {ai["unfilled"]}　寄り付き取消 {ai["gap_cancelled"]}　'
-                             f'判定待ち {ai["pending"]}（共通注文は重複除外）')
+            lines.extend(ai_week_line(label, pair["weeks"][week]) for label, pair in ai_pairs(analysis))
     if analysis:
         def note(row):
             reasons = []
@@ -170,11 +194,9 @@ def render(data):
 
         primary = analysis["policies"]["value"]["effect"]["lead"]
         lines.append(f'追加研究の主比較　見送り後−元 {primary["delta"]:+,.2f}円{note(primary)}')
-        for policy, name in (("value", "売買代金"), ("switch", "相場切替")):
-            for arm, other in (("single", "分析単独"), ("rule", "AIなし")):
-                pair = analysis["policies"][policy]["filtered"][arm]
-                lines.append(f'{name}・見送り後の3役−{other}　期間AI費差 {pair["extra_ai_yen"]:+,.2f}円'
-                             f'　控除後 {pair["net_yen"]:+,.2f}円{note(pair)}')
+        for label, pair in ai_pairs(analysis):
+            lines.append(f'{label}　期間AI費差 {pair["extra_ai_yen"]:+,.2f}円'
+                         f'　控除後 {pair["net_yen"]:+,.2f}円{note(pair)}')
     return "\n".join(lines)
 
 
