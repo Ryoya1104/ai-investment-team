@@ -1,5 +1,6 @@
 """連続する研究の検算結果から、要確認の期間・判断週と費用込みの差を表示する。"""
 from paper_policy_monitor import incident_lines
+from paper_weekly import same
 import paper_policy_transfer as transfer
 import paper_policy_evaluation as evaluation
 
@@ -96,6 +97,27 @@ def sensitivity_lines(stress):
         for arm, other in (("single", "分析単独"), ("rule", "AIなし")):
             rows.append((f"{name}・見送り後の3役−{other}", stress["ai"][policy][arm]))
     return lines + fee_lines(rows)
+
+
+def ai_cost_lines(other, tests, rates, charge):
+    """費用を変えても直前期の選択は維持し、差の符号と絶対損益を区別する。"""
+    names = {"switch": "相場切替", "value": "売買代金"}
+    held = {"identical_fills": "同一約定", "no_fills": "無約定あり"}
+    lines = [f"  3役−{other}　1期のAI費差 {yen(charge)}（売買費用控除済み）"]
+    for rate, totals in rates.items():
+        same(totals["ai_difference"], len(tests) * charge)
+        same(sum(totals["deltas"]), totals["total"])
+        for number, (test, delta, status) in enumerate(
+                zip(tests, totals["deltas"], totals["statuses"], strict=True), 2):
+            before = round(delta + charge, 5)
+            note = ""
+            if status != "compared":
+                note = f"　比較保留（{held[status]}）"
+            elif before > 0 > delta:
+                note = "　期間AI費差でマイナスに転換"
+            lines.append(f'    第{number}期 {names[test["policy"]]} {rate}bp　差はAI費控除前 {yen(before)}'
+                         f' → 控除後 {yen(delta)}{note}')
+    return lines
 
 
 def fee_lines(rows):
@@ -210,6 +232,9 @@ def render(data):
         lines.append("評価期の事前選択を維持した売買費用別の差（期間AI費込み、事後検算）")
         lines.extend(fee_lines([(f"3役−{name}", fixed["ai_sensitivity"][arm])
                                 for arm, name in (("single", "分析単独"), ("rule", "AIなし"))]))
+        for arm, name, price in (("single", "分析単独", costs["single_yen"]), ("rule", "AIなし", 0)):
+            lines.extend(ai_cost_lines(name, fixed["tests"], fixed["ai_sensitivity"][arm]["rates"],
+                                       costs["lead_yen"] - price))
     if "agreement" in weekly:
         lines.extend(agreement_lines(weekly["agreement"]))
     if "no_replacement" in weekly:
